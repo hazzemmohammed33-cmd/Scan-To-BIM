@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="PipelineRunner/PipelineRunner.csproj" />
+  <Project Path="PointCloudEngine/PointCloudEngine.csproj" />
+  <Project Path="TestDataGenerator/TestDataGenerator.csproj" />
+</Solution>

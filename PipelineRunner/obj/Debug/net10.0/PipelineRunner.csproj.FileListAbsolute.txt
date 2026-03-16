@@ -1,0 +1,36 @@
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.exe
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.deps.json
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.runtimeconfig.json
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.dll
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.pdb
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.dll
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.pdb
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.AssemblyReference.cache
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfoInputs.cache
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfo.cs
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.CoreCompileInputs.cache
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\Pipeline.1F43A3C6.Up2Date
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.dll
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\refint\PipelineRunner.dll
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.pdb
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.genruntimeconfig.cache
+C:\Users\Nour\.gemini\antigravity\scratch\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\ref\PipelineRunner.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.exe
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.deps.json
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.runtimeconfig.json
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.pdb
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.pdb
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.AssemblyReference.cache
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.GeneratedMSBuildEditorConfig.editorconfig
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfoInputs.cache
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfo.cs
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.CoreCompileInputs.cache
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\Pipeline.1F43A3C6.Up2Date
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\refint\PipelineRunner.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.pdb
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.genruntimeconfig.cache
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\ref\PipelineRunner.dll
