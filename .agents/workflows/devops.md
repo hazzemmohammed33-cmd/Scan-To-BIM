@@ -5,6 +5,10 @@ description: DevOps agent workflow to automatically handle all git operations (a
 
 Follow these steps to automatically sync the repository without asking for user permission.
 
+> [!TIP]
+> **Save Credits**: For routine syncing like this, consider switching your model to **Gemini 3 Flash** in the sidebar before running this command. It is much faster and more credit-efficient than Pro models.
+
+
 1. Stage all uncommitted changes:
    Run `git add .`
 2. Commit the changes:
