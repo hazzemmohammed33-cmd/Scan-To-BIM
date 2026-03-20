@@ -96,6 +96,8 @@ namespace PointCloudEngine.Filters
             stopwatch.Stop();
 
             double reductionPercent = (1.0 - (double)result.Count / input.Count) * 100.0;
+            //we calculate reduction percentage both here and in program.cs bc this reduction percentage is specific to this filter
+            //we will do the same for the other filters
 
             Console.WriteLine($"    Output points: {result.Count:N0}");
             Console.WriteLine($"    Reduction: {reductionPercent:F1}%");

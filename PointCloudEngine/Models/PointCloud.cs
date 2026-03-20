@@ -56,7 +56,7 @@ namespace PointCloudEngine.Models
 
         public PointCloud(List<Point3D> points)
         {
-            Points = points ?? throw new ArgumentNullException(nameof(points));
+            Points = points ?? throw new ArgumentNullException(nameof(points)); 
         }
 
         public PointCloud(int capacity)
