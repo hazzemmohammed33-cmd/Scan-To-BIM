@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PipelineRunner")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+712195f5aef438f3a0a5631f949759af6f1b465e")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b8e79e06060a2d2a5dbf27e36935d5cf00e92a52")]
 [assembly: System.Reflection.AssemblyProductAttribute("PipelineRunner")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PipelineRunner")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
