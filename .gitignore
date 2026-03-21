@@ -1,2 +1,6 @@
 temp_log.txt
 temp_branch_output.txt
+bin/
+obj/
+*.cache
+*.log
