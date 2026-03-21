@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PointCloudEngine")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b8e79e06060a2d2a5dbf27e36935d5cf00e92a52")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f7d69168945b631f931fabfad1266240d4c550ed")]
 [assembly: System.Reflection.AssemblyProductAttribute("PointCloudEngine")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PointCloudEngine")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

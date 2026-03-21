@@ -1,23 +1,25 @@
-# Directive: Repository Sync (DevOps)
+## MCP Setup for the Team
 
-## Goal
-Automatically synchronize all local changes with the remote repository (staging, committing, pulling, and pushing).
+To use the GitHub MCP tools, each team member needs to update their `mcp_config.json` (located at `C:\Users\YourName\.gemini\antigravity\mcp_config.json` on Windows).
 
-## Inputs
-- None (operates on the current working directory)
+Copy and paste the following configuration:
 
-## Process (Layer 2 Orchestration)
-1. Read this directive.
-2. Ensure the environment is a valid Git repository.
-3. Call `execution/sync_repo.py` to perform the deterministic sync operations.
+```json
+{
+  "mcpServers": {
+    "github-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "PASTE_YOUR_GITHUB_TOKEN_HERE"
+      }
+    }
+  }
+}
+```
 
-## Execution Tool
-- [sync_repo.py](file:///d:/ITI/PCO%20project/PointCloudPipeline/execution/sync_repo.py)
-
-## Expected Output
-- Local changes committed with a personal prefix (`-Name: chore: ...`).
-- Local branch synchronized with `origin/HEAD`.
-
-## Edge Cases
-- **No changes to commit**: The script will handle this gracefully.
-- **Merge conflicts**: If `git pull` fails due to conflicts, the agent (Layer 2) must pause and ask for user intervention or resolve manually if possible.
+> [!IMPORTANT]
+> You must generate a **Personal Access Token (classic)** or a **Fine-grained token** with `repo` permissions to use these tools.
