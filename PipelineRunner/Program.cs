@@ -11,7 +11,7 @@ namespace PipelineRunner
     /// Currently: Stage 1 (read .xyz) → Stage 2 (voxel grid filter) → save output.
     /// Will be extended with Stages 3–6 as they are implemented.
     /// 
-    /// Usage: PipelineRunner [inputFile] [voxelSize]
+    ///   Usage: PipelineRunner [inputFile] [voxelSize]
     ///   inputFile: path to .xyz file (default: "room.xyz")
     ///   voxelSize: voxel size in meters (default: 0.05 = 5cm)
     /// </summary>
@@ -20,15 +20,11 @@ namespace PipelineRunner
         static void Main(string[] args)
         {
             // Parse command-line arguments
-            //did the user type at  least 1 argument? if yes take the first argument as the input file
-            //if not take "room.xyz" as the input file
-            //did the user type at least 2 arguments? if yes take the second argument as the voxel size
-            //if not take 0.05f as the voxel size
             string inputFile = args.Length >= 1 ? args[0] : "room.xyz";
             float voxelSize = args.Length >= 2 ? float.Parse(args[1]) : 0.05f;
 
             Console.WriteLine("╔══════════════════════════════════════════╗");
-            Console.WriteLine("║   Point Cloud Processing Pipeline       ║");
+            Console.WriteLine("║   Point Cloud Processing Pipeline        ║");
             Console.WriteLine("╚══════════════════════════════════════════╝");
             Console.WriteLine();
 
