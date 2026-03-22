@@ -1,8 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "NDiBIUh08EY=",
+  "dgSpecHash": "nzJxw07x/Yc=",
   "success": true,
-  "projectFilePath": "D:\\ITI\\PCO project\\PointCloudPipeline\\PipelineRunner\\PipelineRunner.csproj",
-  "expectedPackageFiles": [],
+  "projectFilePath": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\PipelineRunner\\PipelineRunner.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\KTS\\.nuget\\packages\\mathnet.numerics\\5.0.0\\mathnet.numerics.5.0.0.nupkg.sha512"
+  ],
   "logs": []
 }

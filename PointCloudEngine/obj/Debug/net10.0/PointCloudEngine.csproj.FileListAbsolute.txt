@@ -20,3 +20,16 @@ D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCl
 D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\refint\PointCloudEngine.dll
 D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.pdb
 D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\ref\PointCloudEngine.dll
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\bin\Debug\net10.0\PointCloudEngine.deps.json
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\bin\Debug\net10.0\PointCloudEngine.dll
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\bin\Debug\net10.0\PointCloudEngine.pdb
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.csproj.AssemblyReference.cache
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.GeneratedMSBuildEditorConfig.editorconfig
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.AssemblyInfoInputs.cache
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.AssemblyInfo.cs
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.csproj.CoreCompileInputs.cache
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.sourcelink.json
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.dll
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\refint\PointCloudEngine.dll
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.pdb
+E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\ref\PointCloudEngine.dll

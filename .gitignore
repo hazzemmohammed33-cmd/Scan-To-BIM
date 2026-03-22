@@ -1,6 +1,14 @@
 temp_log.txt
 temp_branch_output.txt
+
+# Visual Studio private cache — lock files, indexes, never commit these
+.vs/
+
+# Build output
 bin/
 obj/
+
+# Misc
 *.cache
 *.log
+*.user
