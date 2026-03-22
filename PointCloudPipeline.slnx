@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="BimGenerator/BimGenerator.csproj" />
   <Project Path="PipelineRunner/PipelineRunner.csproj" />
   <Project Path="PointCloudEngine/PointCloudEngine.csproj" />
   <Project Path="TestDataGenerator/TestDataGenerator.csproj" />
