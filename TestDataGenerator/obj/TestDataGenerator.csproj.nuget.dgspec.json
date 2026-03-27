@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "d:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj": {}
+    "D:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj": {}
   },
   "projects": {
-    "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj": {
+    "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj",
+        "projectUniqueName": "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj",
         "projectName": "PointCloudEngine",
-        "projectPath": "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj",
+        "projectPath": "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj",
         "packagesPath": "C:\\Users\\Nour\\.nuget\\packages\\",
-        "outputPath": "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\obj\\",
+        "outputPath": "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -349,14 +349,14 @@
         }
       }
     },
-    "d:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj": {
+    "D:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "d:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj",
+        "projectUniqueName": "D:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj",
         "projectName": "TestDataGenerator",
-        "projectPath": "d:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj",
+        "projectPath": "D:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\TestDataGenerator.csproj",
         "packagesPath": "C:\\Users\\Nour\\.nuget\\packages\\",
-        "outputPath": "d:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\obj\\",
+        "outputPath": "D:\\ITI\\PCO project\\PointCloudPipeline\\TestDataGenerator\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -377,8 +377,8 @@
           "net10.0": {
             "targetAlias": "net10.0",
             "projectReferences": {
-              "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj": {
-                "projectPath": "d:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj"
+              "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj": {
+                "projectPath": "D:\\ITI\\PCO project\\PointCloudPipeline\\PointCloudEngine\\PointCloudEngine.csproj"
               }
             }
           }
