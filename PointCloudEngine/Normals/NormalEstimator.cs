@@ -28,7 +28,7 @@ namespace PointCloudEngine.Normals
         /// </param>
         public static List<PointWithNormal> Estimate(
             PointCloud cloud,
-            int k = 20,
+            int k = 20, //number of neighbors to use per point
             Point3D? viewpoint = null)
         {
             Point3D vp = viewpoint ?? new Point3D(0, 0, 0);
@@ -105,7 +105,7 @@ namespace PointCloudEngine.Normals
 
             // SVD via MathNet.Numerics
             var M   = Matrix<double>.Build.DenseOfArray(cov);
-            var svd = M.Svd(computeVectors: true);
+            var svd = M.Svd(computeVectors: true); //breaks down shape into 3 orthogonal axes
 
             // V columns are eigenvectors sorted by descending singular value.
             // The LAST column (index 2) = smallest singular value = normal direction.

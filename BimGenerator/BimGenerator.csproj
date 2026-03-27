@@ -10,8 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- This is the critical reference required to use the Rhino API -->
-    <PackageReference Include="RhinoCommon" Version="7.36.23346.16001" IncludeAssets="compile;build" />
+    <PackageReference Include="RhinoCommon" Version="8.29.26063.11001" />
   </ItemGroup>
 
 </Project>

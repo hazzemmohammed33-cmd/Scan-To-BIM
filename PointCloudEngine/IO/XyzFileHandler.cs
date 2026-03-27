@@ -85,5 +85,27 @@ namespace PointCloudEngine.IO
                     $"{p.Z.ToString("F6", CultureInfo.InvariantCulture)}");
             }
         }
+
+        /// <summary>
+        /// Writes a collection of PointWithNormal to a .xyz file.
+        /// Format: X Y Z Nx Ny Nz
+        /// </summary>
+        public static void WriteXyzNormals(string filePath, IEnumerable<PointWithNormal> points)
+        {
+            using StreamWriter writer = new StreamWriter(filePath);
+            writer.WriteLine("# Point cloud with normals");
+            writer.WriteLine("# Format: X Y Z Nx Ny Nz");
+
+            foreach (var p in points)
+            {
+                writer.WriteLine(
+                    $"{p.X.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{p.Y.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{p.Z.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{p.Nx.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{p.Ny.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{p.Nz.ToString("F6", CultureInfo.InvariantCulture)}");
+            }
+        }
     }
 }

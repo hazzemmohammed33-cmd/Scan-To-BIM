@@ -71,7 +71,7 @@ namespace PointCloudEngine.Normals
         /// Returns the indices (into the original list passed to Build) of the
         /// K nearest neighbors of the query point. Result size is at most K.
         /// </summary>
-        public List<int> KNearestNeighbors(Point3D query, int k)
+        public List<int> KNearestNeighbors(Point3D query, int k) //k is the number of neighbors to find
         {
             // We keep a sorted list of (squaredDistance → index), max size k
             // DuplicateKeyComparer lets us store multiple points at equal distances
@@ -85,7 +85,7 @@ namespace PointCloudEngine.Normals
         {
             if (node == null) return;
 
-            float dist = SquaredDist(query, node.Point);
+            float dist = SquaredDist(query, node.Point); //distance between the query point and the current node
 
             // Keep this node if we have room, or if it's closer than our worst so far
             if (heap.Count < k)
@@ -99,8 +99,8 @@ namespace PointCloudEngine.Normals
             }
 
             // Decide which child to search first (the side our query is on)
-            float axisDiff = GetAxis(query, node.Axis) - GetAxis(node.Point, node.Axis);
-            KdNode? first  = axisDiff <= 0 ? node.Left  : node.Right;
+            float axisDiff = GetAxis(query, node.Axis) - GetAxis(node.Point, node.Axis); //distance between query pt and node/split plane point (worst case distance)
+            KdNode? first  = axisDiff <= 0 ? node.Left  : node.Right; 
             KdNode? second = axisDiff <= 0 ? node.Right : node.Left;
 
             // Always search the near side first

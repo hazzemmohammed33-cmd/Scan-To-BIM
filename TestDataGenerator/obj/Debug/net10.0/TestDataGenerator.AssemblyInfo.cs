@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("TestDataGenerator")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c311c9832db53e843b8c263f26804b9db3f8b369")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+197e27f97640328d4833926358df6003b5a4de11")]
 [assembly: System.Reflection.AssemblyProductAttribute("TestDataGenerator")]
 [assembly: System.Reflection.AssemblyTitleAttribute("TestDataGenerator")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
