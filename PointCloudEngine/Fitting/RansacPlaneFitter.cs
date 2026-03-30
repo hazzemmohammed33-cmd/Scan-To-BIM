@@ -40,7 +40,7 @@ namespace PointCloudEngine.Fitting
             int clusterIndex,
             float distanceThreshold = 0.02f,
             int maxIterations = 200,
-            float maxExpectedRMS = 0.05f)
+            float maxExpectedRMS = 0.02f)
         {
             int n = cluster.Count;
 
@@ -204,22 +204,20 @@ namespace PointCloudEngine.Fitting
             sw.Stop();
 
             // Tally labels for summary
-            int walls = 0, floors = 0, ceilings = 0, unknown = 0;
+            int walls = 0, floors = 0, unknown = 0;
             foreach (var p in planes)
             {
                 switch (p.Label)
                 {
                     case "Wall":    walls++;    break;
                     case "Floor":   floors++;   break;
-                    case "Ceiling": ceilings++; break;
                     default:        unknown++;  break;
                 }
             }
 
             Console.WriteLine($"    Accepted planes   : {planes.Count} " +
                 $"(rejected {clusters.Count - planes.Count} low-confidence)");
-            Console.WriteLine($"    Walls: {walls}  Floors: {floors}  " +
-                $"Ceilings: {ceilings}  Unknown: {unknown}");
+            Console.WriteLine($"    Walls: {walls}  Floors: {floors}  Unknown: {unknown}");
             Console.WriteLine($"    Time: {sw.ElapsedMilliseconds} ms");
 
             // Per-plane detail line

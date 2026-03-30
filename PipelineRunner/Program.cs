@@ -38,8 +38,9 @@ namespace PipelineRunner
             Console.WriteLine($"  Bounding box: {bbox}");
             Console.WriteLine();
 
-            // ── STAGE 2: Voxel Grid Filter ──
-            Console.WriteLine("[Stage 2] Applying Voxel Grid Filter...");
+            // ── STAGE 2: Downsampling ──
+            voxelSize = 0.02f; // 2 cm - increased resolution for higher confidence
+            Console.WriteLine("[Stage 2] Downsampling with Voxel Grid Filter...");
             PointCloud filtered = VoxelGridFilter.ApplyWithStats(cloud, voxelSize);
             Console.WriteLine();
 
@@ -116,7 +117,7 @@ namespace PipelineRunner
             Console.WriteLine("[Stage 5] Fitting planes to clusters (RANSAC)...");
             var detectedPlanes = PointCloudEngine.Fitting.RansacPlaneFitter.FitAllClustersWithStats(
                 clusters,
-                distanceThreshold: 0.05f,   // 5 cm — must match voxelSize (0.05m) from Stage 2
+                distanceThreshold: 0.02f,   // 2 cm — matching the new voxelSize
                 maxIterations: 200,
                 minConfidence: 0.3f);
             Console.WriteLine();

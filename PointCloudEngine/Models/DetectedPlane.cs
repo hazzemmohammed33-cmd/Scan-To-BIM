@@ -48,8 +48,8 @@ namespace PointCloudEngine.Models
             if (absZ > thresholdCos)
             {
                 // Normal points mostly up or down → horizontal surface
-                // C > 0 means normal faces up → floor; C < 0 means normal faces down → ceiling
-                Label = C > 0 ? "Floor" : "Ceiling";
+                // All horizontal surfaces are now classified as "Floor" as requested
+                Label = "Floor";
             }
             else
             {
