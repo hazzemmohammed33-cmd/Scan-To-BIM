@@ -95,6 +95,7 @@ namespace PointCloudEngine.Segmentation
 
                 seedQueue.Enqueue(i);
                 unassigned[i] = false;
+                currentCluster.Add(pointsWithNormals[i]); // Add the seed point initially
 
                 while (seedQueue.Count > 0 && currentCluster.Count < maxClusterSize)
                 {
@@ -102,7 +103,7 @@ namespace PointCloudEngine.Segmentation
                     //makes a currentpoint variable that holds the point with the current index
                     //as an object of type pointwithnormal
                     PointWithNormal currentPoint = pointsWithNormals[currentIdx];
-                    currentCluster.Add(currentPoint);
+                    // Removed extra currentCluster.Add here to prevent 169% double-counting bug
 
                     // Find K nearest neighbors
                     //returns list of neighbors for current point, 
@@ -126,7 +127,7 @@ namespace PointCloudEngine.Segmentation
                             if (dot > 1.0f) dot = 1.0f;
                             if (dot < -1.0f) dot = -1.0f;
 
-                            if (dot >= thresholdDot) // Angle < Threshold => dot >= thresholdDot (for acute angles)
+                            if (Math.Abs(dot) >= thresholdDot) // Angle < Threshold => dot >= thresholdDot (for acute and obtuse angles)
                             {
                                 unassigned[neighborIdx] = false;
                                 currentCluster.Add(neighborPoint);
