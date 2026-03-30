@@ -34,3 +34,22 @@ D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\refint\Pi
 D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.pdb
 D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.genruntimeconfig.cache
 D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\ref\PipelineRunner.dll
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.exe
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.deps.json
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.runtimeconfig.json
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.dll
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PipelineRunner.pdb
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.dll
+D:\PCO\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\PointCloudEngine.pdb
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.AssemblyReference.cache
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.GeneratedMSBuildEditorConfig.editorconfig
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfoInputs.cache
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.AssemblyInfo.cs
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.csproj.CoreCompileInputs.cache
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.sourcelink.json
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\Pipeline.1F43A3C6.Up2Date
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.dll
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\refint\PipelineRunner.dll
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.pdb
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.genruntimeconfig.cache
+D:\PCO\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\ref\PipelineRunner.dll

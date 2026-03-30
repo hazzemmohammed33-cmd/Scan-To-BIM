@@ -24,7 +24,7 @@ namespace PipelineRunner
             //if not take "room.xyz" as the input file
             //did the user type at least 2 arguments? if yes take the second argument as the voxel size
             //if not take 0.05f as the voxel size
-            string inputFile = args.Length >= 1 ? args[0] : "room.xyz";
+            string inputFile = args.Length >= 1 ? args[0] : "D:\\PCO\\PointCloudPipeline\\room.xyz";
             float voxelSize = args.Length >= 2 ? float.Parse(args[1]) : 0.05f;
 
             Console.WriteLine("╔══════════════════════════════════════════╗");

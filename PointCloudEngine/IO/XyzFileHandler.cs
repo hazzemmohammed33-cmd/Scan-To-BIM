@@ -19,7 +19,10 @@ namespace PointCloudEngine.IO
         public static PointCloud ReadXyz(string filePath)
         {
             if (!File.Exists(filePath))
-                throw new FileNotFoundException($"Point cloud file not found: {filePath}");
+            {
+                Console.WriteLine($"Error: Point cloud file not found: {filePath}");
+                return new PointCloud(new List<Point3D>());
+            }
 
             string[] lines = File.ReadAllLines(filePath);
             List<Point3D> points = new List<Point3D>(lines.Length);

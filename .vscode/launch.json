@@ -1,0 +1,16 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Launch Rhino Plugin",
+            "type": "clr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "C:\\Program Files\\Rhino 8\\System\\Rhino.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/BimGenerator",
+            "stopAtEntry": false,
+            "console": "internalConsole"
+        }
+    ]
+}
