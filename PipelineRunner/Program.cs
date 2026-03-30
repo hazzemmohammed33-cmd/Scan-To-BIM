@@ -21,7 +21,15 @@ namespace PipelineRunner
         static void Main(string[] args)
         {
             // Parse command-line arguments
+<<<<<<< HEAD
             string inputFile = args.Length >= 1 ? args[0] : "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz";
+=======
+            //did the user type at  least 1 argument? if yes take the first argument as the input file
+            //if not take "room.xyz" as the input file
+            //did the user type at least 2 arguments? if yes take the second argument as the voxel size
+            //if not take 0.05f as the voxel size
+            string inputFile = args.Length >= 1 ? args[0] : "D:\\PCO\\PointCloudPipeline\\room.xyz";
+>>>>>>> origin/Dev-Hazem
             float voxelSize = args.Length >= 2 ? float.Parse(args[1]) : 0.05f;
 
             Console.WriteLine("╔══════════════════════════════════════════╗");
