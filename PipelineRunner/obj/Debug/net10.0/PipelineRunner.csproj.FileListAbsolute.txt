@@ -54,3 +54,5 @@ E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointC
 E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.pdb
 E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.genruntimeconfig.cache
 E:\ITI 5 Month Program\ITI\Graduation Project\Project\Project-SecondStage\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\ref\PipelineRunner.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\bin\Debug\net10.0\MathNet.Numerics.dll
+D:\ITI\PCO project\PointCloudPipeline\PipelineRunner\obj\Debug\net10.0\PipelineRunner.sourcelink.json

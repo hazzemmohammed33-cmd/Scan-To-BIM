@@ -87,10 +87,7 @@ namespace PipelineRunner
             // ── STAGE 4: Region Growing Segmentation ──
             Console.WriteLine("[Stage 4] Segmenting regions (Region Growing)...");
             var clusters = PointCloudEngine.Segmentation.RegionGrowingSegmenter.SegmentWithStats(
-                pointsWithNormals,
-                kNeighbors: 20,
-                angleThresholdDegrees: 15.0f,
-                minClusterSize: 50);
+                pointsWithNormals);
             Console.WriteLine();
 
             // ── Save segmented output to file ──

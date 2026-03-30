@@ -53,12 +53,12 @@ namespace PointCloudEngine.Normals
                 List<int> neighborIndices = kdTree.KNearestNeighbors(p, k);
 
                 // Compute normal via PCA/SVD on the neighborhood
-                (float nx, float ny, float nz) = ComputeNormal(points, neighborIndices);
+                (float nx, float ny, float nz, float curvature) = ComputeNormal(points, neighborIndices);
 
                 // Flip normal to consistently point toward scanner
                 (nx, ny, nz) = FlipTowardViewpoint(p, nx, ny, nz, vp);
 
-                result.Add(new PointWithNormal(p.X, p.Y, p.Z, nx, ny, nz));
+                result.Add(new PointWithNormal(p.X, p.Y, p.Z, nx, ny, nz, curvature));
 
                 // Print progress every 10%
                 if (n > 1000 && i % reportInterval == 0)
@@ -70,11 +70,11 @@ namespace PointCloudEngine.Normals
         }
 
         // ── PCA: covariance matrix → SVD → normal ──────────────────────────────────
-        private static (float nx, float ny, float nz) ComputeNormal(
+        private static (float nx, float ny, float nz, float curvature) ComputeNormal(
             IList<Point3D> points, List<int> indices)
         {
             int count = indices.Count;
-            if (count < 3) return (0f, 0f, 1f); // Not enough neighbors — return up vector
+            if (count < 3) return (0f, 0f, 1f, 0f); // Not enough neighbors — return up vector with 0 curvature
 
             // Compute centroid of the neighborhood
             double cx = 0, cy = 0, cz = 0;
@@ -114,11 +114,18 @@ namespace PointCloudEngine.Normals
             double ny = V[1, 2];
             double nz = V[2, 2];
 
+            // Curvature calculation: λ = σ3 / (σ1 + σ2 + σ3)
+            double curvature = 0.0;
+            var S = svd.S;
+            double sumS = S[0] + S[1] + S[2];
+            if (sumS > 0)
+                curvature = S[2] / sumS;
+
             // Normalize to unit length (SVD result should already be unit, but be safe)
             double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-            if (len < 1e-9) return (0f, 0f, 1f);
+            if (len < 1e-9) return (0f, 0f, 1f, 0f);
 
-            return ((float)(nx / len), (float)(ny / len), (float)(nz / len));
+            return ((float)(nx / len), (float)(ny / len), (float)(nz / len), (float)curvature);
         }
 
         // ── Orientation fix: flip normal so it faces the scanner ───────────────────
