@@ -48,21 +48,9 @@ namespace PipelineRunner
             Console.WriteLine($"[Output] Saved filtered cloud to: {Path.GetFullPath(outputFile)}");
             Console.WriteLine();
 
-            // ── STAGE 3: Normal Estimation ──
-            Console.WriteLine("[Stage 3] Estimating Normals...");
-            var pointsWithNormals = NormalEstimator.EstimateWithStats(filtered);
-            
-            string normalOutputFile = Path.GetFileNameWithoutExtension(inputFile) + "_normals.xyz";
-            XyzFileHandler.WriteXyzNormals(normalOutputFile, pointsWithNormals);
-            Console.WriteLine($"[Output] Saved cloud with normals to: {Path.GetFullPath(normalOutputFile)}");
-            Console.WriteLine();
-
-            // ── Summary ──
-            Console.WriteLine("── Pipeline Summary ──");
-            Console.WriteLine($"  Input:     {cloud.Count:N0} points");
-            Console.WriteLine($"  Output:    {filtered.Count:N0} points");
             Console.WriteLine($"  Reduction: {(1.0 - (double)filtered.Count / cloud.Count) * 100:F1}%");
             Console.WriteLine($"  Voxel size: {voxelSize} m ({voxelSize * 100:F0} cm)");
+            Console.WriteLine();
 
             // ── STAGE 3: Normal Estimation ──
             Console.WriteLine("[Stage 3] Estimating surface normals...");
