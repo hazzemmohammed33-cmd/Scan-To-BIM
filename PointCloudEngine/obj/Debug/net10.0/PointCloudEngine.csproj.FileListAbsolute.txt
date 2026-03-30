@@ -32,3 +32,5 @@ D:\PCO\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.dl
 D:\PCO\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\refint\PointCloudEngine.dll
 D:\PCO\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.pdb
 D:\PCO\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\ref\PointCloudEngine.dll
+D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.csproj.AssemblyReference.cache
+D:\ITI\PCO project\PointCloudPipeline\PointCloudEngine\obj\Debug\net10.0\PointCloudEngine.sourcelink.json
