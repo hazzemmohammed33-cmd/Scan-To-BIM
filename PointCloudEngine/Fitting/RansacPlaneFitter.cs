@@ -40,7 +40,7 @@ namespace PointCloudEngine.Fitting
             int clusterIndex,
             float distanceThreshold = 0.02f,
             int maxIterations = 200,
-            float maxExpectedRMS = 0.02f)
+            float maxExpectedRMS = 0.05f)
         {
             int n = cluster.Count;
 

@@ -116,7 +116,7 @@ namespace PipelineRunner
             Console.WriteLine("[Stage 5] Fitting planes to clusters (RANSAC)...");
             var detectedPlanes = PointCloudEngine.Fitting.RansacPlaneFitter.FitAllClustersWithStats(
                 clusters,
-                distanceThreshold: 0.02f,   // 2 cm — adjust to match scan noise level
+                distanceThreshold: 0.05f,   // 5 cm — must match voxelSize (0.05m) from Stage 2
                 maxIterations: 200,
                 minConfidence: 0.3f);
             Console.WriteLine();
