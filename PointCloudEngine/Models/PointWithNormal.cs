@@ -12,11 +12,13 @@ namespace PointCloudEngine.Models
 
         // Normal vector (unit length — always magnitude of 1.0)
         public float Nx, Ny, Nz;
+        public float Curvature;
 
-        public PointWithNormal(float x, float y, float z, float nx, float ny, float nz)
+        public PointWithNormal(float x, float y, float z, float nx, float ny, float nz, float curvature = 0.0f)
         {
             X = x; Y = y; Z = z;
             Nx = nx; Ny = ny; Nz = nz;
+            Curvature = curvature;
         }
 
         public override string ToString() =>

@@ -9,6 +9,7 @@ bin/
 obj/
 
 # Misc
+.cache/
 *.cache
 *.log
 *.user
