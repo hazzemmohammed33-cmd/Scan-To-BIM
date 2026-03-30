@@ -112,9 +112,18 @@ namespace PipelineRunner
             Console.WriteLine($"[Output] Saved segments to: {Path.GetFullPath(segmentedFile)}");
             Console.WriteLine();
 
+            // ── STAGE 5: RANSAC Plane Fitting ──
+            Console.WriteLine("[Stage 5] Fitting planes to clusters (RANSAC)...");
+            var detectedPlanes = PointCloudEngine.Fitting.RansacPlaneFitter.FitAllClustersWithStats(
+                clusters,
+                distanceThreshold: 0.02f,   // 2 cm — adjust to match scan noise level
+                maxIterations: 200,
+                minConfidence: 0.3f);
+            Console.WriteLine();
+
             // Later stages will be added here:
-            // [Stage 5] RANSAC Plane Detection
             // [Stage 6] Output Structure (JSON)
+
         }
     }
 }
