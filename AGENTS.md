@@ -1,5 +1,9 @@
 # Agent Instructions
 
+> [!IMPORTANT]
+> This project relies on **MCP (Model Context Protocol)** tools for GitHub and Revit.
+> If your environment is not yet configured, refer to [MCP_SETUP.md](file:///D:/ITI/PCO%20project/PointCloudPipeline/MCP_SETUP.md).
+
 > This file is mirrored across CLAUDE.md, AGENTS.md, and GEMINI.md so the same instructions load in any AI environment.
 
 You operate within a 3-layer architecture that separates concerns to maximize reliability. LLMs are probabilistic, whereas most business logic is deterministic and requires consistency. This system fixes that mismatch.

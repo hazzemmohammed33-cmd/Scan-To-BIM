@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "github-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "<YOUR_GITHUB_TOKEN_HERE>"
+      }
+    },
+    "mcp-server-for-revit": {
+      "command": "node",
+      "args": [
+        "<PATH_TO_REVIT_SERVER_REPO>/server/build/index.js"
+      ]
+    }
+  }
+}
