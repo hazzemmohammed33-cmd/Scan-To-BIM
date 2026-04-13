@@ -449,7 +449,22 @@ graph TD
 ## Status
 
 > [!NOTE]
-> **Nothing was discarded.** Every dataset, link, method, and question from your original dump is accounted for in the phases above. The outdoor datasets from Point 6 were intentionally excluded from the indoor table (Phase 2) per your request, but they remain in the master table (Phase 8.1).
+> **✅ ALL 8 PHASES COMPLETE.** Every dataset, link, method, and question from your original dump is accounted for in the phases above. The outdoor datasets from Point 6 were intentionally excluded from the indoor table (Phase 2) per your request, but they remain in the master table (Phase 8.1).
+
+### Phase Completion Status
+
+| Phase | Title | Status | Output Artifact |
+|-------|-------|--------|-----------------|
+| Phase 1 | Foundational Dataset Survey | ✅ Complete | [phase_1_dataset_survey.md](./phase_1_dataset_survey.md) |
+| Phase 2 | Indoor-Only Dataset Focus | ✅ Complete | [phase_2_indoor_focus.md](./phase_2_indoor_focus.md) |
+| Phase 3 | BIM Paper Analysis | ✅ Complete | [phase_3_bim_paper_analysis.md](./phase_3_bim_paper_analysis.md) |
+| Phase 4 | HVAC Dataset Search | ✅ Complete | [phase_4_hvac_dataset_search.md](./phase_4_hvac_dataset_search.md) |
+| Phase 5 | Benchmark Methods | ✅ Complete | [phase_5_benchmark_methods.md](./phase_5_benchmark_methods.md) |
+| Phase 6 | HVAC Segmentation Research | ✅ Complete | [phase_6_hvac_segmentation_research.md](./phase_6_hvac_segmentation_research.md) |
+| Phase 7 | Training Workflow | ✅ Complete | [phase_7_training_workflow.md](./phase_7_training_workflow.md) |
+| Phase 8 | Final Consolidated Output | ✅ Complete | [phase_8_final_output.md](./phase_8_final_output.md) |
+
+> **Next milestone:** Download PSNet5 → Tier 2 Classical ML Baseline (PCA + Random Forest) → Quantify the gap to Tier 3 (87% mIoU target).
 
 > [!IMPORTANT]
 > **Updates applied (Phase 3+ review integration):**
