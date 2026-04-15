@@ -74,7 +74,8 @@ The following search was conducted across: GitHub, Zenodo, Google Dataset Search
 | 6 | **Craslab** (Abreu et al., 2023) | Zenodo 7948116 | 585 | 33 | Vents, Water tanks, Fans, Cables, Switches (limited MEP) | ASCII TXT | ✅ **Available** | ⚠️ Medium — Some MEP labels but not primary focus |
 | 7 | **Purdue Open-Ceiling MEP** (Lee et al., 2025) | Purdue e-Pubs | TBD | 6 | Pipes, Ducts | TBD | ❌ **Not public** (contact authors) | ✅ High if obtainable — real open-ceiling MEP |
 | 8 | **BIMNet** (IFC-based) | buildingSMART | 116.5 | 14 (IFC classes) | Limited — focus on structural (IfcWall, IfcBeam, etc.) | Matterport3D-derived | ⚠️ Unclear access | ⚠️ Low — IFC structural focus, not MEP |
-| 9 | **RBLSIA Synthetic** (Yue et al., 2025) | EC3 Conference / paper | Synthetic | Varies | Air ducts, Pipes, Valves (BIM-derived synthetic) | Generated from BIM | ⚠️ Method, not dataset — generate your own | ⚠️ Medium — methodology for future data creation |
+| 9 | **RBLSIA Synthetic** | Python Script (Yue et al.) | Synthetic | Varies | Air ducts, Pipes, Valves (BIM-derived synthetic) | IFC/Trimesh | ⚠️ Method, not dataset | ⚠️ Medium — Methodology for future data |
+| 10 | **Trans2Net / MEP-Dataset** | GitHub (JingShuju) | TBD | **9** | Pipes, Ducts, Valves, Elbows, Tees, Transitions, etc. | TBD | ✅ **Available** (Google Drive) | ✅ Tier 1 — Modern (2024) multi-class MEP dataset |
 
 ---
 
@@ -162,6 +163,25 @@ The following search was conducted across: GitHub, Zenodo, Google Dataset Search
 
 ---
 
+#### 6. Trans2Net Dataset / MEP-Dataset (Jing et al., 2024, SKKU)
+
+| Property | Details |
+|----------|---------|
+| **Full name** | Trans2Net MEP Systems Dataset |
+| **Paper** | *Improved building MEP systems semantic segmentation in point clouds using a novel multi-class dataset and local–global vector transformer network* (Journal of Building Engineering, 2024) |
+| **Scale** | Multi-class point cloud dataset specifically for building MEP systems. |
+| **9 Classes** | Pipes, Ducts, Valves, Elbows, Tees, Reducers, Transitions, etc. |
+| **Methods** | Benchmarked with Trans2Net (Local-Global Vector Transformer) |
+| **Repository** | [github.com/JingShuju/Trans2Net](https://github.com/JingShuju/Trans2Net) |
+| **Access** | ✅ **Available** via [Google Drive](https://drive.google.com/file/d/12wX55QZj6KuqpaLP1rj_8zMf5O0dhEV5/view?usp=sharing) and Baidu Yun |
+
+> [!IMPORTANT]
+> **Why Trans2Net is a Tier 1 addition:** Published in **2024**, this is the most current and comprehensive "open" multi-class dataset for MEP. Unlike PSNet5 (5 classes), it's more fine-grained with **9 classes**. It directly addresses the "MEP data scarcity" problem by providing high-quality labels for complex indoor mechanical environments.
+>
+> **Action:** This should be prioritized for testing alongside PSNet5. Download the Google Drive content immediately (approx 2GB).
+
+---
+
 ## Prompt 4.3 — Kaggle Verification
 
 ### Finding: Confirmed — No HVAC point cloud datasets exist on Kaggle.
@@ -191,7 +211,8 @@ The user's observation is **correct**. A thorough search of Kaggle for "HVAC poi
 │ TIER     │ DATASETS                                                 │
 ├──────────┼──────────────────────────────────────────────────────────┤
 │ DOWNLOAD │ PSNet5 (80M pts, 5 classes — pipe/pump/tank)             │
-│ NOW      │ UGD (underground garage — ducts/pipes/cable trays)       │
+│ NOW      │ Trans2Net (9 MEP classes — VERY RECENT/HIGH QUALITY)      │
+│          │ UGD (underground garage — ducts/pipes/cable trays)       │
 │          │ Pipework (4.6K pipe fittings — object-level only)        │
 │          │ Craslab (585M pts, 33 classes — some MEP labels)         │
 ├──────────┼──────────────────────────────────────────────────────────┤
@@ -210,7 +231,7 @@ The user's observation is **correct**. A thorough search of Kaggle for "HVAC poi
 
 ### Recommended Action Plan
 
-1. **Immediate:** Download **PSNet5** and **UGD** — these are the only two scene-level HVAC/MEP datasets available right now.
+1. **Immediate:** Download **PSNet5**, **Trans2Net**, and **UGD** — these are the primary scene-level HVAC/MEP datasets available for training.
 2. **Short-term:** Send data access requests to:
    - Eva Agapaki / Ioannis Brilakis (Cambridge) for **CLOI**
    - Lee et al. (Purdue) for the **Open-Ceiling MEP** dataset
