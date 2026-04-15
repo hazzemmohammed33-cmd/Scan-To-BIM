@@ -1,12 +1,19 @@
 using System;
 using System.Collections.Generic;
+using PointCloudEngine.Models;  // PointWithNormal (active model — unchanged)
 
-namespace PointCloudEngine.Models
+namespace PointCloudEngine.Legacy.Models
 {
     /// <summary>
+    /// [LEGACY — NOT CALLED BY ACTIVE PIPELINE]
+    /// Preserved for reference. Was the Stage 5 output model for RANSAC plane fitting.
+    /// Superseded by the PCA + Random Forest classification path.
+    /// See: real data research/structural element detection pipeline edits.md §2 (Region-PCA-RF Stack)
+    ///
     /// Represents a planar surface detected by RANSAC within a single cluster.
-    /// This is the primary output of Stage 5 and the input to Stage 6 (JSON export).
+    /// Was the primary output of Stage 5 and the intended input to Stage 6 (JSON export).
     /// </summary>
+    [Obsolete("Legacy class — not called by active pipeline. Superseded by PCA+RF classifier. See PointCloudEngine/Legacy/README.md.")]
     public class DetectedPlane
     {
         // ── Plane equation: Ax + By + Cz + D = 0 ──

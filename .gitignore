@@ -13,3 +13,9 @@ obj/
 *.cache
 *.log
 *.user
+
+# Generated pipeline output files (written at runtime by PipelineRunner — not source files)
+# To regenerate: dotnet run --project PipelineRunner
+*_filtered.xyz
+*_normals.xyz
+*_segmented.xyz

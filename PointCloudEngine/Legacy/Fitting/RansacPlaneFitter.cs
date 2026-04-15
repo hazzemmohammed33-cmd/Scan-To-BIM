@@ -1,10 +1,15 @@
 using System;
 using System.Collections.Generic;
-using PointCloudEngine.Models;
+using PointCloudEngine.Models;          // PointWithNormal (active model — unchanged)
+using PointCloudEngine.Legacy.Models;  // DetectedPlane (legacy — archived alongside this class)
 
-namespace PointCloudEngine.Fitting
+namespace PointCloudEngine.Legacy.Fitting
 {
     /// <summary>
+    /// [LEGACY — NOT CALLED BY ACTIVE PIPELINE]
+    /// Preserved for reference. Superseded by the PCA + Random Forest classification path.
+    /// See: real data research/structural element detection pipeline edits.md §2 (Region-PCA-RF Stack)
+    ///
     /// Fits a mathematical plane to a cluster of points using RANSAC.
     ///
     /// Algorithm per cluster:
@@ -15,6 +20,7 @@ namespace PointCloudEngine.Fitting
     ///   5. Compute confidence score = inlierRatio × fitQuality
     ///   6. Classify as Wall / Floor / Ceiling based on normal direction
     /// </summary>
+    [Obsolete("Legacy class — not called by active pipeline. Superseded by PCA+RF classifier. See PointCloudEngine/Legacy/README.md.")]
     public static class RansacPlaneFitter
     {
         /// <summary>

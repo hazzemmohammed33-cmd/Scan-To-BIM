@@ -1,3 +1,11 @@
+> **ARCHIVED — 2026-04-15**  
+> This project is no longer part of the active solution (`PointCloudPipeline.slnx`).  
+> It is preserved here as a Rhino plugin proof-of-concept from Dev3 Week 1–2.  
+> Future BIM output will use a JSON → Revit path via the MCP server (Phase 7, Milestone M5.4).  
+> To restore: move `BimGenerator/` back to the project root and re-add it to the `.slnx` file.
+
+---
+
 # Dev3 Week 1 Notes & Run Guide
 
 **Welcome to your brand new Rhino plugin project.**

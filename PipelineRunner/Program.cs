@@ -10,7 +10,8 @@ namespace PipelineRunner
 {
     /// <summary>
     /// Runs the point cloud processing pipeline.
-    /// Stage 1 (read .xyz) → Stage 2 (voxel grid filter) → Stage 3 (normal estimation).
+    /// Stage 1 (read .xyz) → Stage 2 (voxel grid filter) → Stage 3 (normal estimation) → Stage 4 (region growing segmentation).
+    /// Stage 5 is reserved for PCA feature extraction + Random Forest classification (see: real data research/structural element detection pipeline edits.md §2).
     /// 
     /// Usage: PipelineRunner [inputFile] [voxelSize]
     ///   inputFile: path to .xyz file (default: "room.xyz")
@@ -118,17 +119,11 @@ namespace PipelineRunner
             Console.WriteLine($"[Output] Saved segments to: {Path.GetFullPath(segmentedFile)}");
             Console.WriteLine();
 
-            // ── STAGE 5: RANSAC Plane Fitting ──
-            Console.WriteLine("[Stage 5] Fitting planes to clusters (RANSAC)...");
-            var detectedPlanes = PointCloudEngine.Fitting.RansacPlaneFitter.FitAllClustersWithStats(
-                clusters,
-                distanceThreshold: 0.05f,   // 5 cm — matching the voxelSize
-                maxIterations: 200,
-                minConfidence: 0.3f);
-            Console.WriteLine();
-
-            // Later stages will be added here:
-            // [Stage 6] Output Structure (JSON)
+            // ── [STAGE 5 RESERVED] PCA Feature Extraction + Random Forest Classification ──
+            // Next active stage direction: Region clusters → PCA eigenvalue features → RF classifier
+            // Replaces the archived RANSAC plane fitting path (moved to PointCloudEngine/Legacy/Fitting/).
+            // See: real data research/structural element detection pipeline edits.md §2 (Region-PCA-RF Stack)
+            // Implementation home: PointCloudEngine/Fitting/ + ml/ workspace (Phase 3–4 of refactoring plan)
 
         }
     }
