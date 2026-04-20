@@ -38,3 +38,11 @@ Restart your AI assistant/client. You can verify the connection by asking your a
 
 > [!CAUTION]
 > **NEVER** commit your local `mcp_config.json` to GitHub. It contains private access tokens. Use the `.example` file for sharing configuration changes.
+
+## 5. Secrets and Local Config Checklist
+
+Before committing:
+- Keep secrets in local-only files such as `.env`, `credentials.json`, `token.json`, and local `mcp_config.json`.
+- Share only template/config examples in git (for example `mcp_config.example.json`).
+- Never paste tokens into tracked markdown/code files.
+- If a secret is committed by mistake, rotate it immediately and remove exposure in follow-up commits.

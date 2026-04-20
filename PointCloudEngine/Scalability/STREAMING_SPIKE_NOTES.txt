@@ -1,0 +1,34 @@
+Scalability spike notes (Phase 4)
+=================================
+
+Date:
+- 2026-04-20
+
+Baseline profiling run:
+- Command:
+  dotnet run --project "d:\ITI\PCO project\PointCloudPipeline\PipelineRunner\PipelineRunner.csproj" -- "d:\ITI\PCO project\PointCloudPipeline\room.xyz" 0.05 --parallel-pca --no-artifacts
+- Input points: 12,000
+- Key stage timings:
+  - Read input point cloud: 10 ms
+  - Density reduction: 6 ms
+  - Normal estimation: 432 ms
+  - Region growing segmentation: 146 ms
+  - PCA feature preparation: 10 ms
+- Observation: Normal estimation is the dominant stage in this representative dataset.
+
+Parallelization added:
+- Flag: --parallel-pca
+- Scope: PCA feature extraction can run segment-level extraction in parallel while preserving output order by index.
+
+Streaming/chunking decision:
+- Deferred after initial spike.
+- Rationale:
+  1) Existing stages rely on global spatial neighborhoods (KD-tree + region growing), which complicates naive chunk boundaries.
+  2) A streaming design requires explicit tile overlap and boundary merge strategy to preserve segmentation quality.
+  3) Current profiling indicates first optimization priority should be normal estimation performance and memory behavior before a full streaming redesign.
+
+Recommended next experiment:
+- Prototype tiled processing with overlap for the normal-estimation stage only.
+- Success criteria:
+  - Peak memory reduction >= 30%
+  - Segment quality parity against non-streaming baseline on the same cloud.

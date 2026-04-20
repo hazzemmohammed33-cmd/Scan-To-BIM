@@ -1,0 +1,28 @@
+namespace PointCloudEngine.Features
+{
+    /// <summary>
+    /// PCA and geometry descriptors extracted from a segment cluster.
+    /// These descriptors are the handoff artifact between segmentation and
+    /// future Random Forest / XGBoost classifiers.
+    /// </summary>
+    public sealed class SegmentFeatures
+    {
+        public int SegmentIndex { get; init; }
+        public int PointCount { get; init; }
+
+        public float Linearity { get; init; }
+        public float Planarity { get; init; }
+        public float Sphericity { get; init; }
+        public float Omnivariance { get; init; }
+        public float Anisotropy { get; init; }
+        public float SurfaceVariation { get; init; }
+        public float Verticality { get; init; }
+
+        public float AverageHeight { get; init; }
+        public float AverageCurvature { get; init; }
+
+        public float SizeX { get; init; }
+        public float SizeY { get; init; }
+        public float SizeZ { get; init; }
+    }
+}

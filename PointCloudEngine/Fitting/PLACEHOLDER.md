@@ -1,32 +1,30 @@
-# PointCloudEngine/Fitting — Reserved for Stage 5
+# PointCloudEngine/Fitting - Legacy placeholder
 
-> **Status:** Empty placeholder — Stage 5 implementation pending.
+> Status: retained only as a breadcrumb from the pre-archival layout.
 
 ## Purpose
 
-This directory is the intended home for the **Stage 5 classifier implementation**.
+This folder is no longer the preferred home for the active Stage 5 work.
 
-## What Goes Here (Next Active Stage)
+The corrected active architecture now uses:
 
-Following the direction in `real data research/structural element detection pipeline edits.md §2 (Region-PCA-RF Stack)`:
+- `PointCloudEngine/Features/`
+  - `PcaFeatureExtractor`
+  - `SegmentFeatures`
+  - `ISegmentFeatureExtractor`
+- `PointCloudEngine/Classification/`
+  - `ISegmentClassifier`
+  - future Random Forest / model-backed inference adapters
+- `PointCloudEngine/Pipeline/`
+  - stage orchestration contracts and active stage implementations
 
-```
-PcaFeatureExtractor.cs
-    - Input:  List<List<PointWithNormal>>  (Region Growing cluster output from Stage 4)
-    - Output: List<SegmentFeatureVector>   (Linearity, Planarity, Sphericity + height + color)
+## Why this file still exists
 
-IClassifier.cs
-    - Interface that PcaFeatureExtractor feeds into
-    - Allows swapping RF → DL classifier without changing Stage 4
+Keeping this placeholder avoids confusion for teammates who still remember the old `Fitting/` idea and points them to the newer `Features/` plus `Classification/` split instead.
 
-RandomForestClassifier.cs  (or via Python bridge / ONNX)
-    - Input:  List<SegmentFeatureVector>
-    - Output: List<ClassifiedSegment>     (Wall / Floor / Pipe / Clutter + confidence)
-```
+## What Was Here Before
 
-## What Was Here Before (Now Archived)
+`RansacPlaneFitter.cs` used to live here before archival.
 
-`RansacPlaneFitter.cs` was previously located here. It is now archived at:
+It is now preserved at:
 `PointCloudEngine/Legacy/Fitting/RansacPlaneFitter.cs`
-
-See `PointCloudEngine/Legacy/README.md` for details.

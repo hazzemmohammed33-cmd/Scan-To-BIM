@@ -6,167 +6,171 @@ using PointCloudEngine.Models;
 namespace PointCloudEngine.Normals
 {
     /// <summary>
-    /// Estimates a surface normal for every point in a cloud using PCA.
-    ///
-    /// Algorithm per point:
-    ///   1. Find K nearest neighbors via KD-Tree
-    ///   2. Compute centroid of those K neighbors
-    ///   3. Build 3×3 covariance matrix (describes the shape/spread of the neighborhood)
-    ///   4. SVD on covariance → smallest singular vector = the normal direction
-    ///   5. Flip normal toward scanner viewpoint for consistent outward orientation
+    /// Estimates surface normals using PCA on K-nearest neighborhoods.
+    /// The active pipeline can supply a prebuilt KD-tree so Stage 3 and Stage 4
+    /// no longer need to rebuild the same spatial index independently.
     /// </summary>
     public static class NormalEstimator
     {
-        /// <summary>
-        /// Estimates normals for all points. Returns a matching List of PointWithNormal.
-        /// </summary>
-        /// <param name="cloud">Downsampled point cloud from Stage 2.</param>
-        /// <param name="k">Number of neighbors to use per point. Default 20, range 10–30.</param>
-        /// <param name="viewpoint">
-        /// Scanner position used to orient normals outward.
-        /// If null, defaults to origin (0, 0, 0).
-        /// </param>
         public static List<PointWithNormal> Estimate(
             PointCloud cloud,
-            int k = 20, //number of neighbors to use per point
-            Point3D? viewpoint = null)
+            int k = 20,
+            Point3D? viewpoint = null,
+            KdTree? kdTree = null,
+            Action<string>? progressSink = null)
         {
+            if (cloud == null)
+                throw new ArgumentNullException(nameof(cloud));
+            if (k < 3)
+                throw new ArgumentException("Normal estimation requires at least 3 neighbors.", nameof(k));
+
             Point3D vp = viewpoint ?? new Point3D(0, 0, 0);
-            var points = cloud.Points;
-            int n = points.Count;
+            IList<Point3D> points = cloud.Points;
+            int count = points.Count;
 
-            // ── Step 1: Build KD-Tree once for the whole cloud ──
-            Console.WriteLine($"  Building KD-Tree for {n:N0} points...");
-            var kdTree = new KdTree();
-            kdTree.Build(points);
-
-            // ── Step 2–5: Process each point ──
-            Console.WriteLine($"  Estimating normals (K={k})...");
-            var result = new List<PointWithNormal>(n);
-            int reportInterval = Math.Max(1, n / 10);
-
-            for (int i = 0; i < n; i++)
+            if (kdTree == null)
             {
-                Point3D p = points[i];
-
-                // Find K nearest neighbors (returns their indices into cloud.Points)
-                List<int> neighborIndices = kdTree.KNearestNeighbors(p, k);
-
-                // Compute normal via PCA/SVD on the neighborhood
-                (float nx, float ny, float nz, float curvature) = ComputeNormal(points, neighborIndices);
-
-                // Flip normal to consistently point toward scanner
-                (nx, ny, nz) = FlipTowardViewpoint(p, nx, ny, nz, vp);
-
-                result.Add(new PointWithNormal(p.X, p.Y, p.Z, nx, ny, nz, curvature));
-
-                // Print progress every 10%
-                if (n > 1000 && i % reportInterval == 0)
-                    Console.WriteLine($"    {i * 100 / n}% done...");
+                progressSink?.Invoke($"  Building KD-Tree for {count:N0} points...");
+                kdTree = new KdTree();
+                kdTree.Build(points);
             }
 
-            Console.WriteLine($"  Normal estimation complete.");
+            progressSink?.Invoke($"  Estimating normals (K={k})...");
+            var result = new List<PointWithNormal>(count);
+            int reportInterval = Math.Max(1, count / 10);
+
+            for (int i = 0; i < count; i++)
+            {
+                Point3D point = points[i];
+                List<int> neighborIndices = kdTree.KNearestNeighbors(point, k);
+                (float nx, float ny, float nz, float curvature) = ComputeNormal(points, neighborIndices);
+                (nx, ny, nz) = FlipTowardViewpoint(point, nx, ny, nz, vp);
+
+                result.Add(new PointWithNormal(point.X, point.Y, point.Z, nx, ny, nz, curvature));
+
+                if (count > 1000 && i % reportInterval == 0)
+                {
+                    progressSink?.Invoke($"    {i * 100 / count}% done...");
+                }
+            }
+
+            progressSink?.Invoke("  Normal estimation complete.");
             return result;
         }
 
-        // ── PCA: covariance matrix → SVD → normal ──────────────────────────────────
         private static (float nx, float ny, float nz, float curvature) ComputeNormal(
-            IList<Point3D> points, List<int> indices)
+            IList<Point3D> points,
+            List<int> indices)
         {
             int count = indices.Count;
-            if (count < 3) return (0f, 0f, 1f, 0f); // Not enough neighbors — return up vector with 0 curvature
-
-            // Compute centroid of the neighborhood
-            double cx = 0, cy = 0, cz = 0;
-            foreach (int idx in indices)
+            if (count < 3)
             {
-                cx += points[idx].X;
-                cy += points[idx].Y;
-                cz += points[idx].Z;
+                return (0f, 0f, 1f, 0f);
             }
-            cx /= count; cy /= count; cz /= count;
 
-            // Build 3×3 covariance matrix
-            // Each element cov[r,c] = average of (dr * dc) for all neighbors
-            double[,] cov = new double[3, 3];
-            foreach (int idx in indices)
+            double cx = 0.0;
+            double cy = 0.0;
+            double cz = 0.0;
+
+            foreach (int index in indices)
             {
-                double dx = points[idx].X - cx;
-                double dy = points[idx].Y - cy;
-                double dz = points[idx].Z - cz;
-
-                cov[0, 0] += dx * dx;  cov[0, 1] += dx * dy;  cov[0, 2] += dx * dz;
-                cov[1, 0] += dy * dx;  cov[1, 1] += dy * dy;  cov[1, 2] += dy * dz;
-                cov[2, 0] += dz * dx;  cov[2, 1] += dz * dy;  cov[2, 2] += dz * dz;
+                cx += points[index].X;
+                cy += points[index].Y;
+                cz += points[index].Z;
             }
+
+            cx /= count;
+            cy /= count;
+            cz /= count;
+
+            double[,] covariance = new double[3, 3];
+            foreach (int index in indices)
+            {
+                double dx = points[index].X - cx;
+                double dy = points[index].Y - cy;
+                double dz = points[index].Z - cz;
+
+                covariance[0, 0] += dx * dx;
+                covariance[0, 1] += dx * dy;
+                covariance[0, 2] += dx * dz;
+                covariance[1, 0] += dy * dx;
+                covariance[1, 1] += dy * dy;
+                covariance[1, 2] += dy * dz;
+                covariance[2, 0] += dz * dx;
+                covariance[2, 1] += dz * dy;
+                covariance[2, 2] += dz * dz;
+            }
+
             for (int r = 0; r < 3; r++)
+            {
                 for (int c = 0; c < 3; c++)
-                    cov[r, c] /= count;
+                {
+                    covariance[r, c] /= count;
+                }
+            }
 
-            // SVD via MathNet.Numerics
-            var M   = Matrix<double>.Build.DenseOfArray(cov);
-            var svd = M.Svd(computeVectors: true); //breaks down shape into 3 orthogonal axes
+            Matrix<double> matrix = Matrix<double>.Build.DenseOfArray(covariance);
+            var svd = matrix.Svd(computeVectors: true);
+            Matrix<double> vectors = svd.VT.Transpose();
 
-            // V columns are eigenvectors sorted by descending singular value.
-            // The LAST column (index 2) = smallest singular value = normal direction.
-            var V = svd.VT.Transpose();
-            double nx = V[0, 2];
-            double ny = V[1, 2];
-            double nz = V[2, 2];
+            double nx = vectors[0, 2];
+            double ny = vectors[1, 2];
+            double nz = vectors[2, 2];
 
-            // Curvature calculation: λ = σ3 / (σ1 + σ2 + σ3)
             double curvature = 0.0;
-            var S = svd.S;
-            double sumS = S[0] + S[1] + S[2];
-            if (sumS > 0)
-                curvature = S[2] / sumS;
+            Vector<double> singularValues = svd.S;
+            double total = singularValues[0] + singularValues[1] + singularValues[2];
+            if (total > 0.0)
+            {
+                curvature = singularValues[2] / total;
+            }
 
-            // Normalize to unit length (SVD result should already be unit, but be safe)
-            double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-            if (len < 1e-9) return (0f, 0f, 1f, 0f);
+            double length = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (length < 1e-9)
+            {
+                return (0f, 0f, 1f, 0f);
+            }
 
-            return ((float)(nx / len), (float)(ny / len), (float)(nz / len), (float)curvature);
+            return ((float)(nx / length), (float)(ny / length), (float)(nz / length), (float)curvature);
         }
 
-        // ── Orientation fix: flip normal so it faces the scanner ───────────────────
-        // SVD gives a normal that could point either inward or outward — it's random.
-        // We fix this by checking the dot product with the vector toward the viewpoint:
-        //   dot > 0 → normal already faces scanner ✅
-        //   dot < 0 → normal faces away from scanner → flip it ❌→✅
         private static (float nx, float ny, float nz) FlipTowardViewpoint(
-            Point3D p, float nx, float ny, float nz, Point3D vp)
+            Point3D point,
+            float nx,
+            float ny,
+            float nz,
+            Point3D viewpoint)
         {
-            // Vector from surface point toward scanner
-            float dx = vp.X - p.X;
-            float dy = vp.Y - p.Y;
-            float dz = vp.Z - p.Z;
+            float dx = viewpoint.X - point.X;
+            float dy = viewpoint.Y - point.Y;
+            float dz = viewpoint.Z - point.Z;
 
             float dot = nx * dx + ny * dy + nz * dz;
             if (dot < 0)
             {
-                nx = -nx; ny = -ny; nz = -nz;
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
             }
 
             return (nx, ny, nz);
         }
 
-        /// <summary>
-        /// Same as Estimate() but prints a formatted stats block to the console.
-        /// Use this in PipelineRunner to match Dev 1's output style.
-        /// </summary>
         public static List<PointWithNormal> EstimateWithStats(
-            PointCloud cloud, int k = 20, Point3D? viewpoint = null)
+            PointCloud cloud,
+            int k = 20,
+            Point3D? viewpoint = null)
         {
-            Console.WriteLine($"  Normal Estimator:");
+            Console.WriteLine("  Normal Estimator:");
             Console.WriteLine($"    K neighbors : {k}");
             Console.WriteLine($"    Input points: {cloud.Count:N0}");
 
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var result = Estimate(cloud, k, viewpoint);
-            sw.Stop();
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            List<PointWithNormal> result = Estimate(cloud, k, viewpoint, progressSink: Console.WriteLine);
+            stopwatch.Stop();
 
             Console.WriteLine($"    Output normals: {result.Count:N0}");
-            Console.WriteLine($"    Time: {sw.ElapsedMilliseconds} ms");
+            Console.WriteLine($"    Time: {stopwatch.ElapsedMilliseconds} ms");
 
             return result;
         }

@@ -21,6 +21,8 @@ namespace PointCloudEngine.Models
             Curvature = curvature;
         }
 
+        public Point3D ToPoint3D() => new Point3D(X, Y, Z);
+
         public override string ToString() =>
             $"({X:F4}, {Y:F4}, {Z:F4}) → N({Nx:F4}, {Ny:F4}, {Nz:F4})";
     }

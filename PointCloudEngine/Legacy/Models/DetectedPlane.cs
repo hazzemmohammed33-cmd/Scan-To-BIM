@@ -25,7 +25,7 @@ namespace PointCloudEngine.Legacy.Models
         public float D { get; set; }
 
         // ── Inlier points (the points that actually lie on this plane) ──
-        public List<PointWithNormal> Inliers { get; set; }
+        public List<PointWithNormal> Inliers { get; set; } = new();
 
         // ── Confidence score (0.0 = garbage, 1.0 = perfect plane) ──
         public float Confidence { get; set; }

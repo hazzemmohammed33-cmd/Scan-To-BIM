@@ -15,7 +15,7 @@
 **Why archived:**
 - RANSAC bounding-box heuristic classification is superseded by the **PCA + Random Forest stack** (Tier 2 ML baseline).
 - The active `PipelineRunner/Program.cs` no longer calls this class.
-- The Stage 5 slot in the pipeline is now reserved for `PcaFeatureExtractor` (to be implemented in `PointCloudEngine/Fitting/`).
+- The active architecture now uses `PointCloudEngine/Features/` and `PointCloudEngine/Classification/` as the Stage 5 preparation seam.
 
 **To restore:**
 1. Move this file back to `PointCloudEngine/Fitting/`
@@ -46,4 +46,6 @@ The current active engine modules are:
 | `Models/` | `PointCloud`, `PointWithNormal` (active value-type data contracts) |
 | `Normals/` | Stage 3 — `NormalEstimator`, `KdTree` |
 | `Segmentation/` | Stage 4 — `RegionGrowingSegmenter` |
-| **`Fitting/`** | **Reserved for Stage 5 — `PcaFeatureExtractor` (not yet implemented)** |
+| `Pipeline/` | Active stage orchestration contracts, config, context, and stage implementations |
+| `Features/` | Stage 5 preparation — PCA segment descriptors for Region -> PCA -> RF |
+| `Classification/` | Future inference contracts for RF now and model-backed inference later |
