@@ -75,8 +75,10 @@ namespace PointCloudPipeline.Api.Jobs
                     new ReadPointCloudStage(),
                     new DensityReductionStage(),
                     new NormalEstimationStage(),
+                    new DbscanNoiseRemovalStage(),
                     new RegionGrowingStage(),
-                    new PcaFeatureExtractionStage()
+                    new PcaFeatureExtractionStage(),
+                    new SegmentClassificationStage()
                 };
 
                 var executor = new PipelineExecutor(stages);

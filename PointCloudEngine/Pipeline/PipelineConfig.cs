@@ -18,6 +18,7 @@ namespace PointCloudEngine.Pipeline
         public DensityReductionConfig DensityReduction { get; init; } = new();
         public NormalEstimationConfig NormalEstimation { get; init; } = new();
         public RegionGrowingConfig RegionGrowing { get; init; } = new();
+        public SpatialFilteringConfig SpatialFiltering { get; init; } = new();
         public FeatureExtractionConfig FeatureExtraction { get; init; } = new();
         public OutputArtifactConfig OutputArtifacts { get; init; } = new();
 
@@ -26,7 +27,7 @@ namespace PointCloudEngine.Pipeline
             var positional = new List<string>();
 
             DensityReductionMode densityMode = DensityReductionMode.VoxelGrid;
-            float voxelSize = 0.05f;
+            float voxelSize = 0.02f;
             float minimumDistance = 0.025f;
             int normalK = 20;
             int segmentK = 30;
@@ -34,7 +35,18 @@ namespace PointCloudEngine.Pipeline
             int segmentMinSize = 50;
             int segmentMaxSize = 1_000_000;
             float curvatureThreshold = 0.05f;
+            bool postAssignEnabled = false;
+            int postAssignK = 12;
+            float postAssignMinNormalDot = 0.88f;
+            bool postAssignFallback = false;
+            bool sorEnabled = false;
+            int sorMeanK = 20;
+            float sorStddevMul = 2.0f;
+            bool dbscanEnabled = false;
+            float dbscanEps = 0.12f;
+            int dbscanMinPoints = 4;
             bool enablePca = true;
+            bool runSegmentClassification = false;
             bool parallelizePca = false;
             bool writeFiltered = true;
             bool writeNormals = true;
@@ -74,6 +86,18 @@ namespace PointCloudEngine.Pipeline
                     case "--curvature-threshold":
                         curvatureThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
+                    case "--post-assign":
+                        postAssignEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--post-assign-k":
+                        postAssignK = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--post-assign-min-normal-dot":
+                        postAssignMinNormalDot = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--post-assign-fallback":
+                        postAssignFallback = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
                     case "--output-dir":
                         outputDirectory = ReadNext(args, ref i, arg);
                         break;
@@ -91,6 +115,27 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--write-feature-csv":
                         writeFeatureCsv = true;
+                        break;
+                    case "--sor":
+                        sorEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--sor-mean-k":
+                        sorMeanK = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--sor-std-mult":
+                        sorStddevMul = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dbscan":
+                        dbscanEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--dbscan-eps":
+                        dbscanEps = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dbscan-min-points":
+                        dbscanMinPoints = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--run-segment-classification":
+                        runSegmentClassification = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
                     default:
                         if (arg.StartsWith("--", StringComparison.Ordinal))
@@ -117,7 +162,13 @@ namespace PointCloudEngine.Pipeline
                 segmentAngle,
                 segmentMinSize,
                 segmentMaxSize,
-                curvatureThreshold);
+                curvatureThreshold,
+                postAssignK,
+                postAssignMinNormalDot,
+                sorMeanK,
+                sorStddevMul,
+                dbscanEps,
+                dbscanMinPoints);
 
             string normalizedInput = NormalizeInputFilePath(inputFile);
             string normalizedOutputDirectory = NormalizeOutputDirectory(outputDirectory);
@@ -130,7 +181,10 @@ namespace PointCloudEngine.Pipeline
                 {
                     Mode = densityMode,
                     VoxelSize = voxelSize,
-                    MinimumDistance = minimumDistance
+                    MinimumDistance = minimumDistance,
+                    SorEnabled = sorEnabled,
+                    SorMeanK = sorMeanK,
+                    SorStddevMultiplier = sorStddevMul
                 },
                 NormalEstimation = new NormalEstimationConfig
                 {
@@ -142,12 +196,23 @@ namespace PointCloudEngine.Pipeline
                     AngleThresholdDegrees = segmentAngle,
                     MinClusterSize = segmentMinSize,
                     MaxClusterSize = segmentMaxSize,
-                    CurvatureThreshold = curvatureThreshold
+                    CurvatureThreshold = curvatureThreshold,
+                    PostAssignEnabled = postAssignEnabled,
+                    PostAssignNeighborK = postAssignK,
+                    PostAssignMinNormalDot = postAssignMinNormalDot,
+                    PostAssignFallbackToNearest = postAssignFallback
+                },
+                SpatialFiltering = new SpatialFilteringConfig
+                {
+                    DbscanEnabled = dbscanEnabled,
+                    DbscanEps = dbscanEps,
+                    DbscanMinPoints = dbscanMinPoints
                 },
                 FeatureExtraction = new FeatureExtractionConfig
                 {
                     EnablePcaFeatureExtraction = enablePca,
-                    ParallelizePca = parallelizePca
+                    ParallelizePca = parallelizePca,
+                    RunSegmentClassification = runSegmentClassification
                 },
                 OutputArtifacts = new OutputArtifactConfig
                 {
@@ -206,6 +271,27 @@ namespace PointCloudEngine.Pipeline
             throw new ArgumentException($"Unknown density reduction mode: {value}");
         }
 
+        private static bool ParseOptionalBoolFlag(string[] args, ref int index, bool defaultWhenNoValue)
+        {
+            if (index + 1 < args.Length)
+            {
+                string next = args[index + 1];
+                if (next.Equals("true", StringComparison.OrdinalIgnoreCase))
+                {
+                    index++;
+                    return true;
+                }
+
+                if (next.Equals("false", StringComparison.OrdinalIgnoreCase))
+                {
+                    index++;
+                    return false;
+                }
+            }
+
+            return defaultWhenNoValue;
+        }
+
         private static void ValidateRanges(
             float voxelSize,
             float minimumDistance,
@@ -214,7 +300,13 @@ namespace PointCloudEngine.Pipeline
             float segmentAngle,
             int segmentMinSize,
             int segmentMaxSize,
-            float curvatureThreshold)
+            float curvatureThreshold,
+            int postAssignK,
+            float postAssignMinNormalDot,
+            int sorMeanK,
+            float sorStddevMul,
+            float dbscanEps,
+            int dbscanMinPoints)
         {
             if (voxelSize <= 0f)
                 throw new ArgumentException("voxelSize must be greater than 0.");
@@ -232,6 +324,18 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--segment-max-size must be greater than or equal to --segment-min-size.");
             if (curvatureThreshold < 0f || curvatureThreshold > 1f)
                 throw new ArgumentException("--curvature-threshold must be in the range [0, 1].");
+            if (postAssignK <= 0)
+                throw new ArgumentException("--post-assign-k must be greater than 0.");
+            if (postAssignMinNormalDot < 0f || postAssignMinNormalDot > 1f)
+                throw new ArgumentException("--post-assign-min-normal-dot must be in the range [0, 1].");
+            if (sorMeanK < 2)
+                throw new ArgumentException("--sor-mean-k must be at least 2.");
+            if (sorStddevMul <= 0f)
+                throw new ArgumentException("--sor-std-mult must be greater than 0.");
+            if (dbscanEps <= 0f)
+                throw new ArgumentException("--dbscan-eps must be greater than 0.");
+            if (dbscanMinPoints < 2)
+                throw new ArgumentException("--dbscan-min-points must be at least 2.");
         }
 
         private static string NormalizeInputFilePath(string inputFilePath)
@@ -264,8 +368,24 @@ namespace PointCloudEngine.Pipeline
     public sealed class DensityReductionConfig
     {
         public DensityReductionMode Mode { get; init; } = DensityReductionMode.VoxelGrid;
-        public float VoxelSize { get; init; } = 0.05f;
+        public float VoxelSize { get; init; } = 0.02f;
         public float MinimumDistance { get; init; } = 0.025f;
+
+        /// <summary>When true, apply statistical outlier removal to the reduced cloud (after voxel/hybrid).</summary>
+        public bool SorEnabled { get; init; }
+
+        public int SorMeanK { get; init; } = 20;
+        public float SorStddevMultiplier { get; init; } = 2.0f;
+    }
+
+    /// <summary>Optional spatial filters applied after normal estimation, before region growing.</summary>
+    public sealed class SpatialFilteringConfig
+    {
+        /// <summary>When true, run DBSCAN on XYZ and drop noise points (keeps core and border points).</summary>
+        public bool DbscanEnabled { get; init; }
+
+        public float DbscanEps { get; init; } = 0.12f;
+        public int DbscanMinPoints { get; init; } = 4;
     }
 
     public sealed class NormalEstimationConfig
@@ -280,12 +400,22 @@ namespace PointCloudEngine.Pipeline
         public int MinClusterSize { get; init; } = 50;
         public int MaxClusterSize { get; init; } = 1_000_000;
         public float CurvatureThreshold { get; init; } = 0.05f;
+
+        /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
+        public bool PostAssignEnabled { get; init; }
+
+        public int PostAssignNeighborK { get; init; } = 12;
+        public float PostAssignMinNormalDot { get; init; } = 0.88f;
+        public bool PostAssignFallbackToNearest { get; init; }
     }
 
     public sealed class FeatureExtractionConfig
     {
         public bool EnablePcaFeatureExtraction { get; init; } = true;
         public bool ParallelizePca { get; init; }
+
+        /// <summary>When true, run <see cref="Classification.ISegmentClassifier"/> after PCA (placeholder until a model is wired).</summary>
+        public bool RunSegmentClassification { get; init; }
     }
 
     public sealed class OutputArtifactConfig

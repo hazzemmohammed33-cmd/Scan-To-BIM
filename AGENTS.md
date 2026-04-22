@@ -1,5 +1,16 @@
 # Agent Instructions
 
+## Documentation (living docs)
+
+When you change pipeline behavior, defaults, CLI flags, API job options, stages, or project layout in this folder, **update the same PR/change**:
+
+- `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md` — architecture, stages, config, artifacts.
+- `real data research/structural element detection pipeline edits.md` — structural / Tier-2 pipeline intent vs code.
+
+Do not add new top-level docs unless asked; extend these files. A **Cursor rule** (`.cursor/rules/pointcloud-pipeline-docs.mdc`) reinforces this when editing `*.cs` / `*.csproj` here.
+
+---
+
 > [!IMPORTANT]
 > This project relies on **MCP (Model Context Protocol)** tools for GitHub and Revit.
 > If your environment is not yet configured, refer to [MCP_SETUP.md](file:///D:/ITI/PCO%20project/PointCloudPipeline/MCP_SETUP.md).

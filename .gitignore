@@ -1,6 +1,9 @@
 temp_log.txt
 temp_branch_output.txt
 
+# Archived legacy code, experiments, and scratch material (see Legacy/README.md)
+Legacy/
+
 # Visual Studio private cache — lock files, indexes, never commit these
 .vs/
 

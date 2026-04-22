@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
 using PointCloudEngine.Models;
 using PointCloudEngine.Normals;
@@ -34,6 +35,7 @@ namespace PointCloudEngine.Pipeline
         public List<PointWithNormal>? PointsWithNormals { get; set; }
         public List<SegmentCluster>? Segments { get; set; }
         public IReadOnlyList<SegmentFeatures>? SegmentFeatures { get; set; }
+        public IReadOnlyList<SegmentClassification>? SegmentClassifications { get; set; }
         public List<StageExecutionMetric> StageMetrics { get; } = new();
 
         public string ArtifactBaseName => Path.GetFileNameWithoutExtension(Config.InputFilePath);

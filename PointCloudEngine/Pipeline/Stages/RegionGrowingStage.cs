@@ -21,9 +21,14 @@ namespace PointCloudEngine.Pipeline.Stages
             context.Logger.Info($"  Angle threshold: {config.AngleThresholdDegrees} degrees");
             context.Logger.Info($"  Curvature threshold: {config.CurvatureThreshold}");
             context.Logger.Info($"  Cluster size: {config.MinClusterSize} (min) / {config.MaxClusterSize:N0} (max)");
+            context.Logger.Info($"  Post-assign: {(config.PostAssignEnabled ? "enabled" : "disabled")}");
+            if (config.PostAssignEnabled)
+            {
+                context.Logger.Info($"  Post-assign K: {config.PostAssignNeighborK}, min normal dot: {config.PostAssignMinNormalDot:F2}, fallback: {config.PostAssignFallbackToNearest}");
+            }
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            List<List<PointWithNormal>> rawClusters = RegionGrowingSegmenter.Segment(
+            RegionGrowingResult growResult = RegionGrowingSegmenter.Segment(
                 pointsWithNormals,
                 kNeighbors: config.KNeighbors,
                 angleThresholdDegrees: config.AngleThresholdDegrees,
@@ -31,7 +36,25 @@ namespace PointCloudEngine.Pipeline.Stages
                 maxClusterSize: config.MaxClusterSize,
                 curvatureThreshold: config.CurvatureThreshold,
                 kdTree: context.GetOrCreateReducedCloudSpatialIndex());
+
+            PostAssignMetrics? postMetrics = null;
+            if (config.PostAssignEnabled)
+            {
+                PointCloud reduced = context.ReducedCloud
+                    ?? throw new InvalidOperationException("ReducedCloud is required for post-assign.");
+                (growResult, postMetrics) = SegmentationPostAssigner.Apply(
+                    pointsWithNormals,
+                    reduced.Points,
+                    context.GetOrCreateReducedCloudSpatialIndex(),
+                    growResult,
+                    neighborK: config.PostAssignNeighborK,
+                    minNormalDot: config.PostAssignMinNormalDot,
+                    fallbackToNearestAssigned: config.PostAssignFallbackToNearest);
+            }
+
             stopwatch.Stop();
+
+            List<List<PointWithNormal>> rawClusters = growResult.Clusters;
 
             var segments = new List<SegmentCluster>(rawClusters.Count);
             int clusteredPoints = 0;
@@ -48,6 +71,12 @@ namespace PointCloudEngine.Pipeline.Stages
             {
                 context.Logger.Info($"  Points clustered: {clusteredPoints:N0} ({((float)clusteredPoints / pointsWithNormals.Count) * 100:F1}%)");
             }
+
+            if (postMetrics != null)
+            {
+                context.Logger.Info($"  Post-assign: orphans before {postMetrics.OrphansBefore:N0}, assigned {postMetrics.Assigned:N0}, orphans after {postMetrics.OrphansAfter:N0}");
+            }
+
             context.Logger.Info($"  Time: {stopwatch.ElapsedMilliseconds} ms");
 
             if (context.Config.OutputArtifacts.WriteSegments)

@@ -21,3 +21,127 @@ This `ml/` workspace is the future home for:
 - later deep-learning training workflows
 
 Keeping training here, instead of inside `PipelineRunner`, preserves the split recommended in `real data research/architecture_evaluation.md`.
+
+## Tier 2 skeletons (structural pipeline plan)
+
+- **`SEGMENT_FEATURES_CSV.md`** — column contract for `*_segment_features.csv` from the C# pipeline.
+- **`train_segment_classifier.py`** — segment-level Random Forest stub (merge with a `labels.csv` keyed by `segment_index`).
+- **`craslab_ascii_loader.py`** — minimal labeled ASCII loader (XYZ + label column).
+- **`train_pointwise_rf.py`** — per-point neighborhood PCA features + RF (prototype; subsample large clouds).
+- **`crf_smooth.py`** — majority-vote smoothing on a kNN graph after pointwise predictions (CRF-like post-step).
+- **`requirements.txt`** — optional Python dependencies for these scripts.
+
+## S3DIS converter
+
+`s3dis_converter.py` converts Stanford S3DIS rooms into files that the current C# pipeline can consume without any reader changes.
+
+### What it writes per room
+
+- `scene.xyz`: `X Y Z` only, ready for `PipelineRunner`
+- `scene.rgb.csv`: original RGB values keyed by `point_index`
+- `scene.labels.csv`: semantic class and instance id keyed by `point_index`
+- `scene.metadata.json`: source paths, counts, warnings, and class totals
+
+It also writes a dataset-level `index.csv` at the output root with one row per converted room.
+
+### Expected input structure
+
+The script expects the S3DIS area/room layout, for example:
+
+```text
+Stanford3dDataset_v1.2_Aligned_Version/
+  Area_1/
+    office_1/
+      office_1.txt
+      Annotations/
+        beam_1.txt
+        chair_1.txt
+```
+
+If the path you pass has one extra wrapper directory, the script will detect that automatically.
+
+### Example conversion
+
+```powershell
+python .\ml\s3dis_converter.py `
+  --input-root "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version" `
+  --output-root "D:\ITI\pco data\converted\s3dis" `
+  --areas Area_1 `
+  --rooms office_1
+```
+
+Convert a quick smoke-test subset:
+
+```powershell
+python .\ml\s3dis_converter.py `
+  --input-root "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version" `
+  --output-root "D:\ITI\pco data\converted\s3dis" `
+  --limit 3
+```
+
+### Run the pipeline on a converted room
+
+```powershell
+dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
+  "D:\ITI\pco data\converted\s3dis\Area_1\office_1\scene.xyz"
+```
+
+### Notes
+
+- The active C# pipeline stays geometry-only for now.
+- RGB and labels are preserved in sidecar files for future evaluation and ML work.
+- Use `--overwrite` to replace an already converted room.
+- Use `--strict` if you want the converter to fail when room points and annotation points do not match exactly.
+
+## Label visualization and MCP testing
+
+`s3dis_visualize_labels.py` reads one converted room and creates:
+
+- `scene_instance_colored.xyz`: `X Y Z R G B` with deterministic colors per labeled instance
+- `scene_instances.json`: one grouped record per labeled instance for MCP / Revit testing
+
+### Example usage
+
+```powershell
+python .\ml\s3dis_visualize_labels.py `
+  --input-room "D:\ITI\pco data\converted\s3dis\Area_1\office_1" `
+  --mode instance
+```
+
+Optional MCP-focused export with an explicit class filter:
+
+```powershell
+python .\ml\s3dis_visualize_labels.py `
+  --input-room "D:\ITI\pco data\converted\s3dis\Area_1\office_1" `
+  --semantic-filter wall,floor,ceiling,beam,column,door,window
+```
+
+### CloudCompare workflow
+
+1. Convert one room with `s3dis_converter.py`.
+2. Run `s3dis_visualize_labels.py` on that converted room.
+3. Open `scene_instance_colored.xyz` in CloudCompare.
+4. Map the ASCII columns as `X Y Z R G B`.
+
+This is a semantic label visualization export, not the geometric region-growing output from the C# pipeline.
+
+### MCP / Revit workflow
+
+Recommended first test:
+
+1. Convert one room.
+2. Generate the instance-colored point cloud and JSON summary.
+3. Visually confirm the labels in CloudCompare.
+4. Feed `scene_instances.json` to your Revit MCP adapter.
+
+By default, the JSON focuses on structural / Revit-relevant classes:
+
+- `wall`
+- `floor`
+- `ceiling`
+- `beam`
+- `column`
+- `door`
+- `window`
+
+The colored point cloud still includes all labeled points so you can inspect furniture and clutter visually.

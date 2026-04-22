@@ -28,8 +28,21 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.Logger.Info($"  Minimum distance pass: {context.Config.DensityReduction.MinimumDistance:F3} m");
             }
 
+            if (context.Config.DensityReduction.SorEnabled)
+            {
+                context.Logger.Info($"  Statistical outlier removal: enabled (after density reduction)");
+            }
+
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             PointCloud reduced = reducer.Reduce(input, context.Config.DensityReduction);
+            DensityReductionConfig dr = context.Config.DensityReduction;
+            if (dr.SorEnabled)
+            {
+                int before = reduced.Count;
+                reduced = StatisticalOutlierRemovalFilter.Apply(reduced, dr.SorMeanK, dr.SorStddevMultiplier);
+                context.Logger.Info($"  SOR (median+MAD threshold): mean-k={dr.SorMeanK}, mult={dr.SorStddevMultiplier:F2} → {before:N0} → {reduced.Count:N0} points");
+            }
+
             stopwatch.Stop();
 
             context.ReducedCloud = reduced;

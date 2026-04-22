@@ -12,7 +12,12 @@ namespace PointCloudEngine.Segmentation
     /// </summary>
     public static class RegionGrowingSegmenter
     {
-        public static List<List<PointWithNormal>> Segment(
+        /// <summary>
+        /// Runs region growing and returns clusters plus <see cref="RegionGrowingResult.PointClusterId"/>:
+        /// index i maps to cluster id [0, Clusters.Count), or -1 if unassigned.
+        /// Rejected small clusters have their points marked unassigned again so they can join other seeds.
+        /// </summary>
+        public static RegionGrowingResult Segment(
             List<PointWithNormal> pointsWithNormals,
             int kNeighbors = 30,
             float angleThresholdDegrees = 5.0f,
@@ -23,9 +28,15 @@ namespace PointCloudEngine.Segmentation
         {
             int pointCount = pointsWithNormals.Count;
             var clusters = new List<List<PointWithNormal>>();
+            var pointClusterId = new int[pointCount];
+            for (int i = 0; i < pointCount; i++)
+            {
+                pointClusterId[i] = -1;
+            }
+
             if (pointCount == 0)
             {
-                return clusters;
+                return new RegionGrowingResult(clusters, pointClusterId);
             }
 
             var points3D = new List<Point3D>(pointCount);
@@ -63,14 +74,14 @@ namespace PointCloudEngine.Segmentation
                     continue;
                 }
 
-                var currentCluster = new List<PointWithNormal>();
+                var currentIndices = new List<int>();
                 var seedQueue = new Queue<int>();
 
                 seedQueue.Enqueue(seedIndex);
                 unassigned[seedIndex] = false;
-                currentCluster.Add(pointsWithNormals[seedIndex]);
+                currentIndices.Add(seedIndex);
 
-                while (seedQueue.Count > 0 && currentCluster.Count < maxClusterSize)
+                while (seedQueue.Count > 0 && currentIndices.Count < maxClusterSize)
                 {
                     int currentIndex = seedQueue.Dequeue();
                     PointWithNormal currentPoint = pointsWithNormals[currentIndex];
@@ -95,7 +106,7 @@ namespace PointCloudEngine.Segmentation
                         }
 
                         unassigned[neighborIndex] = false;
-                        currentCluster.Add(neighbor);
+                        currentIndices.Add(neighborIndex);
 
                         if (neighbor.Curvature < curvatureThreshold)
                         {
@@ -104,16 +115,31 @@ namespace PointCloudEngine.Segmentation
                     }
                 }
 
-                if (currentCluster.Count >= minClusterSize)
+                if (currentIndices.Count >= minClusterSize)
                 {
-                    clusters.Add(currentCluster);
+                    int newClusterId = clusters.Count;
+                    var clusterPoints = new List<PointWithNormal>(currentIndices.Count);
+                    foreach (int idx in currentIndices)
+                    {
+                        clusterPoints.Add(pointsWithNormals[idx]);
+                        pointClusterId[idx] = newClusterId;
+                    }
+
+                    clusters.Add(clusterPoints);
+                }
+                else
+                {
+                    foreach (int idx in currentIndices)
+                    {
+                        unassigned[idx] = true;
+                    }
                 }
             }
 
-            return clusters;
+            return new RegionGrowingResult(clusters, pointClusterId);
         }
 
-        public static List<List<PointWithNormal>> SegmentWithStats(
+        public static RegionGrowingResult SegmentWithStats(
             List<PointWithNormal> pointsWithNormals,
             int kNeighbors = 30,
             float angleThresholdDegrees = 5.0f,
@@ -129,7 +155,7 @@ namespace PointCloudEngine.Segmentation
             Console.WriteLine($"    Input points     : {pointsWithNormals.Count:N0}");
 
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            List<List<PointWithNormal>> clusters = Segment(
+            RegionGrowingResult result = Segment(
                 pointsWithNormals,
                 kNeighbors,
                 angleThresholdDegrees,
@@ -139,16 +165,16 @@ namespace PointCloudEngine.Segmentation
             stopwatch.Stop();
 
             int clusteredPoints = 0;
-            foreach (List<PointWithNormal> cluster in clusters)
+            foreach (List<PointWithNormal> cluster in result.Clusters)
             {
                 clusteredPoints += cluster.Count;
             }
 
-            Console.WriteLine($"    Discovered regions: {clusters.Count:N0}");
+            Console.WriteLine($"    Discovered regions: {result.Clusters.Count:N0}");
             Console.WriteLine($"    Points clustered  : {clusteredPoints:N0} ({((float)clusteredPoints / pointsWithNormals.Count) * 100:F1}%)");
             Console.WriteLine($"    Time: {stopwatch.ElapsedMilliseconds} ms");
 
-            return clusters;
+            return result;
         }
     }
 }

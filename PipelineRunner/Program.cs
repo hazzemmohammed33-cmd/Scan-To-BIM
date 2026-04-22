@@ -14,8 +14,10 @@ namespace PipelineRunner
     ///   1. Read XYZ input
     ///   2. Density reduction (voxel or hybrid)
     ///   3. Normal estimation
-    ///   4. Region growing segmentation
-    ///   5. PCA feature preparation for future Random Forest inference
+    ///   4. Optional DBSCAN noise removal (flag)
+    ///   5. Region growing segmentation
+    ///   6. PCA feature preparation
+    ///   7. Optional segment classification placeholder (flag)
     ///
     /// Archived:
     ///   - old RANSAC Stage 5
@@ -41,8 +43,10 @@ namespace PipelineRunner
                     new ReadPointCloudStage(),
                     new DensityReductionStage(),
                     new NormalEstimationStage(),
+                    new DbscanNoiseRemovalStage(),
                     new RegionGrowingStage(),
-                    new PcaFeatureExtractionStage()
+                    new PcaFeatureExtractionStage(),
+                    new SegmentClassificationStage()
                 };
 
                 var context = new PipelineContext(config, logger);
@@ -118,15 +122,37 @@ namespace PipelineRunner
                 Console.WriteLine($"  Segment feature rows: {context.SegmentFeatures.Count:N0}");
             }
 
+            if (context.SegmentClassifications != null)
+            {
+                Console.WriteLine($"  Segment classifications: {context.SegmentClassifications.Count:N0}");
+            }
+
             if (context.StageMetrics.Count > 0)
             {
                 Console.WriteLine("  Stage execution metrics:");
+                long totalDurationMs = 0;
+                long totalMemoryDeltaBytes = 0;
                 foreach (PipelineContext.StageExecutionMetric metric in context.StageMetrics)
                 {
-                    double memoryDeltaMb = (metric.MemoryAfterBytes - metric.MemoryBeforeBytes) / 1024.0 / 1024.0;
+                    long memDelta = metric.MemoryAfterBytes - metric.MemoryBeforeBytes;
+                    totalDurationMs += metric.DurationMs;
+                    totalMemoryDeltaBytes += memDelta;
+                    double memoryDeltaMb = memDelta / 1024.0 / 1024.0;
                     Console.WriteLine(
                         $"    - {metric.StageName}: {metric.DurationMs} ms, points {metric.InputPoints:N0}->{metric.OutputPoints:N0}, memory delta {memoryDeltaMb:F2} MB");
                 }
+
+                double totalMemoryDeltaMb = totalMemoryDeltaBytes / 1024.0 / 1024.0;
+                PipelineContext.StageExecutionMetric first = context.StageMetrics[0];
+                PipelineContext.StageExecutionMetric last = context.StageMetrics[^1];
+                int netPointDelta = 0;
+                foreach (PipelineContext.StageExecutionMetric m in context.StageMetrics)
+                {
+                    netPointDelta += m.OutputPoints - m.InputPoints;
+                }
+
+                Console.WriteLine(
+                    $"  Stage execution totals: {totalDurationMs} ms, points {first.InputPoints:N0}->{last.OutputPoints:N0} (sum of per-stage point deltas {netPointDelta:N0}), memory delta {totalMemoryDeltaMb:F2} MB");
             }
 
             Console.WriteLine();
@@ -138,6 +164,24 @@ namespace PipelineRunner
 
         private static string BuildStructuredRunSummary(PipelineContext context)
         {
+            long totalDurationMs = 0;
+            long totalMemoryDeltaBytes = 0;
+            int sumPerStagePointDelta = 0;
+            foreach (PipelineContext.StageExecutionMetric m in context.StageMetrics)
+            {
+                totalDurationMs += m.DurationMs;
+                totalMemoryDeltaBytes += m.MemoryAfterBytes - m.MemoryBeforeBytes;
+                sumPerStagePointDelta += m.OutputPoints - m.InputPoints;
+            }
+
+            int? pipelineFirstInputPoints = null;
+            int? pipelineLastOutputPoints = null;
+            if (context.StageMetrics.Count > 0)
+            {
+                pipelineFirstInputPoints = context.StageMetrics[0].InputPoints;
+                pipelineLastOutputPoints = context.StageMetrics[^1].OutputPoints;
+            }
+
             var summary = new
             {
                 inputPoints = context.InputCloud?.Count ?? 0,
@@ -145,7 +189,16 @@ namespace PipelineRunner
                 pointsWithNormals = context.PointsWithNormals?.Count ?? 0,
                 segments = context.Segments?.Count ?? 0,
                 segmentFeatureRows = context.SegmentFeatures?.Count ?? 0,
-                stageMetrics = context.StageMetrics
+                segmentClassifications = context.SegmentClassifications?.Count ?? 0,
+                stageMetrics = context.StageMetrics,
+                stageMetricsTotals = new
+                {
+                    totalDurationMs,
+                    totalMemoryDeltaBytes,
+                    pipelineFirstInputPoints,
+                    pipelineLastOutputPoints,
+                    sumPerStagePointDelta
+                }
             };
 
             return JsonSerializer.Serialize(summary, new JsonSerializerOptions

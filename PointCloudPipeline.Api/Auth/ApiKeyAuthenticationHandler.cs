@@ -10,13 +10,16 @@ namespace PointCloudPipeline.Api.Auth
         public const string SchemeName = "ApiKey";
         private const string HeaderName = "X-Api-Key";
         private const string ConfigKey = "ApiSecurity:ApiKey";
+        private readonly IConfiguration _configuration;
 
         public ApiKeyAuthenticationHandler(
             IOptionsMonitor<AuthenticationSchemeOptions> options,
             ILoggerFactory logger,
-            UrlEncoder encoder)
+            UrlEncoder encoder,
+            IConfiguration configuration)
             : base(options, logger, encoder)
         {
+            _configuration = configuration;
         }
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -27,7 +30,7 @@ namespace PointCloudPipeline.Api.Auth
             }
 
             string providedKey = values.ToString();
-            string expectedKey = Configuration[ConfigKey] ?? "dev-local-key";
+            string expectedKey = _configuration[ConfigKey] ?? "dev-local-key";
             if (!string.Equals(providedKey, expectedKey, StringComparison.Ordinal))
             {
                 return Task.FromResult(AuthenticateResult.Fail("Invalid API key."));
