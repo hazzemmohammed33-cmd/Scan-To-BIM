@@ -22,6 +22,20 @@ This `ml/` workspace is the future home for:
 
 Keeping training here, instead of inside `PipelineRunner`, preserves the split recommended in `real data research/architecture_evaluation.md`.
 
+## Interop contract (C# <-> sidecar)
+
+Use the versioned contract in:
+
+- `POINTCLOUD_INTEROP_CONTRACT.md`
+- `pointcloud_interop_schema.json`
+
+Contract v1.0.0 keeps C# geometry compatibility while preserving sidecar RGB/labels for PCL/Open3D experiments:
+
+- `scene.xyz` (required): `X Y Z`
+- `scene.rgb.csv` (optional): `point_index,r,g,b`
+- `scene.labels.csv` (optional): `point_index,semantic_class,instance_id,source_file`
+- `scene.metadata.json` (required for converted S3DIS scenes)
+
 ## Tier 2 skeletons (structural pipeline plan)
 
 - **`SEGMENT_FEATURES_CSV.md`** — column contract for `*_segment_features.csv` from the C# pipeline.
@@ -92,6 +106,45 @@ dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
 - RGB and labels are preserved in sidecar files for future evaluation and ML work.
 - Use `--overwrite` to replace an already converted room.
 - Use `--strict` if you want the converter to fail when room points and annotation points do not match exactly.
+
+## Open3D sidecar HVAC prototype
+
+`open3d_hvac_sidecar.py` runs a bounded sidecar chain for fast feasibility testing:
+
+- voxel downsample
+- statistical outlier removal
+- normal estimation
+- RANSAC plane segmentation
+- DBSCAN clustering on non-plane points
+
+Example:
+
+```powershell
+python .\ml\open3d_hvac_sidecar.py `
+  --scene-dir "D:\ITI\pco data\converted\s3dis\Area_1\office_1" `
+  --output-dir "D:\ITI\pco data\bench\open3d\office_1"
+```
+
+If you only have geometry:
+
+```powershell
+python .\ml\open3d_hvac_sidecar.py `
+  --scene-xyz "D:\ITI\PCO project\PointCloudPipeline\room.xyz" `
+  --output-dir "D:\ITI\pco data\bench\open3d\room"
+```
+
+## C# vs Open3D benchmark harness
+
+`benchmark_csharp_vs_open3d.py` executes both paths and writes a single comparison JSON report.
+
+Example:
+
+```powershell
+python .\ml\benchmark_csharp_vs_open3d.py `
+  --repo-root "D:\ITI\PCO project\PointCloudPipeline" `
+  --scene-xyz "D:\ITI\PCO project\PointCloudPipeline\room.xyz" `
+  --output-dir "D:\ITI\pco data\bench\csharp_vs_open3d"
+```
 
 ## Label visualization and MCP testing
 

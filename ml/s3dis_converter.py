@@ -299,6 +299,7 @@ def convert_room(
     write_scene_labels(scene_labels, label_rows)
 
     metadata = {
+        "interop_contract_version": "1.0.0",
         "dataset": "S3DIS",
         "area": descriptor.area_name,
         "room": descriptor.room_name,

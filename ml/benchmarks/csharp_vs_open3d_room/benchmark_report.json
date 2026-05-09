@@ -1,0 +1,223 @@
+{
+  "benchmark": "csharp_vs_open3d_hvac_poc",
+  "scene_xyz": "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz",
+  "sidecar_dir": "D:\\ITI\\PCO project\\PointCloudPipeline",
+  "outputs": {
+    "csharp_dir": "D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\csharp_run",
+    "open3d_dir": "D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\open3d_run"
+  },
+  "csharp": {
+    "command": [
+      "dotnet",
+      "run",
+      "--project",
+      "PipelineRunner\\PipelineRunner.csproj",
+      "--",
+      "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz",
+      "0.02",
+      "--normal-k",
+      "20",
+      "--segment-k",
+      "30",
+      "--segment-angle",
+      "5.0",
+      "--segment-min-size",
+      "50",
+      "--output-dir",
+      "D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\csharp_run"
+    ],
+    "exit_code": 0,
+    "duration_ms_wall": 3645,
+    "stdout_tail": "s_open3d_room\\csharp_run\\room_normals.xyz\n  Stage metrics: duration=243 ms, points 11,898->11,898, memory delta=2.85 MB\n\n[Stage 4] DBSCAN noise removal (optional)\n  Stage metrics: duration=0 ms, points 11,898->11,898, memory delta=0.00 MB\n\n[Stage 5] Region growing segmentation\n  K neighbors: 30\n  Angle threshold: 5 degrees\n  Curvature threshold: 0.05\n  Cluster size: 50 (min) / 1,000,000 (max)\n  Post-assign: disabled\n  Discovered regions: 6\n  Points clustered: 10,197 (85.7%)\n  Time: 161 ms\n  Saved segments: D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\csharp_run\\room_segmented.xyz\n  Stage metrics: duration=171 ms, points 11,898->10,197, memory delta=-2.73 MB\n\n[Stage 6] PCA feature preparation\n  Extractor: PCA Feature Extractor\n  Parallel mode: disabled\n  Input segments: 6\n  Feature rows: 6\n  Descriptors: linearity, planarity, sphericity, omnivariance, anisotropy, surface variation, verticality\n  Time: 3 ms\n  Stage metrics: duration=3 ms, points 10,197->10,197, memory delta=0.02 MB\n\n[Stage 7] Segment classification (optional)\n  Stage metrics: duration=0 ms, points 10,197->10,197, memory delta=0.00 MB\n\nPipeline summary:\n  Input points: 12,000\n  Reduced points: 11,898\n  Points with normals: 11,898\n  Segments: 6\n  Segment feature rows: 6\n  Stage execution metrics:\n    - Read input point cloud: 10 ms, points 0->12,000, memory delta 3.61 MB\n    - Density reduction: 17 ms, points 12,000->11,898, memory delta 4.35 MB\n    - Normal estimation: 243 ms, points 11,898->11,898, memory delta 2.85 MB\n    - DBSCAN noise removal (optional): 0 ms, points 11,898->11,898, memory delta 0.00 MB\n    - Region growing segmentation: 171 ms, points 11,898->10,197, memory delta -2.73 MB\n    - PCA feature preparation: 3 ms, points 10,197->10,197, memory delta 0.02 MB\n    - Segment classification (optional): 0 ms, points 10,197->10,197, memory delta 0.00 MB\n  Stage execution totals: 444 ms, points 0->10,197 (sum of per-stage point deltas 10,197), memory delta 8.10 MB\n\nStructured run summary:\n{\n  \"inputPoints\": 12000,\n  \"reducedPoints\": 11898,\n  \"pointsWithNormals\": 11898,\n  \"segments\": 6,\n  \"segmentFeatureRows\": 6,\n  \"segmentClassifications\": 0,\n  \"stageMetrics\": [\n    {\n      \"StageName\": \"Read input point cloud\",\n      \"DurationMs\": 10,\n      \"InputPoints\": 0,\n      \"OutputPoints\": 12000,\n      \"MemoryBeforeBytes\": 68496,\n      \"MemoryAfterBytes\": 3854344\n    },\n    {\n      \"StageName\": \"Density reduction\",\n      \"DurationMs\": 17,\n      \"InputPoints\": 12000,\n      \"OutputPoints\": 11898,\n      \"MemoryBeforeBytes\": 3854344,\n      \"MemoryAfterBytes\": 8414184\n    },\n    {\n      \"StageName\": \"Normal estimation\",\n      \"DurationMs\": 243,\n      \"InputPoints\": 11898,\n      \"OutputPoints\": 11898,\n      \"MemoryBeforeBytes\": 8414184,\n      \"MemoryAfterBytes\": 11407144\n    },\n    {\n      \"StageName\": \"DBSCAN noise removal (optional)\",\n      \"DurationMs\": 0,\n      \"InputPoints\": 11898,\n      \"OutputPoints\": 11898,\n      \"MemoryBeforeBytes\": 11407144,\n      \"MemoryAfterBytes\": 11407144\n    },\n    {\n      \"StageName\": \"Region growing segmentation\",\n      \"DurationMs\": 171,\n      \"InputPoints\": 11898,\n      \"OutputPoints\": 10197,\n      \"MemoryBeforeBytes\": 11407144,\n      \"MemoryAfterBytes\": 8540448\n    },\n    {\n      \"StageName\": \"PCA feature preparation\",\n      \"DurationMs\": 3,\n      \"InputPoints\": 10197,\n      \"OutputPoints\": 10197,\n      \"MemoryBeforeBytes\": 8540448,\n      \"MemoryAfterBytes\": 8556896\n    },\n    {\n      \"StageName\": \"Segment classification (optional)\",\n      \"DurationMs\": 0,\n      \"InputPoints\": 10197,\n      \"OutputPoints\": 10197,\n      \"MemoryBeforeBytes\": 8556896,\n      \"MemoryAfterBytes\": 8556896\n    }\n  ],\n  \"stageMetricsTotals\": {\n    \"totalDurationMs\": 444,\n    \"totalMemoryDeltaBytes\": 8488400,\n    \"pipelineFirstInputPoints\": 0,\n    \"pipelineLastOutputPoints\": 10197,\n    \"sumPerStagePointDelta\": 10197\n  }\n}\n\nReserved next step: classifier inference consumes PCA descriptors; training stays in the future ml/ workspace.\n",
+    "stderr_tail": "",
+    "summary": {
+      "inputPoints": 12000,
+      "reducedPoints": 11898,
+      "pointsWithNormals": 11898,
+      "segments": 6,
+      "segmentFeatureRows": 6,
+      "segmentClassifications": 0,
+      "stageMetrics": [
+        {
+          "StageName": "Read input point cloud",
+          "DurationMs": 10,
+          "InputPoints": 0,
+          "OutputPoints": 12000,
+          "MemoryBeforeBytes": 68496,
+          "MemoryAfterBytes": 3854344
+        },
+        {
+          "StageName": "Density reduction",
+          "DurationMs": 17,
+          "InputPoints": 12000,
+          "OutputPoints": 11898,
+          "MemoryBeforeBytes": 3854344,
+          "MemoryAfterBytes": 8414184
+        },
+        {
+          "StageName": "Normal estimation",
+          "DurationMs": 243,
+          "InputPoints": 11898,
+          "OutputPoints": 11898,
+          "MemoryBeforeBytes": 8414184,
+          "MemoryAfterBytes": 11407144
+        },
+        {
+          "StageName": "DBSCAN noise removal (optional)",
+          "DurationMs": 0,
+          "InputPoints": 11898,
+          "OutputPoints": 11898,
+          "MemoryBeforeBytes": 11407144,
+          "MemoryAfterBytes": 11407144
+        },
+        {
+          "StageName": "Region growing segmentation",
+          "DurationMs": 171,
+          "InputPoints": 11898,
+          "OutputPoints": 10197,
+          "MemoryBeforeBytes": 11407144,
+          "MemoryAfterBytes": 8540448
+        },
+        {
+          "StageName": "PCA feature preparation",
+          "DurationMs": 3,
+          "InputPoints": 10197,
+          "OutputPoints": 10197,
+          "MemoryBeforeBytes": 8540448,
+          "MemoryAfterBytes": 8556896
+        },
+        {
+          "StageName": "Segment classification (optional)",
+          "DurationMs": 0,
+          "InputPoints": 10197,
+          "OutputPoints": 10197,
+          "MemoryBeforeBytes": 8556896,
+          "MemoryAfterBytes": 8556896
+        }
+      ],
+      "stageMetricsTotals": {
+        "totalDurationMs": 444,
+        "totalMemoryDeltaBytes": 8488400,
+        "pipelineFirstInputPoints": 0,
+        "pipelineLastOutputPoints": 10197,
+        "sumPerStagePointDelta": 10197
+      }
+    }
+  },
+  "open3d": {
+    "command": [
+      "D:\\ITI\\PCO project\\PointCloudPipeline\\.venv\\Scripts\\python.exe",
+      "ml\\open3d_hvac_sidecar.py",
+      "--scene-xyz",
+      "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz",
+      "--scene-dir",
+      "D:\\ITI\\PCO project\\PointCloudPipeline",
+      "--output-dir",
+      "D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\open3d_run",
+      "--voxel-size",
+      "0.02"
+    ],
+    "exit_code": 0,
+    "duration_ms_wall": 11154,
+    "stdout_tail": "Wrote prototype report: D:\\ITI\\PCO project\\PointCloudPipeline\\ml\\benchmarks\\csharp_vs_open3d_room\\open3d_run\\open3d_prototype_report.json\n",
+    "stderr_tail": "",
+    "report": {
+      "prototype": "numpy_sidecar_hvac",
+      "interop_contract_version": "1.0.0",
+      "scene_dir": "D:\\ITI\\PCO project\\PointCloudPipeline",
+      "inputs": {
+        "xyz": "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz",
+        "has_rgb": false,
+        "has_labels": false
+      },
+      "parameters": {
+        "voxel_size": 0.02,
+        "sor_nb_neighbors": 20,
+        "sor_std_ratio": 2.0,
+        "normal_k": 20,
+        "plane_distance_threshold": 0.02,
+        "plane_num_iterations": 1000,
+        "dbscan_eps": 0.06,
+        "dbscan_min_points": 20
+      },
+      "counts": {
+        "input_points": 12000,
+        "downsampled_points": 11898,
+        "filtered_points": 11503,
+        "plane_inliers": 1270,
+        "non_plane_points": 10233,
+        "dbscan_clusters": 0,
+        "dbscan_noise_points": 10233
+      },
+      "plane_model": {
+        "a": 6.131699289594036e-06,
+        "b": 0.9999951818817586,
+        "c": 0.003104219011387541,
+        "d": -3.008336501785054
+      },
+      "stage_metrics": [
+        {
+          "stage": "load",
+          "duration_ms": 4,
+          "point_count": 12000
+        },
+        {
+          "stage": "voxel_downsample",
+          "duration_ms": 59,
+          "point_count": 11898
+        },
+        {
+          "stage": "statistical_outlier_removal",
+          "duration_ms": 4166,
+          "point_count": 11503
+        },
+        {
+          "stage": "normal_estimation",
+          "duration_ms": 4093,
+          "point_count": 11503
+        },
+        {
+          "stage": "plane_segmentation",
+          "duration_ms": 57,
+          "point_count": 10233
+        },
+        {
+          "stage": "dbscan_clustering",
+          "duration_ms": 2528,
+          "point_count": 10233
+        }
+      ],
+      "total_duration_ms": 10938,
+      "label_coverage": null,
+      "limitations": [
+        "This NumPy sidecar approximates PCL/Open3D behavior and is not a drop-in equivalence. [NEEDS VERIFICATION]",
+        "No direct SAC cylinder model extraction is implemented in this bounded prototype. [NEEDS VERIFICATION]"
+      ]
+    }
+  },
+  "comparison": {
+    "csharp_exit_ok": true,
+    "open3d_exit_ok": true,
+    "runtime_ms": {
+      "csharp_wall": 3645,
+      "open3d_wall": 11154
+    },
+    "quality_proxy": {
+      "csharp": {
+        "input_points": 12000,
+        "reduced_points": 11898,
+        "segments": 6,
+        "segment_feature_rows": 6
+      },
+      "open3d": {
+        "input_points": 12000,
+        "filtered_points": 11503,
+        "dbscan_clusters": 0,
+        "non_plane_points": 10233
+      }
+    },
+    "notes": [
+      "Quality proxy uses structural metrics only (counts/clusters), not IoU/F1 semantic scores. [NEEDS VERIFICATION]"
+    ]
+  }
+}

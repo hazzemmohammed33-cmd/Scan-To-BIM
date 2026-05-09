@@ -1,0 +1,73 @@
+{
+  "prototype": "numpy_sidecar_hvac",
+  "interop_contract_version": "1.0.0",
+  "scene_dir": "D:\\ITI\\PCO project\\PointCloudPipeline",
+  "inputs": {
+    "xyz": "D:\\ITI\\PCO project\\PointCloudPipeline\\room.xyz",
+    "has_rgb": false,
+    "has_labels": false
+  },
+  "parameters": {
+    "voxel_size": 0.02,
+    "sor_nb_neighbors": 20,
+    "sor_std_ratio": 2.0,
+    "normal_k": 20,
+    "plane_distance_threshold": 0.02,
+    "plane_num_iterations": 1000,
+    "dbscan_eps": 0.06,
+    "dbscan_min_points": 20
+  },
+  "counts": {
+    "input_points": 12000,
+    "downsampled_points": 11898,
+    "filtered_points": 11503,
+    "plane_inliers": 1270,
+    "non_plane_points": 10233,
+    "dbscan_clusters": 0,
+    "dbscan_noise_points": 10233
+  },
+  "plane_model": {
+    "a": 6.131699289594036e-06,
+    "b": 0.9999951818817586,
+    "c": 0.003104219011387541,
+    "d": -3.008336501785054
+  },
+  "stage_metrics": [
+    {
+      "stage": "load",
+      "duration_ms": 103,
+      "point_count": 12000
+    },
+    {
+      "stage": "voxel_downsample",
+      "duration_ms": 58,
+      "point_count": 11898
+    },
+    {
+      "stage": "statistical_outlier_removal",
+      "duration_ms": 5058,
+      "point_count": 11503
+    },
+    {
+      "stage": "normal_estimation",
+      "duration_ms": 4535,
+      "point_count": 11503
+    },
+    {
+      "stage": "plane_segmentation",
+      "duration_ms": 106,
+      "point_count": 10233
+    },
+    {
+      "stage": "dbscan_clustering",
+      "duration_ms": 2698,
+      "point_count": 10233
+    }
+  ],
+  "total_duration_ms": 12586,
+  "label_coverage": null,
+  "limitations": [
+    "This NumPy sidecar approximates PCL/Open3D behavior and is not a drop-in equivalence. [NEEDS VERIFICATION]",
+    "No direct SAC cylinder model extraction is implemented in this bounded prototype. [NEEDS VERIFICATION]"
+  ]
+}

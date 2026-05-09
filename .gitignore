@@ -27,3 +27,6 @@ mcp_config.json
 *_normals.xyz
 *_segmented.xyz
 *_segment_features.csv
+
+# Python
+.venv/
