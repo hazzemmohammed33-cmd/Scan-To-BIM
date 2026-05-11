@@ -198,3 +198,42 @@ By default, the JSON focuses on structural / Revit-relevant classes:
 - `window`
 
 The colored point cloud still includes all labeled points so you can inspect furniture and clutter visually.
+
+## BIM-Net++ weights
+
+Place the official BIM-Net++ checkpoint at:
+
+- `ml/weights/bim_net_plus_plus_weights.pth`
+
+**Download:** obtain the weights from the same source / release bundle as the BIM-Net++ paper or project you are licensed to use (do not redistribute the binary in this repository).
+
+**Licence:** BIM-Net++ weights are typically **non-commercial** / research-only. Confirm the licence attached to your download before use in production.
+
+**Integrity:** after downloading, compute SHA-256 and compare it to the recorded digest in `ml/weights/SHA256SUMS`. Example:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\ml\weights\bim_net_plus_plus_weights.pth
+```
+
+## BIM-Net++ sidecar
+
+The FastAPI app in `bimnet_worker.py` exposes `GET /health` and `POST /predict_bimnet` for the C# pipeline (Tier A / BIM-Net path).
+
+**Conda environment:**
+
+```powershell
+conda create -n scan2bim python=3.11
+conda activate scan2bim
+pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+pip install -r ml/requirements.txt
+```
+
+**Run the sidecar manually** (from the repository root so `ml` is a package):
+
+```powershell
+conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port 8000
+```
+
+The **PipelineRunner** console app will try to reach the sidecar health URL first and, if needed, **auto-launch** it via `conda run ... uvicorn ...`; manual start is only required when debugging Python or when Conda is not on `PATH`.
+
+**Weights (again):** keep the checkpoint out of Git; verify SHA-256 against `ml/weights/SHA256SUMS` after download, and respect the **non-commercial** licence terms of the weight file.

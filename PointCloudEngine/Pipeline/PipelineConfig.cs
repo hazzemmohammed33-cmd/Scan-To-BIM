@@ -11,6 +11,13 @@ namespace PointCloudEngine.Pipeline
         Hybrid = 1
     }
 
+    public enum ExportMode
+    {
+        Ifc = 0,
+        Revit = 1,
+        Both = 2
+    }
+
     public sealed class PipelineConfig
     {
         public required string InputFilePath { get; init; }
@@ -21,6 +28,18 @@ namespace PointCloudEngine.Pipeline
         public SpatialFilteringConfig SpatialFiltering { get; init; } = new();
         public FeatureExtractionConfig FeatureExtraction { get; init; } = new();
         public OutputArtifactConfig OutputArtifacts { get; init; } = new();
+
+        public SidecarConfig Sidecar { get; init; } = new();
+
+        /// <summary>BIM-Net++ HTTP predict endpoint (mirrors <see cref="Sidecar.BimNetEndpoint"/>).</summary>
+        public Uri BimNetEndpoint => Sidecar.BimNetEndpoint;
+
+        public float TierAConfidenceThreshold { get; init; } = 0.75f;
+
+        public ExportMode ExportMode { get; init; } = ExportMode.Ifc;
+
+        /// <summary>Conda environment for the Python sidecar (mirrors <see cref="Sidecar.CondaEnvName"/>).</summary>
+        public string CondaEnvName => Sidecar.CondaEnvName;
 
         public static PipelineConfig FromArgs(string[] args, string defaultInputPath)
         {
@@ -53,6 +72,11 @@ namespace PointCloudEngine.Pipeline
             bool writeSegments = true;
             bool writeFeatureCsv = false;
             string outputDirectory = Directory.GetCurrentDirectory();
+
+            Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
+            string condaEnvName = "scan2bim";
+            ExportMode exportMode = ExportMode.Ifc;
+            float tierAConfidenceThreshold = 0.75f;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -137,6 +161,18 @@ namespace PointCloudEngine.Pipeline
                     case "--run-segment-classification":
                         runSegmentClassification = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
+                    case "--bimnet-endpoint":
+                        bimNetEndpoint = new Uri(ReadNext(args, ref i, arg), UriKind.Absolute);
+                        break;
+                    case "--conda-env":
+                        condaEnvName = ReadNext(args, ref i, arg);
+                        break;
+                    case "--export-mode":
+                        exportMode = ParseExportMode(ReadNext(args, ref i, arg));
+                        break;
+                    case "--tier-a-threshold":
+                        tierAConfidenceThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
                     default:
                         if (arg.StartsWith("--", StringComparison.Ordinal))
                         {
@@ -169,6 +205,11 @@ namespace PointCloudEngine.Pipeline
                 sorStddevMul,
                 dbscanEps,
                 dbscanMinPoints);
+
+            if (tierAConfidenceThreshold < 0f || tierAConfidenceThreshold > 1f)
+            {
+                throw new ArgumentException("--tier-a-threshold must be in the range [0, 1].");
+            }
 
             string normalizedInput = NormalizeInputFilePath(inputFile);
             string normalizedOutputDirectory = NormalizeOutputDirectory(outputDirectory);
@@ -220,8 +261,36 @@ namespace PointCloudEngine.Pipeline
                     WriteNormals = writeNormals,
                     WriteSegments = writeSegments,
                     WriteFeatureCsv = writeFeatureCsv
-                }
+                },
+                Sidecar = new SidecarConfig
+                {
+                    BimNetEndpoint = bimNetEndpoint,
+                    CondaEnvName = condaEnvName,
+                    SidecarPort = bimNetEndpoint.Port
+                },
+                TierAConfidenceThreshold = tierAConfidenceThreshold,
+                ExportMode = exportMode
             };
+        }
+
+        private static ExportMode ParseExportMode(string value)
+        {
+            if (value.Equals("ifc", StringComparison.OrdinalIgnoreCase))
+            {
+                return ExportMode.Ifc;
+            }
+
+            if (value.Equals("revit", StringComparison.OrdinalIgnoreCase))
+            {
+                return ExportMode.Revit;
+            }
+
+            if (value.Equals("both", StringComparison.OrdinalIgnoreCase))
+            {
+                return ExportMode.Both;
+            }
+
+            throw new ArgumentException($"Unknown export mode: {value}");
         }
 
         private static string ReadNext(string[] args, ref int index, string optionName)
@@ -424,5 +493,14 @@ namespace PointCloudEngine.Pipeline
         public bool WriteNormals { get; init; } = true;
         public bool WriteSegments { get; init; } = true;
         public bool WriteFeatureCsv { get; init; }
+    }
+
+    public sealed class SidecarConfig
+    {
+        public Uri BimNetEndpoint { get; init; } = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
+
+        public string CondaEnvName { get; init; } = "scan2bim";
+
+        public int SidecarPort { get; init; } = 8000;
     }
 }

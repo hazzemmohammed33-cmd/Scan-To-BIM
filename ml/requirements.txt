@@ -1,8 +1,17 @@
-# Optional dependencies for Tier 2 training scripts (install with: pip install -r requirements.txt)
-numpy>=1.24
-pandas>=2.0
+# Conda environment name: scan2bim
+# Recommended: conda create -n scan2bim python=3.11
+#
+# PyTorch CUDA 12.1 wheels (CPU-only users may install the CPU index instead):
+#   pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+# Then install the rest of this file with: pip install -r ml/requirements.txt
+
+torch==2.1.2
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+pydantic==2.6.4
+numpy==1.26.4
+scipy==1.12.0
+open3d==0.18.0
+ifcopenshell==0.7.0
 scikit-learn>=1.3
-scipy>=1.10
-joblib>=1.3
-open3d>=0.19
-# xgboost>=2.0  # optional; uncomment for XGBoost training paths
+pandas>=2.0

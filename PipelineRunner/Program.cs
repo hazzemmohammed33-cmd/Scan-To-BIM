@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
 
@@ -52,6 +56,8 @@ namespace PipelineRunner
                 var context = new PipelineContext(config, logger);
                 var pipeline = new PipelineExecutor(stages);
 
+                SidecarManager.EnsureSidecarAvailable(context, ResolveRepoRoot());
+
                 pipeline.Execute(context);
                 PrintSummary(context);
                 return 0;
@@ -90,6 +96,13 @@ namespace PipelineRunner
             logger.Info($"  Segment angle threshold: {config.RegionGrowing.AngleThresholdDegrees} degrees");
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
+            logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
+            logger.Info($"  Export mode: {config.ExportMode}");
+            if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
+            {
+                logger.Info("  Phase-2 stub, skipping (export-mode revit/both has no additional actions yet).");
+            }
+
             logger.Info(string.Empty);
         }
 
@@ -126,6 +139,8 @@ namespace PipelineRunner
             {
                 Console.WriteLine($"  Segment classifications: {context.SegmentClassifications.Count:N0}");
             }
+
+            Console.WriteLine($"  BIM-Net sidecar available: {context.SidecarAvailable}");
 
             if (context.StageMetrics.Count > 0)
             {
@@ -190,6 +205,7 @@ namespace PipelineRunner
                 segments = context.Segments?.Count ?? 0,
                 segmentFeatureRows = context.SegmentFeatures?.Count ?? 0,
                 segmentClassifications = context.SegmentClassifications?.Count ?? 0,
+                sidecarAvailable = context.SidecarAvailable,
                 stageMetrics = context.StageMetrics,
                 stageMetricsTotals = new
                 {
@@ -232,6 +248,137 @@ namespace PipelineRunner
             }
 
             return Path.Combine(current, "PointCloudPipeline", "room.xyz");
+        }
+
+        private static string ResolveRepoRoot()
+        {
+            string start = AppContext.BaseDirectory;
+            DirectoryInfo? directory = new DirectoryInfo(start);
+
+            while (directory != null)
+            {
+                string marker = Path.Combine(directory.FullName, "ml", "bimnet_worker.py");
+                if (File.Exists(marker))
+                {
+                    return directory.FullName;
+                }
+
+                directory = directory.Parent;
+            }
+
+            return Directory.GetCurrentDirectory();
+        }
+
+        private static class SidecarManager
+        {
+            public static void EnsureSidecarAvailable(PipelineContext context, string repoRoot)
+            {
+                Uri healthUri = BuildHealthUri(context.Config.Sidecar.BimNetEndpoint);
+                IPipelineLogger log = context.Logger;
+
+                if (TryPollHealth(healthUri))
+                {
+                    context.SidecarAvailable = true;
+                    log.Info("BIM-Net sidecar health check succeeded (existing process).");
+                    return;
+                }
+
+                string condaEnv = context.Config.Sidecar.CondaEnvName;
+                int launchPort = ResolveLaunchPort(context.Config.Sidecar.BimNetEndpoint);
+                string arguments =
+                    $"run -n {condaEnv} uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port {launchPort}";
+                log.Info($"BIM-Net sidecar launch port resolved from endpoint: {launchPort}");
+
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "conda",
+                        Arguments = arguments,
+                        WorkingDirectory = repoRoot,
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    };
+
+                    Process? proc = Process.Start(psi);
+                    if (proc != null)
+                    {
+                        _ = Task.Run(() => DrainStream(proc.StandardOutput));
+                        _ = Task.Run(() => DrainStream(proc.StandardError));
+                    }
+
+                    log.Info($"Started BIM-Net sidecar: conda {arguments}");
+                }
+                catch (Exception ex)
+                {
+                    log.Info($"WARNING: Failed to start BIM-Net sidecar process: {ex.Message}");
+                }
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (TryPollHealth(healthUri))
+                    {
+                        context.SidecarAvailable = true;
+                        log.Info("BIM-Net sidecar became reachable after launch/poll.");
+                        return;
+                    }
+
+                    Thread.Sleep(TimeSpan.FromSeconds(2));
+                }
+
+                log.Info("WARNING: Sidecar unreachable — Tier-B only");
+                context.SidecarAvailable = false;
+            }
+
+            private static void DrainStream(StreamReader reader)
+            {
+                try
+                {
+                    while (reader.ReadLine() != null)
+                    {
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+
+            private static Uri BuildHealthUri(Uri predictEndpoint)
+            {
+                var builder = new UriBuilder(predictEndpoint)
+                {
+                    Path = "/health"
+                };
+
+                return builder.Uri;
+            }
+
+            private static int ResolveLaunchPort(Uri predictEndpoint)
+            {
+                return predictEndpoint.Port == -1 ? 8000 : predictEndpoint.Port;
+            }
+
+            private static bool TryPollHealth(Uri healthUri)
+            {
+                try
+                {
+                    using var client = new HttpClient
+                    {
+                        Timeout = TimeSpan.FromSeconds(2)
+                    };
+
+                    using HttpResponseMessage response = client.GetAsync(healthUri).GetAwaiter().GetResult();
+                    return response.IsSuccessStatusCode;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
         }
     }
 }

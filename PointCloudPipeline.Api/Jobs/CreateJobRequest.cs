@@ -84,7 +84,10 @@ namespace PointCloudPipeline.Api.Jobs
                     WriteNormals = true,
                     WriteSegments = true,
                     WriteFeatureCsv = WriteFeatureCsv
-                }
+                },
+                Sidecar = new SidecarConfig(),
+                TierAConfidenceThreshold = 0.75f,
+                ExportMode = ExportMode.Ifc
             };
         }
     }

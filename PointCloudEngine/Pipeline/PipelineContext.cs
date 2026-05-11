@@ -36,6 +36,10 @@ namespace PointCloudEngine.Pipeline
         public List<SegmentCluster>? Segments { get; set; }
         public IReadOnlyList<SegmentFeatures>? SegmentFeatures { get; set; }
         public IReadOnlyList<SegmentClassification>? SegmentClassifications { get; set; }
+
+        /// <summary>Set by <c>PipelineRunner</c> after optional BIM-Net sidecar health checks / auto-launch.</summary>
+        public bool SidecarAvailable { get; set; }
+
         public List<StageExecutionMetric> StageMetrics { get; } = new();
 
         public string ArtifactBaseName => Path.GetFileNameWithoutExtension(Config.InputFilePath);

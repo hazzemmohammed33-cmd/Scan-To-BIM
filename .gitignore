@@ -30,3 +30,6 @@ mcp_config.json
 
 # Python
 .venv/
+
+# BIM-Net++ weights (large binaries; checksums live in ml/weights/SHA256SUMS)
+ml/weights/bim_net_plus_plus_weights.pth
