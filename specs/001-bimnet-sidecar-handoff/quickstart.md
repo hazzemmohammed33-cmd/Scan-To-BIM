@@ -62,7 +62,11 @@ dotnet run --project PipelineRunner
 
 Expected behavior: the runner checks `/health`, launches the sidecar only for the local endpoint, polls until ready, and prints `BIM-Net sidecar available: True` when ready.
 
-## 5. Verify dead endpoint fallback
+## 5. Verify loopback bind
+
+Confirm the runner launch command uses `--host 127.0.0.1` and does not bind the auto-launched sidecar to `0.0.0.0`.
+
+## 6. Verify dead endpoint fallback
 
 ```powershell
 dotnet run --project PipelineRunner -- --bimnet-endpoint http://127.0.0.1:65530/predict_bimnet
@@ -70,12 +74,16 @@ dotnet run --project PipelineRunner -- --bimnet-endpoint http://127.0.0.1:65530/
 
 Expected behavior: the runner logs a Tier-B-only warning, sets sidecar availability false, and does not crash.
 
-## 6. Verify build
+## 7. Verify build
 
 ```powershell
 dotnet build .\PointCloudPipeline.slnx
 ```
 
-## 7. Verify docs
+## 8. Verify scope
+
+Confirm T1 does not require a C# `ISegmentClassifier` HTTP adapter or caller-side segment-to-voxel conversion. Those belong to a later Tier-A integration ticket.
+
+## 9. Verify docs
 
 When implementation changes pipeline behavior, defaults, CLI flags, API job options, stages, or layout, update the mandated living docs named in `AGENTS.md` in the same change.

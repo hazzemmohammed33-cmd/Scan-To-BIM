@@ -13,14 +13,19 @@
 - Q: Should the sidecar health endpoint report OK before the BIM-Net++ model is loaded? -> A: Health returns OK only after weights are found, checksum validation passes when available, and the model is loaded.
 - Q: What precedence should runtime options use when both CLI flags and runtime config are present? -> A: CLI flags override runtime config file values; runtime config overrides built-in defaults.
 - Q: What network interface should the auto-launched sidecar bind to? -> A: Auto-launched sidecar listens only on localhost/127.0.0.1.
+- Q: Does T1 include C# Tier-A classifier adapter wiring and caller-side voxelization? -> A: No; T1 validates BIM-Net++ sidecar readiness, prediction API, and PipelineRunner auto-launch only. C# ISegmentClassifier HTTP adapter wiring and caller-side segment-to-voxel conversion are out of scope and should be planned as a later ticket.
+
+### Session 2026-05-13
+
+- Q: Should sidecar availability be a runtime configuration input or an observed pipeline state? -> A: Sidecar availability is observed runtime state recorded by the runner on `PipelineContext`; runtime configuration exposes only operator-provided inputs.
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Run BIM-Net++ Classification Sidecar (Priority: P1)
 
-As a pipeline operator, I need the BIM-Net++ classifier service to start reliably and answer readiness and classification requests so Tier-A structural classification can be exercised during pipeline runs.
+As a pipeline operator, I need the BIM-Net++ classifier service to start reliably and answer readiness and classification requests so the future Tier-A structural classification integration surface can be validated.
 
-**Why this priority**: The sidecar is the new ML boundary for the hybrid scan-to-BIM flow; without a working service, the rest of the handoff cannot validate Tier-A behavior.
+**Why this priority**: The sidecar is the new ML boundary for the hybrid scan-to-BIM flow; without a working service, later Tier-A adapter work has no stable contract to integrate with.
 
 **Independent Test**: Start the classifier service for the configured environment and verify readiness plus a synthetic classification request without running the full pipeline.
 
@@ -34,7 +39,7 @@ As a pipeline operator, I need the BIM-Net++ classifier service to start reliabl
 
 ### User Story 2 - Auto-Launch Sidecar Before Pipeline Execution (Priority: P2)
 
-As a pipeline operator, I need the pipeline runner to check for the classifier service and start it automatically when it is not already running so the standard pipeline command can use Tier-A classification without manual setup.
+As a pipeline operator, I need the pipeline runner to check for the classifier service and start it automatically when it is not already running so the standard pipeline command can validate BIM-Net sidecar availability without manual setup.
 
 **Why this priority**: Auto-launch removes an operational footgun and makes the handoff reproducible from the normal pipeline entry point.
 
@@ -43,7 +48,7 @@ As a pipeline operator, I need the pipeline runner to check for the classifier s
 **Acceptance Scenarios**:
 
 1. **Given** no classifier service is running on the configured endpoint, **When** the pipeline runner starts, **Then** it attempts to launch the configured environment and service before pipeline stages execute.
-2. **Given** the launched service becomes healthy within the startup window, **When** readiness polling succeeds, **Then** the runner proceeds with Tier-A classification available.
+2. **Given** the launched service becomes healthy within the startup window, **When** readiness polling succeeds, **Then** the runner records the BIM-Net sidecar as available for later Tier-A integration.
 3. **Given** the service is already healthy, **When** the pipeline runner starts, **Then** it does not launch a duplicate service.
 4. **Given** the configured classifier endpoint is non-local and unreachable, **When** the pipeline runner starts, **Then** it polls the endpoint but does not launch a local sidecar.
 5. **Given** the pipeline runner auto-launches the classifier service, **When** the service starts, **Then** it listens only on a loopback interface.
@@ -56,7 +61,7 @@ As a pipeline operator, I need pipeline runs to degrade gracefully when the clas
 
 **Why this priority**: The project must preserve deterministic Tier-B behavior even when the ML sidecar or its environment is unavailable.
 
-**Independent Test**: Configure the classifier endpoint to an unreachable URL and run the pipeline command, then verify the run continues with a warning and Tier-A disabled.
+**Independent Test**: Configure the classifier endpoint to an unreachable URL and run the pipeline command, then verify the run continues with a warning and the BIM-Net sidecar marked unavailable.
 
 **Acceptance Scenarios**:
 
@@ -90,6 +95,7 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - The configured classifier endpoint is non-local and unreachable.
 - A sidecar launch command attempts to bind the service to a non-loopback interface.
 - A prediction request supplies a voxel grid with dimensions other than 96 x 96 x 96.
+- A caller expects C# segment-to-voxel conversion or an ISegmentClassifier HTTP adapter to be available in T1.
 - Export mode requests Revit-only or combined export while only IFC behavior is currently supported.
 
 ## Requirements *(mandatory)*
@@ -108,14 +114,16 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - **FR-010**: After launching the sidecar, the pipeline runner MUST poll readiness every 2 seconds for up to 30 seconds.
 - **FR-011**: If readiness is still unavailable after the startup window, the pipeline runner MUST log a Tier-B-only warning, mark sidecar availability false, and continue pipeline execution.
 - **FR-012**: For non-local classifier endpoints, the pipeline runner MUST poll readiness but MUST NOT auto-launch a local sidecar if the endpoint is unreachable.
-- **FR-013**: The pipeline runtime configuration MUST expose the classifier endpoint, runtime environment name, sidecar availability, Tier-A confidence threshold, and export mode.
+- **FR-013**: The pipeline runtime configuration MUST expose the classifier endpoint, runtime environment name, Tier-A confidence threshold, and export mode; observed sidecar availability MUST be recorded separately by the runner on pipeline runtime state.
 - **FR-014**: The pipeline runner MUST resolve runtime settings in this precedence order: command-line flags, then runtime configuration file values, then built-in defaults.
 - **FR-015**: Auto-launched classifier sidecars MUST listen only on localhost or 127.0.0.1.
 - **FR-016**: The pipeline MUST treat IFC export as the active supported export mode and report Revit or combined export modes as Phase-2 stubs for this feature.
+- **FR-017**: The feature MUST leave C# ISegmentClassifier HTTP adapter wiring and caller-side segment-to-voxel conversion out of scope for T1.
 
 ### Key Entities
 
-- **Classifier Runtime Configuration**: Operator-configurable values controlling the classifier endpoint, runtime environment name, sidecar port, Tier-A confidence threshold, export mode, and observed sidecar availability.
+- **Classifier Runtime Configuration**: Operator-configurable values controlling the classifier endpoint, runtime environment name, sidecar port, Tier-A confidence threshold, and export mode.
+- **Sidecar Availability State**: Observed runtime state recorded by the runner after health checks, launch attempts, and fallback decisions.
 - **Prediction Request**: A segment identifier paired with a 96 x 96 x 96 binary voxel grid normalized to the segment bounding box by the caller.
 - **Prediction Response**: A segment identifier with predicted label identifiers and confidence values.
 - **Model Artifact Metadata**: The BIM-Net++ weights file checksum and license documentation needed for review and traceability.
@@ -132,10 +140,12 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - **SC-006**: Export mode handling remains backward-compatible by keeping IFC as the default and clearly reporting unsupported Phase-2 export modes.
 - **SC-007**: When a runtime setting is provided in both command-line input and the configuration file, the command-line value is the effective setting.
 - **SC-008**: Auto-launched classifier sidecars are not reachable from non-loopback network interfaces.
+- **SC-009**: Reviewers can confirm T1 does not require C# sidecar classification adapter wiring or caller-side voxel generation to pass acceptance.
 
 ## Assumptions
 
 - The active feature scope is limited to T1 of the engineering handoff: runtime setup, sidecar API behavior, runner auto-launch, runtime configuration, and export-mode parsing.
+- C# ISegmentClassifier HTTP adapter wiring and caller-side segment-to-voxel conversion are deferred to a later ticket.
 - The BIM-Net++ weights file is provided outside source control before checksum recording is performed.
 - The sidecar readiness signal represents model readiness, not only web-service liveness.
 - The prediction request grid is normalized to the segment bounding box before it reaches the classifier sidecar.

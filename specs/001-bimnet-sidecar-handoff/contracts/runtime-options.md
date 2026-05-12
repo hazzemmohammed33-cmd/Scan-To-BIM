@@ -30,7 +30,7 @@ export:
 - `--bimnet-endpoint <absolute-uri>` overrides `classification.bimnet_endpoint`.
 - `--conda-env <name>` overrides `sidecar.conda_env`.
 - `--export-mode <ifc|revit|both>` overrides `export.mode`.
-- `--tier-a-threshold <0..1>` overrides `classification.tier_a_confidence_threshold`.
+- `--tier-a-threshold <0..1>` overrides `classification.tier_a_confidence_threshold`; the value is parsed and retained for later Tier-A adapter integration.
 
 ## Launch Behavior
 
@@ -39,6 +39,7 @@ export:
 - Poll `/health` every configured interval until configured timeout.
 - If endpoint host is not loopback, do not launch; poll/degrade only.
 - If health never succeeds, set sidecar availability false and continue Tier-B-only.
+- T1 does not wire a C# classifier adapter or caller-side voxelizer to this endpoint.
 
 ## Export Mode Behavior
 

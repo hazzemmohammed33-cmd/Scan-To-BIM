@@ -11,9 +11,8 @@ Represents effective sidecar and export options after resolving built-in default
 - `sidecarPort`: port used for auto-launch; default `8000` or endpoint port
 - `healthPollIntervalSeconds`: poll interval; default `2`
 - `healthPollTimeoutSeconds`: startup window; default `30`
-- `tierAConfidenceThreshold`: confidence threshold; default `0.75`
+- `tierAConfidenceThreshold`: configured threshold reserved for later Tier-A adapter integration; default `0.75`
 - `exportMode`: `ifc`, `revit`, or `both`; default `ifc`
-- `sidecarAvailable`: observed runtime state set after health polling
 
 **Validation**
 - Endpoint must be absolute HTTP/HTTPS URI.
@@ -21,9 +20,26 @@ Represents effective sidecar and export options after resolving built-in default
 - Poll interval and timeout must be positive.
 - Auto-launch is allowed only when endpoint host is loopback.
 
+## Sidecar Availability State
+
+Observed runtime state set by the C# runner before pipeline execution. This is not a config input.
+
+**Fields**
+- `sidecarAvailable`: boolean runtime state on the pipeline context
+
+**States**
+- `Available`: `/health` returned success before the startup window ended.
+- `Unavailable`: health polling failed or launch was skipped/failed; pipeline continues Tier-B-only.
+
+**Transitions**
+- Default `Unavailable`.
+- Existing healthy sidecar transitions to `Available`.
+- Local endpoint launch followed by healthy poll transitions to `Available`.
+- Non-local unreachable endpoint remains `Unavailable` without auto-launch.
+
 ## Prediction Request
 
-Payload sent to the BIM-Net++ sidecar.
+Payload sent to the BIM-Net++ sidecar for sidecar API validation. In T1, requests are sent by manual/smoke tests, not by a C# classifier adapter.
 
 **Fields**
 - `segment_id`: integer segment identifier from the caller
@@ -60,16 +76,10 @@ Integrity and licensing metadata for local BIM-Net++ weights.
 - If `SHA256SUMS` contains an entry for the weights file, the computed digest must match before `/health` returns OK.
 - The weights binary remains ignored by Git; checksum metadata remains tracked.
 
-## Sidecar Availability State
+## Deferred Integration Model
 
-Runtime state set by the C# runner before pipeline execution.
+These entities are explicitly out of scope for T1 and belong to a later ticket:
 
-**States**
-- `Available`: `/health` returned success before the startup window ended.
-- `Unavailable`: health polling failed or launch was skipped/failed; pipeline continues Tier-B-only.
-
-**Transitions**
-- Default `Unavailable`.
-- Existing healthy sidecar transitions to `Available`.
-- Local endpoint launch followed by healthy poll transitions to `Available`.
-- Non-local unreachable endpoint remains `Unavailable` without auto-launch.
+- C# BIM-Net HTTP classifier adapter implementing `ISegmentClassifier`
+- Caller-side segment-to-voxel conversion and AABB normalization
+- Mapping sidecar integer labels into `SegmentLabel`
