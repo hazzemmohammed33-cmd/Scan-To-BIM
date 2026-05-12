@@ -1,0 +1,30 @@
+{
+  "version": "0.8.9.dev0",
+  "integration_state_schema": 1,
+  "installed_integrations": [
+    "codex",
+    "cursor-agent",
+    "claude",
+    "gemini"
+  ],
+  "integration_settings": {
+    "codex": {
+      "script": "ps",
+      "invoke_separator": "-"
+    },
+    "cursor-agent": {
+      "script": "ps",
+      "invoke_separator": "-"
+    },
+    "claude": {
+      "script": "ps",
+      "invoke_separator": "-"
+    },
+    "gemini": {
+      "script": "ps",
+      "invoke_separator": "."
+    }
+  },
+  "integration": "codex",
+  "default_integration": "codex"
+}

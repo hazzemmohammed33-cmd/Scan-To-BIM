@@ -12,6 +12,7 @@ bin/
 obj/
 
 # Misc
+.tmp/
 .cache/
 *.cache
 *.log
