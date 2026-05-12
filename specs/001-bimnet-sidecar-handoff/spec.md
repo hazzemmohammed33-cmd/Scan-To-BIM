@@ -18,6 +18,7 @@
 ### Session 2026-05-13
 
 - Q: Should sidecar availability be a runtime configuration input or an observed pipeline state? -> A: Sidecar availability is observed runtime state recorded by the runner on `PipelineContext`; runtime configuration exposes only operator-provided inputs.
+- Q: How should the unavailable `ifcopenshell==0.7.0` handoff pin be handled for the tested sidecar runtime? -> A: Keep `ml/requirements.txt` as the original handoff dependency pin file and add `ml/requirements-sidecar.txt` for the tested BIM-Net++ sidecar runtime, excluding IfcOpenShell because `bimnet_worker.py` does not import it and `ifcopenshell==0.7.0` is unavailable for the current Windows Python 3.11 setup.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -102,7 +103,7 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST define a reproducible ML runtime dependency set for the classifier sidecar, including pinned versions for the required ML, API, geometry, numeric, and IFC-processing dependencies.
+- **FR-001**: The system MUST preserve `ml/requirements.txt` as the original handoff dependency pin file, including IFC-processing dependency pins, and MUST define a separate reproducible `ml/requirements-sidecar.txt` for the tested classifier sidecar runtime.
 - **FR-002**: The system MUST maintain model artifact integrity metadata for the BIM-Net++ weights and exclude local model weight files from source control.
 - **FR-003**: The system MUST document the BIM-Net++ non-commercial licensing constraint in the ML setup documentation.
 - **FR-004**: The classifier sidecar MUST expose a readiness check that returns an OK status only after model weights are found, checksum validation passes when metadata is available, and the model is loaded.
@@ -119,6 +120,7 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - **FR-015**: Auto-launched classifier sidecars MUST listen only on localhost or 127.0.0.1.
 - **FR-016**: The pipeline MUST treat IFC export as the active supported export mode and report Revit or combined export modes as Phase-2 stubs for this feature.
 - **FR-017**: The feature MUST leave C# ISegmentClassifier HTTP adapter wiring and caller-side segment-to-voxel conversion out of scope for T1.
+- **FR-018**: The tested sidecar runtime dependency file MUST include only dependencies required to run and validate `ml/bimnet_worker.py`; it MUST exclude IfcOpenShell unless the sidecar imports it in a later ticket.
 
 ### Key Entities
 
@@ -141,6 +143,7 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - **SC-007**: When a runtime setting is provided in both command-line input and the configuration file, the command-line value is the effective setting.
 - **SC-008**: Auto-launched classifier sidecars are not reachable from non-loopback network interfaces.
 - **SC-009**: Reviewers can confirm T1 does not require C# sidecar classification adapter wiring or caller-side voxel generation to pass acceptance.
+- **SC-010**: A reviewer can create the tested sidecar environment from `ml/requirements-sidecar.txt` on the current Windows Python 3.11 setup without being blocked by the unavailable `ifcopenshell==0.7.0` handoff pin.
 
 ## Assumptions
 
@@ -155,3 +158,4 @@ As an engineering reviewer, I need the model artifact to have a recorded checksu
 - Runtime command-line flags have higher precedence than runtime configuration file values, and both have higher precedence than built-in defaults.
 - Tier-B classification already exists and remains the fallback path when Tier-A sidecar classification is unavailable.
 - Revit export behavior is intentionally deferred to Phase 2 and should not be implemented as part of this feature.
+- `ml/requirements.txt` remains a handoff/reference pin file; `ml/requirements-sidecar.txt` is the executable environment file for T1 sidecar readiness and prediction validation.

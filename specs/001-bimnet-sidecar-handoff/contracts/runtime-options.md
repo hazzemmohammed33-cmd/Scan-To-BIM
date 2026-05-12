@@ -35,7 +35,9 @@ export:
 ## Launch Behavior
 
 - Initial health check timeout: 2 seconds.
-- If endpoint host is loopback and health fails, launch `conda run -n <env> uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port <port>`.
+- If endpoint host is loopback and health fails, launch `conda run -n <env> uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port <sidecar.port>`.
+- `localhost` health polling may be normalized to `127.0.0.1` to match the local bind address.
+- `--bimnet-endpoint` changes the URL being polled; it does not change `sidecar.port`.
 - Poll `/health` every configured interval until configured timeout.
 - If endpoint host is not loopback, do not launch; poll/degrade only.
 - If health never succeeds, set sidecar availability false and continue Tier-B-only.

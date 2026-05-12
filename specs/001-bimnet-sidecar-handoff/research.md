@@ -48,6 +48,15 @@
 - Ignore only the `.pth` file: works narrowly but does not protect future weight artifacts.
 - Ignore the entire directory: rejected because it would hide checksum metadata.
 
+## Decision: Split handoff pins from the tested sidecar runtime
+
+**Rationale**: The original handoff asked to pin `ifcopenshell==0.7.0`, but that exact package is not available from pip or conda-forge for the current Windows Python 3.11 setup. The BIM-Net++ sidecar does not import IfcOpenShell, so sidecar validation should not be blocked by an unrelated IFC dependency. Keep `ml/requirements.txt` as the handoff/reference pin file and add `ml/requirements-sidecar.txt` as the executable runtime file for `ml/bimnet_worker.py`.
+
+**Alternatives considered**:
+- Change `ifcopenshell==0.7.0` to `ifcopenshell==0.7.10`: rejected because it mutates the original handoff pin instead of preserving traceability.
+- Remove IfcOpenShell from `ml/requirements.txt`: rejected because it hides the original dependency request.
+- Keep only `ml/requirements.txt`: rejected because the documented environment would remain non-reproducible for sidecar validation on this workstation.
+
 ## Decision: Keep C# adapter and voxelizer out of T1
 
 **Rationale**: The original T1 acceptance criteria validate the Python sidecar, model artifact traceability, and `PipelineRunner` auto-launch/fallback behavior. Wiring `ISegmentClassifier` to HTTP inference and creating caller-side segment voxelization would add a larger data-flow ticket and new classifier behavior beyond this scope.

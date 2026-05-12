@@ -97,10 +97,14 @@ namespace PipelineRunner
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
             logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
+            logger.Info($"  BIM-Net Conda env: {config.CondaEnvName}");
+            logger.Info($"  BIM-Net sidecar port: {config.Sidecar.SidecarPort}");
+            logger.Info($"  BIM-Net health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
+            logger.Info($"  Tier-A confidence threshold: {config.TierAConfidenceThreshold:F2}");
             logger.Info($"  Export mode: {config.ExportMode}");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
-                logger.Info("  Phase-2 stub, skipping (export-mode revit/both has no additional actions yet).");
+                logger.Info("  Phase-2 stub, skipping.");
             }
 
             logger.Info(string.Empty);
@@ -275,19 +279,37 @@ namespace PipelineRunner
             {
                 Uri healthUri = BuildHealthUri(context.Config.Sidecar.BimNetEndpoint);
                 IPipelineLogger log = context.Logger;
+                context.SidecarAvailable = false;
 
-                if (TryPollHealth(healthUri))
+                if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2)))
                 {
                     context.SidecarAvailable = true;
                     log.Info("BIM-Net sidecar health check succeeded (existing process).");
                     return;
                 }
 
+                TimeSpan pollInterval = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollIntervalSeconds);
+                TimeSpan pollTimeout = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollTimeoutSeconds);
+
+                if (!context.Config.Sidecar.BimNetEndpoint.IsLoopback)
+                {
+                    log.Info($"BIM-Net endpoint {context.Config.Sidecar.BimNetEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
+                    if (PollUntilReady(healthUri, pollInterval, pollTimeout))
+                    {
+                        context.SidecarAvailable = true;
+                        log.Info("BIM-Net sidecar became reachable while polling non-loopback endpoint.");
+                        return;
+                    }
+
+                    WarnTierBOnly(log);
+                    return;
+                }
+
                 string condaEnv = context.Config.Sidecar.CondaEnvName;
-                int launchPort = ResolveLaunchPort(context.Config.Sidecar.BimNetEndpoint);
+                int launchPort = context.Config.Sidecar.SidecarPort;
                 string arguments =
-                    $"run -n {condaEnv} uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port {launchPort}";
-                log.Info($"BIM-Net sidecar launch port resolved from endpoint: {launchPort}");
+                    $"run -n {condaEnv} uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port {launchPort}";
+                log.Info($"BIM-Net sidecar launch port resolved from runtime config: {launchPort}");
 
                 try
                 {
@@ -316,21 +338,14 @@ namespace PipelineRunner
                     log.Info($"WARNING: Failed to start BIM-Net sidecar process: {ex.Message}");
                 }
 
-                DateTime deadline = DateTime.UtcNow.AddSeconds(30);
-                while (DateTime.UtcNow < deadline)
+                if (PollUntilReady(healthUri, pollInterval, pollTimeout))
                 {
-                    if (TryPollHealth(healthUri))
-                    {
-                        context.SidecarAvailable = true;
-                        log.Info("BIM-Net sidecar became reachable after launch/poll.");
-                        return;
-                    }
-
-                    Thread.Sleep(TimeSpan.FromSeconds(2));
+                    context.SidecarAvailable = true;
+                    log.Info("BIM-Net sidecar became reachable after launch/poll.");
+                    return;
                 }
 
-                log.Info("WARNING: Sidecar unreachable — Tier-B only");
-                context.SidecarAvailable = false;
+                WarnTierBOnly(log);
             }
 
             private static void DrainStream(StreamReader reader)
@@ -351,24 +366,45 @@ namespace PipelineRunner
             {
                 var builder = new UriBuilder(predictEndpoint)
                 {
-                    Path = "/health"
+                    Host = predictEndpoint.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                        ? "127.0.0.1"
+                        : predictEndpoint.Host,
+                    Path = "/health",
+                    Query = string.Empty
                 };
 
                 return builder.Uri;
             }
 
-            private static int ResolveLaunchPort(Uri predictEndpoint)
+            private static bool PollUntilReady(Uri healthUri, TimeSpan pollInterval, TimeSpan pollTimeout)
             {
-                return predictEndpoint.Port == -1 ? 8000 : predictEndpoint.Port;
+                DateTime deadline = DateTime.UtcNow.Add(pollTimeout);
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2)))
+                    {
+                        return true;
+                    }
+
+                    TimeSpan remaining = deadline - DateTime.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(remaining < pollInterval ? remaining : pollInterval);
+                }
+
+                return false;
             }
 
-            private static bool TryPollHealth(Uri healthUri)
+            private static bool TryPollHealth(Uri healthUri, TimeSpan timeout)
             {
                 try
                 {
                     using var client = new HttpClient
                     {
-                        Timeout = TimeSpan.FromSeconds(2)
+                        Timeout = timeout
                     };
 
                     using HttpResponseMessage response = client.GetAsync(healthUri).GetAwaiter().GetResult();
@@ -378,6 +414,11 @@ namespace PipelineRunner
                 {
                     return false;
                 }
+            }
+
+            private static void WarnTierBOnly(IPipelineLogger log)
+            {
+                log.Info("WARNING: BIM-Net sidecar unavailable - Tier-B only.");
             }
         }
     }

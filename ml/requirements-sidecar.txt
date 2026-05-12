@@ -1,0 +1,8 @@
+# Tested BIM-Net++ FastAPI sidecar runtime for Windows Python 3.11.
+# Install torch from the CUDA 12.1 index first when GPU support is needed:
+#   pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+
+torch==2.1.2
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+pydantic==2.6.4

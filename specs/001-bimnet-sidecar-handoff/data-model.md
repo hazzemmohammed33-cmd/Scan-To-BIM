@@ -76,6 +76,20 @@ Integrity and licensing metadata for local BIM-Net++ weights.
 - If `SHA256SUMS` contains an entry for the weights file, the computed digest must match before `/health` returns OK.
 - The weights binary remains ignored by Git; checksum metadata remains tracked.
 
+## Sidecar Dependency Set
+
+Dependency files used by reviewers and operators to distinguish original handoff pins from the tested sidecar runtime.
+
+**Fields**
+- `handoffRequirementsPath`: `ml/requirements.txt`
+- `sidecarRequirementsPath`: `ml/requirements-sidecar.txt`
+- `excludedFromSidecarRuntime`: dependency names intentionally omitted from the sidecar runtime because `ml/bimnet_worker.py` does not import them
+
+**Validation**
+- `ml/requirements.txt` preserves the original handoff pins, including `ifcopenshell==0.7.0`.
+- `ml/requirements-sidecar.txt` contains the packages needed for `ml/bimnet_worker.py` readiness and prediction validation.
+- The sidecar runtime file excludes IfcOpenShell until a later ticket introduces an IFC-importing sidecar path.
+
 ## Deferred Integration Model
 
 These entities are explicitly out of scope for T1 and belong to a later ticket:

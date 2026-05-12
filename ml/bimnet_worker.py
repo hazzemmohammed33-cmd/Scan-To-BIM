@@ -3,15 +3,16 @@ BIM-Net++ FastAPI sidecar (T1 infrastructure).
 
 Startup (from repository root, with `ml` importable):
 
-    conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port 8000
+    conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port 8000
 
 Or with explicit module path:
 
-    conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port 8000
+    conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,6 +29,7 @@ from .bimnet_model import BIMNet
 logger = logging.getLogger("bimnet_worker")
 
 WEIGHTS_REL = Path("weights") / "bim_net_plus_plus_weights.pth"
+SHA256SUMS_REL = Path("weights") / "SHA256SUMS"
 # Default when checkpoint does not expose ``out.proj.weight`` (HePIC / docs use 8).
 DEFAULT_NUM_CLASSES = 8
 
@@ -37,6 +39,62 @@ _device: torch.device = torch.device("cpu")
 
 def _weights_path() -> Path:
     return Path(__file__).resolve().parent / WEIGHTS_REL
+
+
+def _sha256sums_path() -> Path:
+    return Path(__file__).resolve().parent / SHA256SUMS_REL
+
+
+def _read_expected_digest(weights_path: Path) -> Optional[str]:
+    sums_path = _sha256sums_path()
+    if not sums_path.is_file():
+        logger.warning("Checksum metadata missing at %s; continuing without SHA-256 validation.", sums_path)
+        return None
+
+    expected_names = {
+        weights_path.name,
+        WEIGHTS_REL.as_posix(),
+        str(WEIGHTS_REL).replace("\\", "/"),
+    }
+    for raw_line in sums_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(maxsplit=1)
+        if len(parts) != 2:
+            continue
+        digest, filename = parts
+        filename = filename.lstrip("*").replace("\\", "/")
+        if filename in expected_names:
+            return digest.lower()
+
+    logger.error("Checksum metadata at %s has no entry for %s.", sums_path, weights_path.name)
+    return ""
+
+
+def _verify_weights_checksum(weights_path: Path) -> bool:
+    expected = _read_expected_digest(weights_path)
+    if expected is None:
+        return True
+    if not expected:
+        return False
+
+    sha256 = hashlib.sha256()
+    with weights_path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            sha256.update(chunk)
+    actual = sha256.hexdigest()
+    if actual != expected:
+        logger.error(
+            "SHA-256 mismatch for %s: expected %s, got %s.",
+            weights_path,
+            expected,
+            actual,
+        )
+        return False
+
+    logger.info("Verified SHA-256 for %s.", weights_path)
+    return True
 
 
 def _strip_dataparallel_prefix(state: dict[str, Any]) -> dict[str, torch.Tensor]:
@@ -103,6 +161,10 @@ def _load_model() -> Optional[nn.Module]:
     path = _weights_path()
     if not path.is_file():
         logger.warning("Weights file missing at %s — /predict_bimnet will return 503.", path)
+        return None
+
+    if not _verify_weights_checksum(path):
+        logger.error("Weights checksum validation failed; refusing to serve inference.")
         return None
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -187,16 +249,7 @@ app = FastAPI(title="BIM-Net++ sidecar", lifespan=lifespan)
 
 
 @app.get("/health")
-def health() -> dict[str, Any]:
-    """Process liveness: server is up. See ``GET /ready`` for inference readiness."""
-    return {
-        "status": "ok",
-        "inference_ready": _model is not None,
-    }
-
-
-@app.get("/ready")
-def ready(response: Response) -> dict[str, str]:
+def health(response: Response) -> dict[str, str]:
     """Readiness: succeeds only when official weights are loaded and forward-tested."""
     if _model is None:
         response.status_code = 503
@@ -204,7 +257,13 @@ def ready(response: Response) -> dict[str, str]:
             "status": "not_ready",
             "detail": f"BIM-Net weights not loaded. Expected: {_weights_path()}",
         }
-    return {"status": "ready"}
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready(response: Response) -> dict[str, str]:
+    """Compatibility alias for readiness checks."""
+    return health(response)
 
 
 class PredictBimNetRequest(BaseModel):

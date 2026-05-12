@@ -2,6 +2,22 @@
 
 Run commands from the repository root.
 
+## 0. Create the tested sidecar environment
+
+`ml/requirements.txt` preserves the original engineering handoff pins. For T1 sidecar validation on Windows Python 3.11, install the tested sidecar runtime:
+
+```powershell
+conda create -n scan2bim -c conda-forge --override-channels python=3.11
+conda run -n scan2bim python -m pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+conda run -n scan2bim python -m pip install -r .\ml\requirements-sidecar.txt
+```
+
+PowerShell must be able to find `conda` for runner auto-launch:
+
+```powershell
+conda --version
+```
+
 ## 1. Verify weights checksum
 
 ```powershell
@@ -72,7 +88,7 @@ Confirm the runner launch command uses `--host 127.0.0.1` and does not bind the 
 dotnet run --project PipelineRunner -- --bimnet-endpoint http://127.0.0.1:65530/predict_bimnet
 ```
 
-Expected behavior: the runner logs a Tier-B-only warning, sets sidecar availability false, and does not crash.
+Expected behavior: the runner polls the supplied endpoint, may auto-launch only on the configured local sidecar port, logs a Tier-B-only warning when the supplied endpoint remains unreachable, sets sidecar availability false, and does not crash.
 
 ## 7. Verify build
 
