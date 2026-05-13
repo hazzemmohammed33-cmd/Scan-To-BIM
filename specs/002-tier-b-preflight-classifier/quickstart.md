@@ -12,6 +12,8 @@ Expected: build succeeds with the new feature fields, classifier, and config loa
 
 ## 2. Run preflight on a valid reduced room cloud
 
+Use a reduced-cloud `.xyz` emitted after Stage 1 density reduction. For manual script testing, a representative reduced fixture may be used.
+
 ```powershell
 python ml/scan_quality_preflight.py `
   --input room.xyz `
@@ -58,7 +60,23 @@ Expected:
 - stderr explains the Z-band detection failure
 - no fallback floor/ceiling bands are treated as successful output
 
-## 5. Run Tier-B classification smoke test
+## 5. Run preflight on an incomplete cloud
+
+Create or reuse a deliberately incomplete `.xyz` fixture with p10 completeness below `0.5`, then run:
+
+```powershell
+python ml/scan_quality_preflight.py `
+  --input .tmp/t2/incomplete.xyz `
+  --output .tmp/t2/incomplete_preflight.json `
+  --thresholds config/scan_quality_thresholds.yaml
+```
+
+Expected:
+- non-zero exit code
+- stderr explains the failed completeness gate
+- no downstream model output is emitted by the runner
+
+## 6. Run Tier-B classification smoke test
 
 ```powershell
 dotnet run --project PipelineRunner -- room.xyz --run-segment-classification --output-dir .tmp/t2
@@ -70,7 +88,7 @@ Expected:
 - on a valid synthetic indoor scan, classifications include at least one `Floor`, one `Ceiling`, and one `Wall`
 - Tier-B leaves zero `Unknown` labels
 
-## 6. Inspect feature CSV when enabled
+## 7. Inspect feature CSV when enabled
 
 ```powershell
 dotnet run --project PipelineRunner -- room.xyz --run-segment-classification --write-feature-csv --output-dir .tmp/t2

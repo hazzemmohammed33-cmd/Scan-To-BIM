@@ -1,5 +1,8 @@
 # Structural Element Detection Pipeline Edits
 
+> Archived reference. The active architecture source is
+> `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
+
 ## T1 BIM-Net++ Sidecar Readiness
 
 This change adds infrastructure for a future Tier-A BIM-Net++ classifier while keeping the current structural pipeline behavior intact. The pipeline still runs the existing geometry stages and segment classification placeholder; sidecar availability is only recorded as runtime readiness for later integration.

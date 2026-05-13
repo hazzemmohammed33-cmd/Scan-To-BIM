@@ -1,5 +1,8 @@
 # Project Architecture Current State
 
+> Archived reference. The active architecture source is
+> `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
+
 ## Runtime Shape
 
 The active pipeline remains a .NET console runner plus `PointCloudEngine` library. `PipelineRunner` reads `PipelineConfig`, logs effective settings, checks the BIM-Net++ sidecar readiness endpoint, optionally auto-launches the local Python sidecar, then executes the existing structural preprocessing stages.

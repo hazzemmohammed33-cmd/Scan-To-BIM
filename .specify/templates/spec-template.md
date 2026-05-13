@@ -114,6 +114,14 @@
 - **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
 - **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
 
+## Constitution Alignment *(mandatory)*
+
+- **Deterministic execution boundary**: [Which deterministic stage/script/contract owns the behavior]
+- **Handoff contracts**: [Schemas/config/API artifacts affected, or "No cross-stage contract changes"]
+- **Fail-fast gates**: [Quality/config/schema checks that stop misleading output]
+- **Canonical docs impact**: [Whether `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated]
+- **Local/offline behavior**: [How the feature works without cloud services or learned sidecars]
+
 ## Assumptions
 
 <!--

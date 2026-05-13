@@ -31,7 +31,15 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Validate the feature against the active constitution:
+
+- Deterministic execution boundaries: identify scripts/stages/contracts and their inputs, outputs, errors, and validation commands.
+- Versioned handoff contracts: list every cross-stage artifact/API/config and where its schema/defaults/precedence are documented.
+- Fail-fast quality gates: define input-quality, schema, config, and geometry checks that must stop misleading output.
+- Canonical documentation: list required updates to `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, or state why the feature does not change pipeline behavior/defaults/stages/config/layout.
+- Local/offline-safe operation: explain sidecar fallback behavior, local artifact policy, ignored intermediates, and any new dependency justification.
+
+Unresolved HIGH or CRITICAL analysis findings MUST be fixed or explicitly deferred before implementation.
 
 ## Project Structure
 

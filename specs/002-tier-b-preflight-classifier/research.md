@@ -16,6 +16,14 @@
 - Implement in C# with MathNet only: viable, but less direct for `scipy.signal.find_peaks` behavior and outside the requested file.
 - Fold into the BIM-Net worker: rejected because preflight must be deterministic, offline, and independent from the learned sidecar.
 
+## Decision: Persist the Stage 1 reduced cloud before preflight
+
+**Rationale**: The spec requires preflight to run on the reduced cloud, not the raw scan. Persisting a reduced `.xyz` artifact immediately after density reduction creates a stable process boundary for the Python script and makes smoke-test failures reproducible.
+
+**Alternatives considered**:
+- Run preflight on raw input: rejected because acceptance and handoff specify post-Stage 1 voxel/downsample quality.
+- Keep preflight in-process only: rejected because T2 explicitly requires `ml/scan_quality_preflight.py` as the deterministic preflight tool.
+
 ## Decision: Use project YAML files as tuning surfaces
 
 **Rationale**: T2 explicitly requires `config/scan_quality_thresholds.yaml` and `config/tier_b_thresholds.yaml`. The C# project already has `YamlDotNet`, and existing runtime configuration uses YAML under `config/`.

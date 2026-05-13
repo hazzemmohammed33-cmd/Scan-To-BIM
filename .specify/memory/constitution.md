@@ -1,50 +1,82 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+Version change: 1.0.0 -> 1.1.0
+Modified principles:
+- IV. Living Documentation in the Same Change -> IV. Canonical Documentation in One Folder
+Added sections:
+- None
+Removed sections:
+- None
+Templates requiring updates:
+- ✅ .specify/templates/plan-template.md
+- ✅ .specify/templates/tasks-template.md
+- ✅ .specify/templates/spec-template.md
+- ✅ .specify/templates/commands/*.md reviewed; no command-specific changes required
+Follow-up TODOs:
+- Cursor rule `.cursor/rules/pointcloud-pipeline-docs.mdc` may still mention old paths; update it if present in a later editor-rule cleanup.
+-->
+# PointCloudPipeline Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Deterministic Execution Boundaries
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Pipeline business logic MUST live in deterministic C# stages, deterministic Python scripts, or explicit sidecar contracts. Agent reasoning MAY orchestrate, route, diagnose, and improve directives, but MUST NOT replace repeatable execution logic with manual ad hoc steps. New scripts or stages MUST define inputs, outputs, errors, and validation commands before they are treated as implementation-complete.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+Rationale: The scan-to-BIM workflow depends on repeatable geometry and artifact generation. Reliability comes from bounded tools that can be rerun, tested, and debugged.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Versioned Handoff Contracts
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+Any artifact consumed across process, language, or stage boundaries MUST have an explicit schema or documented contract before implementation depends on it. JSON artifacts MUST include `schema_version` when they are intended as durable handoff files. Config files MUST document defaults, validation rules, and precedence. Compatibility-affecting changes MUST be reflected in specs, contracts, tasks, and canonical docs.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Rationale: `segments.json`, `preflight.json`, threshold YAML, and sidecar APIs are the glue between C#, Python, IFC, and future Revit paths. Silent contract drift breaks downstream consumers.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Fail-Fast Quality Gates
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+The pipeline MUST stop before emitting misleading BIM/model output when required input quality, schema validation, configuration validation, or geometry sanity checks fail. Failure modes MUST return clear diagnostics and non-zero process exits when invoked from scripts or the runner. Degraded operation is allowed only when explicitly specified, such as Tier-B classification when Tier-A is offline.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Rationale: A bad scan-to-BIM deliverable is worse than an early actionable failure. Operators need to know when to re-scan, fix config, or rerun with valid artifacts.
+
+### IV. Canonical Documentation in One Folder
+
+Any change to pipeline behavior, defaults, CLI flags, API job options, stages, artifacts, or project layout MUST update the canonical architecture document in the same change:
+
+- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+
+All active architecture, stage, config, artifact, and handoff intent documentation MUST live under `plans/`. Older docs moved under `plans/legacy/` are historical references only and MUST NOT be used as active guidance unless a user explicitly asks for historical context. New top-level documentation MUST NOT be added unless explicitly requested. Existing canonical docs SHOULD be extended instead. Spec Kit plans and tasks MUST include canonical-doc updates whenever implementation changes trigger this rule.
+
+Rationale: This project has accumulated overlapping handoff notes. A single canonical documentation folder reduces conflicting guidance and keeps future implementation, Revit/MCP work, and AI-agent work aligned.
+
+### V. Local, Offline-Safe Pipeline Operation
+
+The core pipeline MUST remain runnable on the target Windows workstation without cloud services or paid tokens. Learned sidecars MAY enhance output, but deterministic fallback behavior MUST preserve a shippable path when the sidecar is unavailable. Local binary artifacts, temporary files, credentials, and generated intermediates MUST remain ignored unless a tracked metadata file is explicitly required.
+
+Rationale: The MVP target is a local RTX 4060 Laptop / 16 GB RAM workstation with Revit available separately. The pipeline must survive sidecar failures and keep generated clutter out of version control.
+
+## Engineering Constraints
+
+- Target runtime is the existing mixed C#/.NET pipeline plus Python sidecars unless a spec justifies otherwise.
+- CLI values MUST override checked-in config files, and config files MUST override built-in defaults when runtime precedence applies.
+- `.tmp/` and equivalent generated smoke-test artifacts MUST be disposable and untracked.
+- New dependencies MUST be justified in `plan.md`, added to the appropriate project or requirements file, and validated by the quickstart or tasks.
+- Changes touching `*.cs`, `*.csproj`, `ml/`, `config/`, or pipeline contracts MUST include build or smoke-test validation tasks.
+
+## Development Workflow and Quality Gates
+
+- Specs MUST state user value, acceptance criteria, edge cases, and measurable success criteria before planning.
+- Plans MUST include a Constitution Check that maps this constitution to concrete implementation gates.
+- Tasks MUST be grouped by user story, include exact file paths, and include validation tasks for build, smoke tests, contracts, and canonical-doc updates.
+- Analysis findings with HIGH or CRITICAL severity MUST be resolved or explicitly deferred before implementation starts.
+- Commits SHOULD be scoped to the current Spec Kit phase or implementation slice and MUST NOT stage unrelated untracked files.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes informal project habits when planning or implementing features in this repository. Amendments require an explicit Spec Kit constitution update, a Sync Impact Report, and review of dependent templates and active feature artifacts. Versioning follows semantic versioning:
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+- MAJOR for removing or redefining principles in a way that changes prior compliance expectations.
+- MINOR for adding principles, sections, or materially expanding governance.
+- PATCH for wording clarifications that do not change compliance.
+
+Every `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` pass MUST treat this constitution as binding. If a feature needs an exception, the exception MUST be documented in `plan.md` Complexity Tracking with rationale and a simpler alternative considered.
+
+**Version**: 1.1.0 | **Ratified**: 2026-05-14 | **Last Amended**: 2026-05-14

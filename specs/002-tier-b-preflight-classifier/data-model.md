@@ -19,6 +19,19 @@ Validation:
 - If Z-band detection fails, the script exits non-zero and should not emit a misleading successful report.
 - If either pass flag is false, the script exits non-zero and the runner aborts before model output.
 
+## Reduced Cloud Artifact
+
+Stage 1 output consumed by preflight.
+
+Fields:
+- Path: local `.xyz` file written after density reduction.
+- Contents: reduced point coordinates in the same coordinate system as the raw scan.
+
+Validation:
+- Artifact must exist before `scan_quality_preflight.py` runs.
+- Artifact must be regenerated for each run rather than treated as a durable source of truth.
+- Preflight must not substitute the raw input scan when the reduced artifact is missing.
+
 ## Z-Band
 
 Height interval used by Tier-B classification.
@@ -88,6 +101,7 @@ New fields:
 Validation:
 - Values must be finite for all segments.
 - Degenerate segments must receive safe fallback values and remain classifiable.
+- The new fields must be present in feature CSV output and any T2 handoff artifact that serializes `SegmentFeatures`.
 
 ## Segment Label
 

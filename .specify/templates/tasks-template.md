@@ -151,11 +151,13 @@ Examples of foundational tasks (adjust based on your project):
 **Purpose**: Improvements that affect multiple user stories
 
 - [ ] TXXX [P] Documentation updates in docs/
+- [ ] TXXX Update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` if pipeline behavior/defaults/stages/config/layout changed
 - [ ] TXXX Code cleanup and refactoring
 - [ ] TXXX Performance optimization across all stories
 - [ ] TXXX [P] Additional unit tests (if requested) in tests/unit/
 - [ ] TXXX Security hardening
 - [ ] TXXX Run quickstart.md validation
+- [ ] TXXX Confirm `.tmp/` and generated smoke-test artifacts are not staged
 
 ---
 

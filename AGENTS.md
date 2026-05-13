@@ -1,13 +1,14 @@
 # Agent Instructions
 
-## Documentation (living docs)
+## Documentation (canonical docs)
 
-When you change pipeline behavior, defaults, CLI flags, API job options, stages, or project layout in this folder, **update the same PR/change**:
+When you change pipeline behavior, defaults, CLI flags, API job options, stages, artifacts, or project layout in this folder, **update the same PR/change**:
 
-- `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md` — architecture, stages, config, artifacts.
-- `real data research/structural element detection pipeline edits.md` — structural / Tier-2 pipeline intent vs code.
+- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` — canonical architecture, stages, config, artifacts, and handoff intent.
 
-Do not add new top-level docs unless asked; extend these files. A **Cursor rule** (`.cursor/rules/pointcloud-pipeline-docs.mdc`) reinforces this when editing `*.cs` / `*.csproj` here.
+Older architecture notes live under `plans/legacy/` for history only. Do not treat them as active guidance unless a user explicitly asks for historical context.
+
+Do not add new top-level docs unless asked; extend the canonical `plans/` docs instead. A **Cursor rule** (`.cursor/rules/pointcloud-pipeline-docs.mdc`) may still reference old paths; prefer this AGENTS.md rule if they conflict.
 
 ---
 

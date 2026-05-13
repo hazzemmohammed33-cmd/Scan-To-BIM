@@ -19,8 +19,8 @@
 
 - [ ] T001 Create default scan-quality thresholds in `config/scan_quality_thresholds.yaml`.
 - [ ] T002 Create default Tier-B thresholds in `config/tier_b_thresholds.yaml`.
-- [ ] T003 [P] Review current label contract in `PointCloudEngine/Classification/SegmentLabel.cs` and confirm the enum change required for `HvacCandidate`.
-- [ ] T004 [P] Review current preflight/runner entry points in `PipelineRunner/Program.cs` and identify where reduced-cloud preflight must run before classification/model export.
+- [ ] T003 [P] Review current label contract in `PointCloudEngine/Classification/SegmentLabel.cs` and confirm `HvacCandidate` must be appended without changing existing enum values.
+- [ ] T004 [P] Review current runner and density-reduction flow in `PipelineRunner/Program.cs` and `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs` to place reduced-cloud persistence before preflight.
 
 ---
 
@@ -30,7 +30,7 @@
 
 **CRITICAL**: No user story work should begin until this phase is complete.
 
-- [ ] T005 Add `HvacCandidate` to `PointCloudEngine/Classification/SegmentLabel.cs` without changing existing numeric meanings for current labels unless migration is intentional.
+- [ ] T005 Add `HvacCandidate` to the end of `PointCloudEngine/Classification/SegmentLabel.cs` without changing existing numeric meanings.
 - [ ] T006 Add `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio` properties to `PointCloudEngine/Features/SegmentFeatures.cs`.
 - [ ] T007 Implement finite fallback values for new fields on small or degenerate segments in `PointCloudEngine/Features/PcaFeatureExtractor.cs`.
 - [ ] T008 Compute `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio` for normal segments in `PointCloudEngine/Features/PcaFeatureExtractor.cs`.
@@ -45,25 +45,28 @@
 
 ## Phase 3: User Story 1 - Gate Low-Quality Scans Before Export (Priority: P1) MVP
 
-**Goal**: Derive Z-bands and scan-quality metrics from the reduced cloud, fail fast on bad scans, and prevent model output after preflight failure.
+**Goal**: Persist the Stage 1 reduced cloud, derive Z-bands and scan-quality metrics from that reduced artifact, fail fast on bad scans, and prevent model output after preflight failure.
 
-**Independent Test**: Run preflight on a valid room scan, a sparse scan, and a degenerate Z-histogram scan; valid input succeeds with two Z-bands at least 2 meters apart, while invalid inputs exit non-zero with clear errors.
+**Independent Test**: Run preflight on a valid reduced room scan, a sparse scan, an incomplete scan, and a degenerate Z-histogram scan; valid input succeeds with two Z-bands at least 2 meters apart, while invalid inputs exit non-zero with clear errors.
 
 ### Implementation for User Story 1
 
-- [ ] T013 [US1] Implement `.xyz` loading and CLI argument parsing in `ml/scan_quality_preflight.py`.
-- [ ] T014 [US1] Implement scan-quality threshold YAML loading and validation in `ml/scan_quality_preflight.py`.
-- [ ] T015 [US1] Implement 2 cm Z-histogram smoothing and peak selection in `ml/scan_quality_preflight.py`.
-- [ ] T016 [US1] Implement FWHM Z-band bracketing with minimum half-band handling in `ml/scan_quality_preflight.py`.
-- [ ] T017 [US1] Implement hard failure for fewer than two valid peaks or peak centers less than 2 meters apart in `ml/scan_quality_preflight.py`.
-- [ ] T018 [US1] Implement point-density and degree-of-completeness metrics in `ml/scan_quality_preflight.py`.
-- [ ] T019 [US1] Write successful `preflight.json` schema version `1.0` output in `ml/scan_quality_preflight.py`.
-- [ ] T020 [US1] Return non-zero exit codes and clear stderr messages for quality gate failures in `ml/scan_quality_preflight.py`.
-- [ ] T021 [US1] Add preflight process invocation before pipeline classification/model export in `PipelineRunner/Program.cs`.
-- [ ] T022 [US1] Abort the runner on non-zero preflight exit before any downstream model output in `PipelineRunner/Program.cs`.
-- [ ] T023 [US1] Run the valid preflight smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
-- [ ] T024 [US1] Run the sparse-cloud failure smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
-- [ ] T025 [US1] Run the degenerate Z-histogram failure smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T013 [US1] Persist the post-density-reduction cloud as a reduced `.xyz` artifact before preflight in `PipelineRunner/Program.cs`.
+- [ ] T014 [US1] Ensure reduced-cloud persistence uses the existing XYZ writer/format conventions in `PointCloudEngine/IO/XyzFileHandler.cs`.
+- [ ] T015 [US1] Implement `.xyz` loading and CLI argument parsing in `ml/scan_quality_preflight.py`.
+- [ ] T016 [US1] Implement scan-quality threshold YAML loading and validation in `ml/scan_quality_preflight.py`.
+- [ ] T017 [US1] Implement 2 cm Z-histogram smoothing and peak selection in `ml/scan_quality_preflight.py`.
+- [ ] T018 [US1] Implement FWHM Z-band bracketing with minimum half-band handling in `ml/scan_quality_preflight.py`.
+- [ ] T019 [US1] Implement hard failure for fewer than two valid peaks or peak centers less than 2 meters apart in `ml/scan_quality_preflight.py`.
+- [ ] T020 [US1] Implement point-density and degree-of-completeness metrics in `ml/scan_quality_preflight.py`.
+- [ ] T021 [US1] Write successful `preflight.json` schema version `1.0` output in `ml/scan_quality_preflight.py`.
+- [ ] T022 [US1] Return non-zero exit codes and clear stderr messages for quality gate failures in `ml/scan_quality_preflight.py`.
+- [ ] T023 [US1] Invoke `ml/scan_quality_preflight.py` against the reduced `.xyz` artifact before classification/model export in `PipelineRunner/Program.cs`.
+- [ ] T024 [US1] Abort the runner on non-zero preflight exit before any downstream model output in `PipelineRunner/Program.cs`.
+- [ ] T025 [US1] Run the valid preflight smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T026 [US1] Run the sparse-cloud failure smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T027 [US1] Run the incomplete-cloud failure smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T028 [US1] Run the degenerate Z-histogram failure smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
 
 **Checkpoint**: User Story 1 is independently functional and protects the handoff from low-quality scans.
 
@@ -77,18 +80,18 @@
 
 ### Implementation for User Story 2
 
-- [ ] T026 [US2] Implement `ZBands` validation and helper methods in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T027 [US2] Implement `TierBThresholds` validation and default values in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T028 [US2] Implement the Floor rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T029 [US2] Implement the Ceiling rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T030 [US2] Implement the Wall rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T031 [US2] Implement the HvacCandidate rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T032 [US2] Implement the Clutter fallback rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T033 [US2] Load `preflight.json` and `config/tier_b_thresholds.yaml` for classification in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
-- [ ] T034 [US2] Replace `PlaceholderSegmentClassifier` usage with `RuleBasedSegmentClassifier` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
-- [ ] T035 [US2] Log Tier-B classification counts and verify zero `Unknown` labels in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
-- [ ] T036 [US2] Run `dotnet build` after Tier-B classifier integration.
-- [ ] T037 [US2] Run the Tier-B classification smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T029 [US2] Implement `ZBands` validation and helper methods in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T030 [US2] Implement `TierBThresholds` validation and default values in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T031 [US2] Implement the Floor rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T032 [US2] Implement the Ceiling rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T033 [US2] Implement the Wall rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T034 [US2] Implement the HvacCandidate rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T035 [US2] Implement the Clutter fallback rule in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T036 [US2] Load `preflight.json` and `config/tier_b_thresholds.yaml` for classification in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T037 [US2] Replace `PlaceholderSegmentClassifier` usage with `RuleBasedSegmentClassifier` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T038 [US2] Log Tier-B classification counts and verify zero `Unknown` labels in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T039 [US2] Run `dotnet build` after Tier-B classifier integration.
+- [ ] T040 [US2] Run the Tier-B classification smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
 
 **Checkpoint**: User Story 2 is independently functional when the learned sidecar is offline.
 
@@ -102,14 +105,14 @@
 
 ### Implementation for User Story 3
 
-- [ ] T038 [US3] Document scan-quality threshold defaults and validation comments in `config/scan_quality_thresholds.yaml`.
-- [ ] T039 [US3] Document Tier-B threshold defaults and validation comments in `config/tier_b_thresholds.yaml`.
-- [ ] T040 [US3] Add optional preflight threshold path resolution to `PipelineRunner/Program.cs`.
-- [ ] T041 [US3] Add optional Tier-B threshold path resolution to `PointCloudEngine/Pipeline/PipelineConfig.cs`.
-- [ ] T042 [US3] Validate missing or malformed scan-quality threshold config errors through `ml/scan_quality_preflight.py`.
-- [ ] T043 [US3] Validate missing or malformed Tier-B threshold config errors through `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
-- [ ] T044 [US3] Run a threshold-adjustment smoke test using `config/scan_quality_thresholds.yaml`.
-- [ ] T045 [US3] Run a threshold-adjustment smoke test using `config/tier_b_thresholds.yaml`.
+- [ ] T041 [US3] Document scan-quality threshold defaults and validation comments in `config/scan_quality_thresholds.yaml`.
+- [ ] T042 [US3] Document Tier-B threshold defaults and validation comments in `config/tier_b_thresholds.yaml`.
+- [ ] T043 [US3] Add optional preflight threshold path resolution to `PipelineRunner/Program.cs`.
+- [ ] T044 [US3] Add optional Tier-B threshold path resolution to `PointCloudEngine/Pipeline/PipelineConfig.cs`.
+- [ ] T045 [US3] Validate missing or malformed scan-quality threshold config errors through `ml/scan_quality_preflight.py`.
+- [ ] T046 [US3] Validate missing or malformed Tier-B threshold config errors through `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`.
+- [ ] T047 [US3] Run a threshold-adjustment smoke test using `config/scan_quality_thresholds.yaml`.
+- [ ] T048 [US3] Run a threshold-adjustment smoke test using `config/tier_b_thresholds.yaml`.
 
 **Checkpoint**: User Story 3 is independently tunable from configuration.
 
@@ -123,11 +126,12 @@
 
 ### Implementation for User Story 4
 
-- [ ] T046 [US4] Verify horizontal-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
-- [ ] T047 [US4] Verify vertical-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
-- [ ] T048 [US4] Verify degenerate-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
-- [ ] T049 [US4] Run the feature CSV inspection smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
-- [ ] T050 [US4] Confirm downstream feature consumers still compile after field additions in `PointCloudEngine/Features/SegmentFeatures.cs`.
+- [ ] T049 [US4] Verify horizontal-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
+- [ ] T050 [US4] Verify vertical-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
+- [ ] T051 [US4] Verify degenerate-segment feature behavior through feature CSV output in `PointCloudEngine/IO/SegmentFeatureCsvWriter.cs`.
+- [ ] T052 [US4] Run the feature CSV inspection smoke test from `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T053 [US4] Confirm downstream feature consumers still compile after field additions in `PointCloudEngine/Features/SegmentFeatures.cs`.
+- [ ] T054 [US4] Document that future segment handoff serializers must carry the new feature fields in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
 
 **Checkpoint**: User Story 4 measurements are available and finite for review/classification.
 
@@ -137,13 +141,13 @@
 
 **Purpose**: Complete documentation, validation, and cleanup that spans all stories.
 
-- [ ] T051 Update architecture/stage/config notes for T2 in `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md`.
-- [ ] T052 Update Tier-2 pipeline intent-vs-code notes for T2 in `real data research/structural element detection pipeline edits.md`.
-- [ ] T053 [P] Update Python preflight usage notes in `ml/README.md`.
-- [ ] T054 [P] Update implementation notes in `specs/002-tier-b-preflight-classifier/quickstart.md` if smoke-test commands changed during implementation.
-- [ ] T055 Run full quickstart validation in `specs/002-tier-b-preflight-classifier/quickstart.md`.
-- [ ] T056 Run final `dotnet build` from repository root.
-- [ ] T057 Review `git status --short` and ensure generated `.tmp/` artifacts are not staged.
+- [ ] T055 Update architecture/stage/config notes and Tier-2 intent-vs-code notes for T2 in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
+- [ ] T056 Confirm legacy docs under `plans/legacy/` are not used as active T2 guidance in `plans/legacy/PROJECT_ARCHITECTURE_CURRENT_STATE.md`.
+- [ ] T057 [P] Update Python preflight usage notes in `ml/README.md`.
+- [ ] T058 [P] Update implementation notes in `specs/002-tier-b-preflight-classifier/quickstart.md` if smoke-test commands changed during implementation.
+- [ ] T059 Run full quickstart validation in `specs/002-tier-b-preflight-classifier/quickstart.md`.
+- [ ] T060 Run final `dotnet build` from repository root.
+- [ ] T061 Review `git status --short` and ensure generated `.tmp/` artifacts are not staged.
 
 ---
 
@@ -169,10 +173,10 @@
 ### Parallel Opportunities
 
 - T003 and T004 can run in parallel during setup.
-- US1 Python tasks T013-T020 are mostly isolated from runner integration T021-T022 until final validation.
-- US2 rule tasks T028-T032 can be split after T026-T027.
-- US3 documentation/config comments T038-T039 can run in parallel.
-- Polish documentation tasks T053-T054 can run in parallel with living-doc updates T051-T052 after behavior stabilizes.
+- US1 Python tasks T015-T022 are mostly isolated from runner integration T013-T014 and T023-T024 until final validation.
+- US2 rule tasks T031-T035 can be split after T029-T030.
+- US3 documentation/config comments T041-T042 can run in parallel.
+- Polish documentation tasks T057-T058 can run in parallel with canonical-doc updates T055-T056 after behavior stabilizes.
 
 ---
 
@@ -180,10 +184,10 @@
 
 ```text
 Task: "Implement .xyz loading and CLI argument parsing in ml/scan_quality_preflight.py"
-Task: "Add preflight process invocation before pipeline classification/model export in PipelineRunner/Program.cs"
+Task: "Persist the post-density-reduction cloud as a reduced .xyz artifact before preflight in PipelineRunner/Program.cs"
 ```
 
-After those land, finish metrics/Z-band logic and runner abort behavior, then run the three smoke tests.
+After those land, finish metrics/Z-band logic and runner abort behavior, then run the four smoke tests.
 
 ---
 
@@ -206,7 +210,7 @@ These rule tasks can be split once `ZBands` and `TierBThresholds` validation exi
 
 1. Complete Phase 1 and Phase 2.
 2. Complete Phase 3 User Story 1.
-3. Stop and validate valid, sparse, and degenerate preflight behavior.
+3. Stop and validate valid, sparse, incomplete, and degenerate preflight behavior.
 4. Confirm runner aborts before model output when preflight fails.
 
 ### Incremental Delivery
@@ -215,12 +219,13 @@ These rule tasks can be split once `ZBands` and `TierBThresholds` validation exi
 2. Ship US2 to replace `Unknown` placeholder output with Tier-B labels.
 3. Ship US3 to make tuning safe and durable.
 4. Ship US4 verification and feature visibility.
-5. Finish living docs and full quickstart validation.
+5. Finish canonical docs and full quickstart validation.
 
 ### Validation Gates
 
 - Preflight valid scan exits `0` and writes `preflight.json`.
 - Sparse scan exits non-zero.
+- Incomplete scan exits non-zero.
 - Degenerate or too-close Z peaks exit non-zero.
 - `dotnet build` succeeds.
 - Tier-B labels include `Floor`, `Ceiling`, and `Wall` on a synthetic indoor scan.

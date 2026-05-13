@@ -4,6 +4,10 @@
 
 `ml/scan_quality_preflight.py`
 
+## Input Artifact
+
+The script consumes a persisted reduced-cloud `.xyz` artifact emitted immediately after Stage 1 density reduction. It must not silently fall back to the raw input scan.
+
 ## Consumers
 
 - `PipelineRunner` checks the process exit code and aborts on failure.
@@ -42,7 +46,7 @@
 ## CLI Contract
 
 Required:
-- `--input <path>`: reduced `.xyz` cloud.
+- `--input <path>`: reduced `.xyz` cloud emitted after Stage 1 density reduction.
 - `--output <path>`: `preflight.json` destination.
 
 Optional:

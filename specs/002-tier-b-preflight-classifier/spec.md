@@ -10,6 +10,8 @@
 ### Session 2026-05-14
 
 - Q: How should the pipeline behave when floor and ceiling Z-bands cannot be detected confidently or are less than 2 meters apart? -> A: Fail preflight with a non-zero exit before model output.
+- Q: What exact point cloud should preflight consume? -> A: Preflight consumes a persisted reduced-cloud `.xyz` artifact emitted immediately after Stage 1 density reduction and before normals, segmentation, classification, or model export.
+- Q: What counts as downstream availability for the new segment measurements in T2? -> A: The new measurements must be available in `SegmentFeatures`, feature CSV output, and any T2 handoff artifact that serializes segment features; later exporters must carry them forward when introduced.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -26,6 +28,7 @@ As a pipeline operator, I need each reduced scan to be checked for usable densit
 1. **Given** a reduced room scan with sufficient density and completeness, **When** the preflight check runs, **Then** it records floor and ceiling height bands at least 2 meters apart and marks both quality gates as passing.
 2. **Given** a reduced scan whose lower-density regions fall below the minimum point-density threshold, **When** the preflight check runs, **Then** it exits unsuccessfully with a clear quality failure message and no building model is emitted.
 3. **Given** a reduced scan whose completeness falls below the minimum completeness threshold, **When** the preflight check runs, **Then** it exits unsuccessfully with a clear quality failure message and no building model is emitted.
+4. **Given** Stage 1 density reduction has completed, **When** the preflight check runs, **Then** it reads the persisted reduced-cloud `.xyz` artifact from that stage rather than the raw input scan.
 
 ---
 
@@ -79,6 +82,7 @@ As a downstream consumer of segment data, I need each segment to include centroi
 ### Edge Cases
 
 - Sparse scans or incomplete scans fail before any building model is emitted.
+- Deliberately incomplete scans with completeness below the configured p10 threshold fail preflight with a non-zero exit before model output.
 - Degenerate Z-histograms with fewer than two valid dominant height bands fail preflight with a non-zero exit before model output.
 - Floor and ceiling candidates closer than 2 meters fail preflight with a non-zero exit before model output.
 - Segments with zero or near-zero geometric extent still receive safe finite measurements and a final label.
@@ -90,6 +94,7 @@ As a downstream consumer of segment data, I need each segment to include centroi
 ### Functional Requirements
 
 - **FR-001**: The system MUST run a scan-quality preflight on the reduced point cloud before classification and model export.
+- **FR-001a**: The system MUST persist the Stage 1 reduced cloud as a `.xyz` artifact before invoking preflight, and preflight MUST consume that reduced artifact rather than the raw input scan.
 - **FR-002**: The preflight result MUST identify floor and ceiling height bands derived from the scan's vertical point distribution.
 - **FR-003**: The preflight result MUST reject floor and ceiling bands unless the selected dominant bands are at least 2 meters apart.
 - **FR-003a**: If the preflight cannot confidently identify two valid dominant height bands at least 2 meters apart, the pipeline MUST stop before emitting building-model output and report the Z-band detection failure.
@@ -127,6 +132,14 @@ As a downstream consumer of segment data, I need each segment to include centroi
 - **SC-006**: Default threshold configuration is sufficient to run the representative room and synthetic scan tests without manual edits.
 - **SC-007**: Every classified segment includes finite centroid height, normal orientation, projected area, and aspect-ratio measurements.
 - **SC-008**: Existing project tests continue to pass after the new preflight and Tier-B classification behavior is added.
+
+## Constitution Alignment *(mandatory)*
+
+- **Deterministic execution boundary**: `ml/scan_quality_preflight.py` owns scan-quality checks and Z-band derivation; `RuleBasedSegmentClassifier` owns deterministic Tier-B segment labels.
+- **Handoff contracts**: `preflight.json`, `config/scan_quality_thresholds.yaml`, `config/tier_b_thresholds.yaml`, and `SegmentFeatures` are affected contracts and must be documented in this feature's contracts and the canonical master architecture.
+- **Fail-fast gates**: Invalid Z-band detection, failed density/completeness thresholds, malformed threshold config, and malformed preflight input stop before building-model output.
+- **Canonical docs impact**: This feature changes pipeline stages, config, artifacts, and defaults, so `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated during implementation.
+- **Local/offline behavior**: Tier-B remains deterministic and local; the learned sidecar may be offline without preventing classification.
 
 ## Assumptions
 

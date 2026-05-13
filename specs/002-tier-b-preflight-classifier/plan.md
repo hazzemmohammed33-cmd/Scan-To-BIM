@@ -5,7 +5,7 @@
 
 ## Summary
 
-Implement the T2 always-on Tier-B path for scan-to-BIM handoff: a Python `scan_quality_preflight.py` pre-pass derives scan quality metrics and floor/ceiling Z-bands from the reduced `.xyz` cloud, and the C# pipeline consumes those bands through a deterministic `RuleBasedSegmentClassifier`. The work also enriches segment PCA features with centroid height, plane-normal Z, projected area, and AABB aspect ratio; adds scan-quality and Tier-B YAML tuning files; and updates the living architecture docs when pipeline behavior changes.
+Implement the T2 always-on Tier-B path for scan-to-BIM handoff: after Stage 1 density reduction, the runner persists a reduced-cloud `.xyz` artifact, invokes Python `scan_quality_preflight.py` against that artifact, then the C# pipeline consumes the resulting Z-bands through a deterministic `RuleBasedSegmentClassifier`. The work also enriches segment PCA features with centroid height, plane-normal Z, projected area, and AABB aspect ratio; adds scan-quality and Tier-B YAML tuning files; and updates the canonical master architecture when pipeline behavior changes.
 
 The clarified behavior is fail-fast: if preflight cannot confidently detect two floor/ceiling bands at least 2 meters apart, or if density/completeness thresholds fail, the run exits non-zero before any model output is emitted.
 
@@ -14,11 +14,11 @@ The clarified behavior is fail-fast: if preflight cannot confidently detect two 
 **Language/Version**: C# `net10.0`; Python 3.11 Conda environment `scan2bim`  
 **Primary Dependencies**: Existing .NET console/library projects, `MathNet.Numerics`, `YamlDotNet`; Python `numpy`, `scipy`, and standard JSON/YAML file IO already covered by `ml/requirements.txt`  
 **Storage**: Local JSON preflight artifact in the output directory; local YAML threshold files under `config/`; no database  
-**Testing**: `dotnet build`; Python preflight smoke tests on generated valid/sparse/degenerate `.xyz` clouds; runner smoke test with `--run-segment-classification`; optional feature CSV inspection  
+**Testing**: `dotnet build`; Python preflight smoke tests on generated valid/sparse/incomplete/degenerate `.xyz` clouds; runner smoke test with `--run-segment-classification`; optional feature CSV inspection  
 **Target Platform**: Windows workstation running PowerShell, .NET SDK, Conda/Python, and local file-system artifacts  
 **Project Type**: Mixed .NET CLI/pipeline plus Python deterministic sidecar script  
 **Performance Goals**: Preflight completes on a reduced single-room cloud before classification without becoming the dominant pipeline stage; rule-based classification is linear in segment count  
-**Constraints**: Offline-capable Tier-B path; no new training data; fail preflight before model export on invalid Z-bands or failed quality gates; keep threshold tuning in YAML; update mandated living docs when code changes pipeline behavior/defaults/stages/config  
+**Constraints**: Offline-capable Tier-B path; no new training data; fail preflight before model export on invalid Z-bands or failed quality gates; keep threshold tuning in YAML; update the canonical master architecture when code changes pipeline behavior/defaults/stages/config  
 **Scale/Scope**: Single-room or single-level indoor scans for T2; multi-storey Z-histogram windowing remains deferred
 
 ## Constitution Check
@@ -27,12 +27,16 @@ The clarified behavior is fail-fast: if preflight cannot confidently detect two 
 
 The constitution file is still the stock template and defines no enforceable project-specific gates. Local repository instructions are binding constraints:
 
-- Update `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md` and `real data research/structural element detection pipeline edits.md` in the same implementation change because T2 changes pipeline behavior, defaults, stages, and config.
-- Prefer deterministic scripts/tools for execution. `scan_quality_preflight.py` is a deterministic sidecar and should expose clear inputs/outputs/errors.
-- Check existing tools before adding new ones. No existing `scan_quality_preflight.py` or Tier-B classifier exists, so new files are justified.
-- Preserve `.tmp/` as disposable if used for generated test artifacts.
+Validate the feature against the active constitution:
 
-**Initial gate result**: PASS, with living-doc updates required during implementation.
+- Deterministic execution boundaries: `DensityReductionStage` produces the reduced in-memory cloud; `PipelineRunner` or an adjacent stage persists the reduced `.xyz`; `ml/scan_quality_preflight.py` owns Z-band/quality computation; `RuleBasedSegmentClassifier` owns Tier-B labels. Each has explicit inputs, outputs, errors, and smoke-test validation.
+- Versioned handoff contracts: `preflight.json` has `schema_version: "1.0"`; `config/scan_quality_thresholds.yaml` and `config/tier_b_thresholds.yaml` document defaults and validation; `SegmentFeatures` gains new fields that feature CSV and future segment handoff artifacts must preserve.
+- Fail-fast quality gates: malformed threshold config, unreadable reduced cloud, missing/too-close Z peaks, failed density threshold, and failed completeness threshold all stop before building-model output.
+- Canonical documentation: implementation must update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` because T2 changes stages, config, artifacts, defaults, and classifier behavior.
+- Local/offline-safe operation: preflight and Tier-B classification are local deterministic paths; the learned sidecar may be unavailable without blocking Tier-B labels.
+- Analysis findings: prior HIGH finding about reduced-cloud timing is resolved by requiring a persisted Stage 1 reduced-cloud `.xyz` artifact before preflight.
+
+**Initial gate result**: PASS, with canonical-doc updates required during implementation.
 
 ## Project Structure
 
@@ -55,7 +59,7 @@ specs/002-tier-b-preflight-classifier/
 
 ```text
 PipelineRunner/
-`-- Program.cs                         # Invoke preflight before C# classification/model export
+`-- Program.cs                         # Persist Stage 1 reduced cloud, invoke preflight, abort on failure
 
 PointCloudEngine/
 |-- Classification/
@@ -79,9 +83,11 @@ config/
 |-- scan_quality_thresholds.yaml
 `-- tier_b_thresholds.yaml
 
-real data research/
-|-- PROJECT_ARCHITECTURE_CURRENT_STATE.md
-`-- structural element detection pipeline edits.md
+plans/
+|-- Scan-to-BIM_Pipeline_—_Master_Architecture.md
+`-- legacy/
+    |-- PROJECT_ARCHITECTURE_CURRENT_STATE.md
+    `-- structural element detection pipeline edits.md
 ```
 
 **Structure Decision**: Keep the existing split: orchestration in `PipelineRunner`, deterministic classification/feature extraction in `PointCloudEngine`, deterministic Python preflight in `ml`, and tuning surfaces in `config`. Do not add a new test project during planning; use smoke tests and build validation unless implementation risk later justifies a formal test project.
@@ -91,6 +97,7 @@ real data research/
 Completed in [research.md](./research.md). Decisions lock these implementation choices:
 
 - Degenerate or too-close Z-band detection is a hard preflight failure, not a fallback.
+- Preflight consumes the persisted reduced-cloud `.xyz` emitted immediately after Stage 1 density reduction, not the raw scan.
 - `preflight.json` schema version remains `"1.0"` and carries Z-bands plus PD/DOC metrics and pass flags.
 - Scan-quality thresholds live in `config/scan_quality_thresholds.yaml` with defaults `pd_pts_per_m3_p10_min: 1000` and `doc_p10_min: 0.5`.
 - Tier-B thresholds live in `config/tier_b_thresholds.yaml`; defaults come from the handoff rule table.
@@ -105,9 +112,9 @@ Completed design artifacts:
 - [contracts/preflight-json.md](./contracts/preflight-json.md) defines the JSON artifact consumed by the runner/classifier.
 - [contracts/scan-quality-thresholds.md](./contracts/scan-quality-thresholds.md) defines scan-quality YAML defaults and validation.
 - [contracts/tier-b-thresholds.md](./contracts/tier-b-thresholds.md) defines rule threshold YAML defaults and validation.
-- [quickstart.md](./quickstart.md) defines validation commands for preflight pass/fail, degenerate Z-band failure, build, and Tier-B smoke testing.
+- [quickstart.md](./quickstart.md) defines validation commands for preflight pass/fail, sparse/incomplete/degenerate failures, build, and Tier-B smoke testing.
 
-**Post-design gate result**: PASS, with implementation required to update the mandated living docs alongside code/config changes.
+**Post-design gate result**: PASS, with implementation required to update the canonical master architecture alongside code/config changes.
 
 ## Complexity Tracking
 
