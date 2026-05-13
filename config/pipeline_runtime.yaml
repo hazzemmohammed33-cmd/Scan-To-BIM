@@ -1,5 +1,5 @@
-# Default / documentation values for pipeline runtime (T1).
-# The C# runner does not parse this file yet — CLI flags take precedence.
+# Default values for pipeline runtime (T1).
+# The C# runner loads this file; CLI flags take precedence.
 
 sidecar:
   conda_env: scan2bim

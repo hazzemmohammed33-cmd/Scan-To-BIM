@@ -1,0 +1,94 @@
+openapi: 3.0.3
+info:
+  title: BIM-Net++ Sidecar Contract
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      summary: Model readiness check
+      description: Returns success only when weights are present, checksum validation passes when metadata is available, and the model is loaded.
+      responses:
+        "200":
+          description: Sidecar is ready for prediction.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        "503":
+          description: Sidecar process is reachable but not ready for prediction.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, detail]
+                properties:
+                  status:
+                    type: string
+                    enum: [not_ready]
+                  detail:
+                    type: string
+  /predict_bimnet:
+    post:
+      summary: Predict structural labels for one voxelized segment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PredictBimNetRequest"
+      responses:
+        "200":
+          description: Prediction response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PredictBimNetResponse"
+        "422":
+          description: Invalid request shape, including non-96-cube voxel grid.
+        "503":
+          description: Model is not loaded; caller should treat Tier-A as unavailable.
+components:
+  schemas:
+    PredictBimNetRequest:
+      type: object
+      required: [segment_id, voxel_grid]
+      properties:
+        segment_id:
+          type: integer
+        voxel_grid:
+          description: 96 x 96 x 96 nested boolean occupancy grid.
+          type: array
+          minItems: 96
+          maxItems: 96
+          items:
+            type: array
+            minItems: 96
+            maxItems: 96
+            items:
+              type: array
+              minItems: 96
+              maxItems: 96
+              items:
+                type: boolean
+    PredictBimNetResponse:
+      type: object
+      required: [segment_id, labels, confidences]
+      properties:
+        segment_id:
+          type: integer
+        labels:
+          type: array
+          items:
+            type: integer
+        confidences:
+          type: array
+          items:
+            type: number
+            format: float
+            minimum: 0
+            maximum: 1

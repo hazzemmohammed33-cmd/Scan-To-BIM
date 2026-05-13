@@ -20,7 +20,7 @@ This `ml/` workspace is the future home for:
 - saved model artifacts
 - later deep-learning training workflows
 
-Keeping training here, instead of inside `PipelineRunner`, preserves the split recommended in `real data research/architecture_evaluation.md`.
+Keeping training and model-serving assets here, instead of inside `PipelineRunner`, preserves the split documented in `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md`.
 
 ## Interop contract (C# <-> sidecar)
 
@@ -205,7 +205,18 @@ Place the official BIM-Net++ checkpoint at:
 
 - `ml/weights/bim_net_plus_plus_weights.pth`
 
-**Download:** obtain the weights from the same source / release bundle as the BIM-Net++ paper or project you are licensed to use (do not redistribute the binary in this repository).
+The current workstation source copy is:
+
+- `D:\ITI\pco data\trained models\BIM-Net++_HePIC.pth`
+
+Stage that file into the ignored runtime location with:
+
+```powershell
+Copy-Item -LiteralPath "D:\ITI\pco data\trained models\BIM-Net++_HePIC.pth" `
+  -Destination ".\ml\weights\bim_net_plus_plus_weights.pth"
+```
+
+**Download/source:** obtain the weights from the same source / release bundle as the BIM-Net++ paper or project you are licensed to use (do not redistribute the binary in this repository).
 
 **Licence:** BIM-Net++ weights are typically **non-commercial** / research-only. Confirm the licence attached to your download before use in production.
 
@@ -213,6 +224,7 @@ Place the official BIM-Net++ checkpoint at:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\ml\weights\bim_net_plus_plus_weights.pth
+Get-Content .\ml\weights\SHA256SUMS
 ```
 
 ## BIM-Net++ sidecar
@@ -221,6 +233,14 @@ The FastAPI app in `bimnet_worker.py` exposes `GET /health` and `POST /predict_b
 
 **Conda environment:**
 
+PowerShell must be able to find `conda` because `PipelineRunner` auto-launches the sidecar with `Process.Start("conda", ...)`. Check:
+
+```powershell
+conda --version
+```
+
+If that fails after installing Miniconda, open a new PowerShell or run `conda init powershell` from the Miniconda prompt, then reopen PowerShell.
+
 ```powershell
 conda create -n scan2bim python=3.11
 conda activate scan2bim
@@ -228,12 +248,24 @@ pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
 pip install -r ml/requirements.txt
 ```
 
+Current Windows/Python 3.11 note: `ifcopenshell==0.7.0` is pinned in `requirements.txt` from the T1 handoff, but that exact wheel was not available from pip or conda-forge during local setup. The BIM-Net++ sidecar does not import IfcOpenShell, so the validated T1 sidecar environment uses `requirements-sidecar.txt`:
+
+```powershell
+conda create -n scan2bim -c conda-forge --override-channels python=3.11
+conda run -n scan2bim python -m pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+conda run -n scan2bim python -m pip install -r ml\requirements-sidecar.txt
+```
+
+Resolve the `ifcopenshell` pin separately before treating `ml/requirements.txt` as a fully reproducible environment file.
+
 **Run the sidecar manually** (from the repository root so `ml` is a package):
 
 ```powershell
-conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 0.0.0.0 --port 8000
+conda run -n scan2bim uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port 8000
 ```
 
-The **PipelineRunner** console app will try to reach the sidecar health URL first and, if needed, **auto-launch** it via `conda run ... uvicorn ...`; manual start is only required when debugging Python or when Conda is not on `PATH`.
+`GET /health` is a readiness check: it returns `{"status":"ok"}` only after the weights file exists, checksum metadata in `ml/weights/SHA256SUMS` matches, and the model has loaded and passed a forward sanity check. Missing weights, checksum mismatch, or model load failure returns HTTP 503.
+
+The **PipelineRunner** console app will try to reach the sidecar health URL first and, if needed for a loopback endpoint, **auto-launch** it via `conda run ... uvicorn ... --host 127.0.0.1`; manual start is only required when debugging Python or when Conda is not on `PATH`. On Windows, `localhost` health polling is normalized to `127.0.0.1` to match that bind address.
 
 **Weights (again):** keep the checkpoint out of Git; verify SHA-256 against `ml/weights/SHA256SUMS` after download, and respect the **non-commercial** licence terms of the weight file.

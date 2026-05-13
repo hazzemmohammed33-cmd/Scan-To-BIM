@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace PointCloudEngine.Pipeline
 {
@@ -75,8 +77,21 @@ namespace PointCloudEngine.Pipeline
 
             Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
             string condaEnvName = "scan2bim";
+            int sidecarPort = 8000;
+            int healthPollIntervalSeconds = 2;
+            int healthPollTimeoutSeconds = 30;
             ExportMode exportMode = ExportMode.Ifc;
             float tierAConfidenceThreshold = 0.75f;
+
+            ApplyRuntimeOptions(
+                TryLoadRuntimeOptions(),
+                ref bimNetEndpoint,
+                ref condaEnvName,
+                ref sidecarPort,
+                ref healthPollIntervalSeconds,
+                ref healthPollTimeoutSeconds,
+                ref exportMode,
+                ref tierAConfidenceThreshold);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -162,7 +177,7 @@ namespace PointCloudEngine.Pipeline
                         runSegmentClassification = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
                     case "--bimnet-endpoint":
-                        bimNetEndpoint = new Uri(ReadNext(args, ref i, arg), UriKind.Absolute);
+                        bimNetEndpoint = ParseAbsoluteUri(ReadNext(args, ref i, arg), arg);
                         break;
                     case "--conda-env":
                         condaEnvName = ReadNext(args, ref i, arg);
@@ -210,6 +225,13 @@ namespace PointCloudEngine.Pipeline
             {
                 throw new ArgumentException("--tier-a-threshold must be in the range [0, 1].");
             }
+
+            ValidateRuntimeOptions(
+                bimNetEndpoint,
+                condaEnvName,
+                sidecarPort,
+                healthPollIntervalSeconds,
+                healthPollTimeoutSeconds);
 
             string normalizedInput = NormalizeInputFilePath(inputFile);
             string normalizedOutputDirectory = NormalizeOutputDirectory(outputDirectory);
@@ -266,11 +288,166 @@ namespace PointCloudEngine.Pipeline
                 {
                     BimNetEndpoint = bimNetEndpoint,
                     CondaEnvName = condaEnvName,
-                    SidecarPort = bimNetEndpoint.Port
+                    SidecarPort = sidecarPort,
+                    HealthPollIntervalSeconds = healthPollIntervalSeconds,
+                    HealthPollTimeoutSeconds = healthPollTimeoutSeconds
                 },
                 TierAConfidenceThreshold = tierAConfidenceThreshold,
                 ExportMode = exportMode
             };
+        }
+
+        private static void ApplyRuntimeOptions(
+            RuntimeOptionsFile? options,
+            ref Uri bimNetEndpoint,
+            ref string condaEnvName,
+            ref int sidecarPort,
+            ref int healthPollIntervalSeconds,
+            ref int healthPollTimeoutSeconds,
+            ref ExportMode exportMode,
+            ref float tierAConfidenceThreshold)
+        {
+            if (options == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.CondaEnv))
+            {
+                condaEnvName = options.Sidecar.CondaEnv;
+            }
+
+            int? configuredPort = options.Sidecar?.Port;
+            bool yamlPortProvided = false;
+            if (configuredPort is int port)
+            {
+                sidecarPort = port;
+                yamlPortProvided = true;
+            }
+
+            if (options.Sidecar?.HealthPollIntervalSeconds is int intervalSeconds)
+            {
+                healthPollIntervalSeconds = intervalSeconds;
+            }
+
+            if (options.Sidecar?.HealthPollTimeoutSeconds is int timeoutSeconds)
+            {
+                healthPollTimeoutSeconds = timeoutSeconds;
+            }
+
+            if (options.Classification?.TierAConfidenceThreshold is float threshold)
+            {
+                tierAConfidenceThreshold = threshold;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Classification?.BimNetEndpoint))
+            {
+                bimNetEndpoint = ParseAbsoluteUri(
+                    options.Classification.BimNetEndpoint,
+                    "classification.bimnet_endpoint");
+            }
+            else if (yamlPortProvided && bimNetEndpoint.IsLoopback)
+            {
+                bimNetEndpoint = BuildDefaultBimNetEndpoint(sidecarPort);
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Export?.Mode))
+            {
+                exportMode = ParseExportMode(options.Export.Mode);
+            }
+        }
+
+        private static RuntimeOptionsFile? TryLoadRuntimeOptions()
+        {
+            string? path = FindRuntimeConfigPath();
+            if (path == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string yaml = File.ReadAllText(path);
+                var deserializer = new DeserializerBuilder()
+                    .WithNamingConvention(UnderscoredNamingConvention.Instance)
+                    .IgnoreUnmatchedProperties()
+                    .Build();
+                return deserializer.Deserialize<RuntimeOptionsFile>(yaml);
+            }
+            catch (Exception ex) when (ex is IOException || ex is YamlDotNet.Core.YamlException || ex is InvalidOperationException)
+            {
+                throw new ArgumentException($"Failed to read runtime config '{path}': {ex.Message}", ex);
+            }
+        }
+
+        private static string? FindRuntimeConfigPath()
+        {
+            foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            {
+                DirectoryInfo? directory = new DirectoryInfo(start);
+                while (directory != null)
+                {
+                    string candidate = Path.Combine(directory.FullName, "config", "pipeline_runtime.yaml");
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+
+                    directory = directory.Parent;
+                }
+            }
+
+            return null;
+        }
+
+        private static Uri BuildDefaultBimNetEndpoint(int port)
+        {
+            return new Uri($"http://localhost:{port.ToString(CultureInfo.InvariantCulture)}/predict_bimnet", UriKind.Absolute);
+        }
+
+        private static Uri ParseAbsoluteUri(string value, string optionName)
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new ArgumentException($"{optionName} must be an absolute HTTP or HTTPS URI.");
+            }
+
+            return uri;
+        }
+
+        private static void ValidateRuntimeOptions(
+            Uri bimNetEndpoint,
+            string condaEnvName,
+            int sidecarPort,
+            int healthPollIntervalSeconds,
+            int healthPollTimeoutSeconds)
+        {
+            if (!bimNetEndpoint.IsAbsoluteUri ||
+                (bimNetEndpoint.Scheme != Uri.UriSchemeHttp && bimNetEndpoint.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new ArgumentException("--bimnet-endpoint must be an absolute HTTP or HTTPS URI.");
+            }
+
+            if (string.IsNullOrWhiteSpace(condaEnvName))
+            {
+                throw new ArgumentException("--conda-env cannot be empty.");
+            }
+
+            if (sidecarPort < 1 || sidecarPort > 65535)
+            {
+                throw new ArgumentException("sidecar.port must be in the range [1, 65535].");
+            }
+
+            if (healthPollIntervalSeconds <= 0)
+            {
+                throw new ArgumentException("sidecar.health_poll_interval_seconds must be greater than 0.");
+            }
+
+            if (healthPollTimeoutSeconds <= 0)
+            {
+                throw new ArgumentException("sidecar.health_poll_timeout_seconds must be greater than 0.");
+            }
         }
 
         private static ExportMode ParseExportMode(string value)
@@ -434,6 +611,38 @@ namespace PointCloudEngine.Pipeline
         }
     }
 
+    internal sealed class RuntimeOptionsFile
+    {
+        public RuntimeSidecarOptions? Sidecar { get; set; }
+
+        public RuntimeClassificationOptions? Classification { get; set; }
+
+        public RuntimeExportOptions? Export { get; set; }
+    }
+
+    internal sealed class RuntimeSidecarOptions
+    {
+        public string? CondaEnv { get; set; }
+
+        public int? Port { get; set; }
+
+        public int? HealthPollIntervalSeconds { get; set; }
+
+        public int? HealthPollTimeoutSeconds { get; set; }
+    }
+
+    internal sealed class RuntimeClassificationOptions
+    {
+        public float? TierAConfidenceThreshold { get; set; }
+
+        public string? BimNetEndpoint { get; set; }
+    }
+
+    internal sealed class RuntimeExportOptions
+    {
+        public string? Mode { get; set; }
+    }
+
     public sealed class DensityReductionConfig
     {
         public DensityReductionMode Mode { get; init; } = DensityReductionMode.VoxelGrid;
@@ -502,5 +711,9 @@ namespace PointCloudEngine.Pipeline
         public string CondaEnvName { get; init; } = "scan2bim";
 
         public int SidecarPort { get; init; } = 8000;
+
+        public int HealthPollIntervalSeconds { get; init; } = 2;
+
+        public int HealthPollTimeoutSeconds { get; init; } = 30;
     }
 }

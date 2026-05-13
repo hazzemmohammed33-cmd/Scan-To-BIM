@@ -1,0 +1,17 @@
+# Tested BIM-Net++ FastAPI sidecar runtime for Windows Python 3.11.
+# Install torch from the CUDA 12.1 index first when GPU support is needed:
+#   pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
+
+torch==2.1.2
+#PyTorch. Used for machine learning and deep learning: tensors, neural networks, GPU acceleration, model training, and model inference.
+
+
+fastapi==0.110.0
+#FastAPI. A web framework for building APIs in Python. It lets you define endpoints like /predict, validate request data, and return JSON responses.
+
+uvicorn[standard]==0.29.0
+#Uvicorn. The server that runs your FastAPI app.
+#The [standard] part installs extra performance and convenience dependencies, such as faster event loops, WebSocket support, and auto-reload helpers.
+
+pydantic==2.6.4
+#Pydantic. Used for data validation and parsing. FastAPI uses it heavily to check request bodies, query parameters, and response models.
