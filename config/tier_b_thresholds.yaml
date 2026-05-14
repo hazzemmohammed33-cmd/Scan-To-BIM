@@ -1,0 +1,15 @@
+# Tier-B rule-based classifier defaults.
+# Tune these values during threshold calibration; keep names stable for YAML loading.
+min_floor_area_m2: 4.0
+min_ceiling_area_m2: 4.0
+min_wall_height_m: 1.5
+horizontal_normal_z_min: 0.85
+wall_normal_z_abs_max: 0.2
+floor_planarity_min: 0.4
+ceiling_planarity_min: 0.4
+wall_planarity_min: 0.5
+cylinder_linearity_min: 0.7
+cylinder_sphericity_max: 0.05
+duct_planarity_min: 0.5
+duct_linearity_min: 0.4
+duct_aspect_min: 4.0

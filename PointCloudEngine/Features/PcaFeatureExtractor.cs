@@ -57,6 +57,10 @@ namespace PointCloudEngine.Features
                     PointCount = segment.Count,
                     AverageHeight = segment.AverageHeight,
                     AverageCurvature = ComputeAverageCurvature(segment.Points),
+                    CentroidZ = segment.AverageHeight,
+                    NormalZ = 0f,
+                    AreaM2 = ComputeFallbackArea(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
+                    AABBAspectRatio = ComputeAabbAspectRatio(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
                     SizeX = segment.BoundingBox.SizeX,
                     SizeY = segment.BoundingBox.SizeY,
                     SizeZ = segment.BoundingBox.SizeZ
@@ -117,8 +121,12 @@ namespace PointCloudEngine.Features
             double surfaceVariation = lambda3 / lambdaSum;
 
             // Principal direction is the first right singular vector.
-            var principalDirection = svd.VT.Transpose().Column(0);
+            var eigenVectors = svd.VT.Transpose();
+            var principalDirection = eigenVectors.Column(0);
+            var secondaryDirection = eigenVectors.Column(1);
+            var normalDirection = eigenVectors.Column(2);
             double verticality = 1.0 - Math.Abs(principalDirection[2]);
+            double projectedArea = ComputeProjectedArea(segment.Points, cx, cy, cz, principalDirection, secondaryDirection);
 
             return new SegmentFeatures
             {
@@ -133,14 +141,77 @@ namespace PointCloudEngine.Features
                 Verticality = (float)verticality,
                 AverageHeight = segment.AverageHeight,
                 AverageCurvature = ComputeAverageCurvature(segment.Points),
+                CentroidZ = (float)cz,
+                NormalZ = (float)normalDirection[2],
+                AreaM2 = (float)projectedArea,
+                AABBAspectRatio = ComputeAabbAspectRatio(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
                 SizeX = segment.BoundingBox.SizeX,
                 SizeY = segment.BoundingBox.SizeY,
                 SizeZ = segment.BoundingBox.SizeZ
             };
         }
 
+        private static double ComputeProjectedArea(
+            IReadOnlyList<PointWithNormal> points,
+            double cx,
+            double cy,
+            double cz,
+            Vector<double> axisU,
+            Vector<double> axisV)
+        {
+            double minU = double.MaxValue, minV = double.MaxValue;
+            double maxU = double.MinValue, maxV = double.MinValue;
+
+            foreach (PointWithNormal point in points)
+            {
+                double dx = point.X - cx;
+                double dy = point.Y - cy;
+                double dz = point.Z - cz;
+                double u = dx * axisU[0] + dy * axisU[1] + dz * axisU[2];
+                double v = dx * axisV[0] + dy * axisV[1] + dz * axisV[2];
+
+                if (u < minU) minU = u;
+                if (u > maxU) maxU = u;
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+
+            double area = Math.Max(0.0, maxU - minU) * Math.Max(0.0, maxV - minV);
+            return double.IsFinite(area) ? area : 0.0;
+        }
+
+        private static float ComputeFallbackArea(float sizeX, float sizeY, float sizeZ)
+        {
+            Span<float> sizes = stackalloc[] { Math.Max(0f, sizeX), Math.Max(0f, sizeY), Math.Max(0f, sizeZ) };
+            sizes.Sort();
+            float area = sizes[1] * sizes[2];
+            return float.IsFinite(area) ? area : 0f;
+        }
+
+        private static float ComputeAabbAspectRatio(float sizeX, float sizeY, float sizeZ)
+        {
+            const float epsilon = 1e-6f;
+            Span<float> sizes = stackalloc[] { Math.Max(0f, sizeX), Math.Max(0f, sizeY), Math.Max(0f, sizeZ) };
+            sizes.Sort();
+
+            float longest = sizes[2];
+            float shortest = sizes[0] > epsilon ? sizes[0] : (sizes[1] > epsilon ? sizes[1] : longest);
+            if (shortest <= epsilon)
+            {
+                return 1f;
+            }
+
+            float aspect = longest / shortest;
+            return float.IsFinite(aspect) && aspect >= 1f ? aspect : 1f;
+        }
+
         private static float ComputeAverageCurvature(IReadOnlyList<PointWithNormal> points)
         {
+            if (points.Count == 0)
+            {
+                return 0f;
+            }
+
             double sum = 0.0;
             foreach (PointWithNormal point in points)
             {

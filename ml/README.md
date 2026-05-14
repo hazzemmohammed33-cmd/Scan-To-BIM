@@ -20,7 +20,24 @@ This `ml/` workspace is the future home for:
 - saved model artifacts
 - later deep-learning training workflows
 
-Keeping training and model-serving assets here, instead of inside `PipelineRunner`, preserves the split documented in `real data research/PROJECT_ARCHITECTURE_CURRENT_STATE.md`.
+Keeping training and model-serving assets here, instead of inside `PipelineRunner`, preserves the split documented in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
+
+## Scan-quality preflight
+
+`scan_quality_preflight.py` is the active T2 quality gate for semantic handoff paths. The C# runner invokes it after Stage 1 density reduction against the persisted `*_reduced.xyz` artifact when classification or model export needs `preflight.json`. Structural-only C# runs skip this Python dependency.
+
+The script computes floor/ceiling Z-bands from a 2 cm smoothed Z histogram plus point-density and DOC metrics, then writes `*_preflight.json`. DOC is reported as p50/p10 over local 3D voxel-subvolume occupancy scores, not XY-column vertical-span ratios.
+
+Manual smoke test:
+
+```powershell
+python .\ml\scan_quality_preflight.py `
+  --input .\.tmp\t2\valid.xyz `
+  --output .\.tmp\t2\valid_preflight.json `
+  --thresholds .\config\scan_quality_thresholds.yaml
+```
+
+The script exits non-zero with a clear `preflight failed:` message when Z-bands are invalid, p10 density is below `pd_pts_per_m3_p10_min`, or p10 DOC is below `doc_p10_min`. Degenerate Z-band cases do not synthesize fallback floor/ceiling bands.
 
 ## Interop contract (C# <-> sidecar)
 

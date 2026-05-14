@@ -8,6 +8,22 @@
 - Fixed +/-0.10 m fallback bands: rejected by clarification because it can hide bad scan geometry.
 - Continue without floor/ceiling labels: rejected because acceptance requires Floor and Ceiling classification on valid scans and clear failure on invalid preflight.
 
+## Decision: Gate preflight to semantic handoff paths, not structural-only C# runs
+
+**Rationale**: Existing consumers still use the runner to debug read/clean/normal/segmentation/PCA behavior and feature CSVs. Those flows do not need `preflight.json`, and requiring Python/SciPy for them is a runner-boundary regression. Preflight remains mandatory before semantic classification and future building-model export.
+
+**Alternatives considered**:
+- Unconditional preflight on every run: rejected because it breaks structural-only diagnostics and legacy C# workflows.
+- Disable preflight by default even for classification: rejected because Tier-B classification requires Z-bands and quality gates.
+
+## Decision: Define DOC as local voxel-subvolume occupancy
+
+**Rationale**: The spec needs a volume-based completeness signal whose p50/p10 values are testable and not dependent on an XY-column vertical-span proxy. Computing occupancy fractions over explicit local 3D evaluation subvolumes of the voxelized reduced cloud keeps the existing JSON contract while aligning DOC with voxelized-cloud completeness.
+
+**Alternatives considered**:
+- XY-column occupied-z/span ratios: rejected because thin layers, tall sparse rooms, and missing vertical structure can skew the metric away from volume occupancy.
+- One global occupied/possible voxel fraction only: rejected because the contract needs p50/p10 lower-bound metrics, which require local scores.
+
 ## Decision: Keep Z-histogram and scan-quality computation in Python
 
 **Rationale**: The handoff names `ml/scan_quality_preflight.py`, and `ml/requirements.txt` already includes `numpy` and `scipy`. Python keeps histogram smoothing, peak detection, and JSON writing deterministic without adding more .NET numerical/signal-processing surface area.

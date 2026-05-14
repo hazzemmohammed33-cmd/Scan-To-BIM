@@ -12,6 +12,9 @@
 - Q: How should the pipeline behave when floor and ceiling Z-bands cannot be detected confidently or are less than 2 meters apart? -> A: Fail preflight with a non-zero exit before model output.
 - Q: What exact point cloud should preflight consume? -> A: Preflight consumes a persisted reduced-cloud `.xyz` artifact emitted immediately after Stage 1 density reduction and before normals, segmentation, classification, or model export.
 - Q: What counts as downstream availability for the new segment measurements in T2? -> A: The new measurements must be available in `SegmentFeatures`, feature CSV output, and any T2 handoff artifact that serializes segment features; later exporters must carry them forward when introduced.
+- Q: When should the Python preflight stage run? -> A: Run preflight only when downstream semantic classification or building-model export requires `preflight.json`; C# structural-only runs must remain usable without Python/SciPy.
+- Q: Should degenerate Z-histogram detection synthesize fallback floor/ceiling bands? -> A: No. Degenerate or too-close Z-band detection remains a hard preflight failure before building-model output; documentation must not describe fallback bands.
+- Q: How is DOC defined for T2 scan quality? -> A: DOC p50/p10 are occupancy scores over explicit local 3D evaluation subvolumes of the voxelized reduced cloud, not XY-column vertical-span ratios.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -29,6 +32,7 @@ As a pipeline operator, I need each reduced scan to be checked for usable densit
 2. **Given** a reduced scan whose lower-density regions fall below the minimum point-density threshold, **When** the preflight check runs, **Then** it exits unsuccessfully with a clear quality failure message and no building model is emitted.
 3. **Given** a reduced scan whose completeness falls below the minimum completeness threshold, **When** the preflight check runs, **Then** it exits unsuccessfully with a clear quality failure message and no building model is emitted.
 4. **Given** Stage 1 density reduction has completed, **When** the preflight check runs, **Then** it reads the persisted reduced-cloud `.xyz` artifact from that stage rather than the raw input scan.
+5. **Given** the runner is executing only structural C# stages without semantic classification or building-model export, **When** the pipeline runs, **Then** Python preflight is skipped and missing Python/SciPy does not fail the run.
 
 ---
 
@@ -85,6 +89,7 @@ As a downstream consumer of segment data, I need each segment to include centroi
 - Deliberately incomplete scans with completeness below the configured p10 threshold fail preflight with a non-zero exit before model output.
 - Degenerate Z-histograms with fewer than two valid dominant height bands fail preflight with a non-zero exit before model output.
 - Floor and ceiling candidates closer than 2 meters fail preflight with a non-zero exit before model output.
+- Structural-only C# runs that do not request classification or building-model export skip preflight and do not require Python dependencies.
 - Segments with zero or near-zero geometric extent still receive safe finite measurements and a final label.
 - Missing or malformed threshold configuration prevents ambiguous classification and reports the configuration problem clearly.
 - The learned sidecar being offline does not prevent Tier-B classification from assigning one of the supported labels.
@@ -93,12 +98,14 @@ As a downstream consumer of segment data, I need each segment to include centroi
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST run a scan-quality preflight on the reduced point cloud before classification and model export.
+- **FR-001**: The system MUST run a scan-quality preflight on the reduced point cloud before semantic classification and before any building-model export that consumes scan-quality gates.
+- **FR-001b**: The system MUST NOT require Python preflight for structural-only C# runs where semantic classification and building-model export are disabled.
 - **FR-001a**: The system MUST persist the Stage 1 reduced cloud as a `.xyz` artifact before invoking preflight, and preflight MUST consume that reduced artifact rather than the raw input scan.
 - **FR-002**: The preflight result MUST identify floor and ceiling height bands derived from the scan's vertical point distribution.
 - **FR-003**: The preflight result MUST reject floor and ceiling bands unless the selected dominant bands are at least 2 meters apart.
 - **FR-003a**: If the preflight cannot confidently identify two valid dominant height bands at least 2 meters apart, the pipeline MUST stop before emitting building-model output and report the Z-band detection failure.
-- **FR-004**: The preflight result MUST include point-density metrics and completeness metrics for lower-bound and median scan quality assessment.
+- **FR-004**: The preflight result MUST include point-density metrics and DOC completeness metrics for lower-bound and median scan quality assessment.
+- **FR-004a**: DOC p50 and DOC p10 MUST be computed from occupancy scores over explicit local 3D evaluation subvolumes of the voxelized reduced cloud, preserving the existing JSON field names.
 - **FR-005**: The preflight result MUST expose independent pass/fail decisions for point-density and completeness thresholds.
 - **FR-006**: If either scan-quality pass/fail decision fails, the pipeline MUST stop before emitting building-model output and report the failed quality gate.
 - **FR-007**: Scan-quality threshold values MUST be configurable from a project-owned threshold file with documented defaults.
@@ -113,9 +120,9 @@ As a downstream consumer of segment data, I need each segment to include centroi
 
 ### Key Entities *(include if feature involves data)*
 
-- **Preflight Report**: A scan-quality artifact containing schema version, floor and ceiling Z-bands, point-density metrics, completeness metrics, and pass/fail decisions.
+- **Preflight Report**: A scan-quality artifact containing schema version, floor and ceiling Z-bands, point-density metrics, local-subvolume DOC metrics, and pass/fail decisions.
 - **Z-Band**: A low/high height interval representing a detected floor or ceiling band used by height-aware classification.
-- **Scan Quality Thresholds**: Configurable minimum acceptable values for lower-bound point density and completeness.
+- **Scan Quality Thresholds**: Configurable minimum acceptable values for lower-bound point density and local-subvolume DOC.
 - **Tier-B Thresholds**: Configurable rule values for minimum floor and ceiling area, wall height, normal orientation, planarity, linearity, sphericity, and aspect ratio decisions.
 - **Segment Features**: Per-segment geometric measurements used for classification and downstream handoff, including existing PCA descriptors and new centroid, normal, area, and aspect-ratio values.
 - **Segment Label**: The final semantic category assigned to each segment by Tier-B classification.
@@ -126,7 +133,7 @@ As a downstream consumer of segment data, I need each segment to include centroi
 
 - **SC-001**: A representative valid room scan produces a preflight report with floor and ceiling bands separated by at least 2 meters.
 - **SC-002**: A deliberately sparse scan below the configured lower-bound density threshold is rejected before model export 100% of the time.
-- **SC-003**: A deliberately incomplete scan below the configured lower-bound completeness threshold is rejected before model export 100% of the time.
+- **SC-003**: A deliberately incomplete scan below the configured lower-bound local-subvolume DOC threshold is rejected before model export 100% of the time.
 - **SC-004**: A synthetic indoor scan containing floor, ceiling, and wall geometry produces at least one Floor, one Ceiling, and one Wall label.
 - **SC-005**: Tier-B classification leaves 0 segments with unknown or unsupported labels.
 - **SC-006**: Default threshold configuration is sufficient to run the representative room and synthetic scan tests without manual edits.
@@ -145,6 +152,7 @@ As a downstream consumer of segment data, I need each segment to include centroi
 
 - The current feature scope targets single-room or single-level indoor scans where a floor and ceiling are expected to be detectable.
 - The reduced cloud produced after Stage 1 is the source of truth for preflight quality checks.
+- Structural-only C# pipeline use remains a supported diagnostic workflow even though the scan-to-BIM handoff path requires preflight.
 - The learned sidecar may be unavailable, unreachable, or low-confidence during normal operation, so Tier-B must be independently complete.
 - The supported Tier-B labels are Floor, Ceiling, Wall, HvacCandidate, and Clutter.
 - Default scan-quality thresholds are point-density p10 at least 1000 points per cubic meter and completeness p10 at least 0.5.

@@ -9,8 +9,8 @@ Fields:
 - `z_bands`: contains `floor` and `ceiling` Z-band records.
 - `pd_pts_per_m3_p50`: median point density over voxelized cells.
 - `pd_pts_per_m3_p10`: 10th percentile point density over voxelized cells.
-- `doc_p50`: median degree of completeness metric.
-- `doc_p10`: 10th percentile degree of completeness metric.
+- `doc_p50`: median DOC occupancy score over local 3D evaluation subvolumes.
+- `doc_p10`: 10th percentile DOC occupancy score over local 3D evaluation subvolumes.
 - `passes`: contains independent booleans for density and completeness thresholds.
 
 Validation:
@@ -18,6 +18,7 @@ Validation:
 - Floor and ceiling peak centers must be at least 2 meters apart.
 - If Z-band detection fails, the script exits non-zero and should not emit a misleading successful report.
 - If either pass flag is false, the script exits non-zero and the runner aborts before model output.
+- Preflight is required for semantic classification and building-model export paths, but structural-only C# runs skip it.
 
 ## Reduced Cloud Artifact
 
@@ -51,12 +52,26 @@ Project-owned YAML defaults for preflight gating.
 
 Fields:
 - `pd_pts_per_m3_p10_min`: minimum acceptable p10 point density, default `1000`.
-- `doc_p10_min`: minimum acceptable p10 completeness, default `0.5`.
+- `doc_p10_min`: minimum acceptable p10 local-subvolume occupancy completeness, default `0.5`.
 
 Validation:
 - Density threshold must be positive.
 - Completeness threshold must be in `[0, 1]`.
 - Missing or malformed config must fail with a clear configuration error.
+
+## DOC Evaluation Subvolume
+
+Local 3D voxel block used to compute completeness percentiles.
+
+Fields:
+- `occupied_voxels`: occupied voxels within the local evaluation subvolume.
+- `possible_voxels`: total voxels in the local evaluation subvolume that lie inside the reduced cloud evaluation bounds.
+- `doc_score`: `occupied_voxels / possible_voxels`, constrained to `[0, 1]`.
+
+Validation:
+- Subvolumes with zero possible voxels are ignored.
+- `doc_p50` and `doc_p10` are percentiles across local `doc_score` values.
+- The implementation must not use XY-column vertical-span ratios as DOC.
 
 ## Tier-B Thresholds
 

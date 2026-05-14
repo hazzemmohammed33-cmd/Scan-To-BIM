@@ -12,6 +12,7 @@ The script consumes a persisted reduced-cloud `.xyz` artifact emitted immediatel
 
 - `PipelineRunner` checks the process exit code and aborts on failure.
 - C# classification code consumes `z_bands.floor` and `z_bands.ceiling` for Tier-B classification.
+- Structural-only C# runs that do not request classification or building-model export do not require this artifact.
 
 ## JSON Shape
 
@@ -40,6 +41,7 @@ The script consumes a persisted reduced-cloud `.xyz` artifact emitted immediatel
 - Floor and ceiling peak centers must be at least 2 meters apart.
 - `pd_pts_per_m3_p10` is compared to `pd_pts_per_m3_p10_min`.
 - `doc_p10` is compared to `doc_p10_min`.
+- `doc_p50` and `doc_p10` are computed from local 3D voxel-subvolume occupancy scores, not XY-column vertical-span ratios.
 - If either pass flag is false, the script exits non-zero.
 - If valid Z-bands cannot be detected, the script exits non-zero.
 

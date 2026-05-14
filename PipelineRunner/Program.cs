@@ -17,11 +17,12 @@ namespace PipelineRunner
     /// Active stages:
     ///   1. Read XYZ input
     ///   2. Density reduction (voxel or hybrid)
-    ///   3. Normal estimation
-    ///   4. Optional DBSCAN noise removal (flag)
-    ///   5. Region growing segmentation
-    ///   6. PCA feature preparation
-    ///   7. Optional segment classification placeholder (flag)
+    ///   3. Scan-quality preflight on the reduced cloud when semantic handoff requires it
+    ///   4. Normal estimation
+    ///   5. Optional DBSCAN noise removal (flag)
+    ///   6. Region growing segmentation
+    ///   7. PCA feature preparation
+    ///   8. Optional Tier-B segment classification (flag)
     ///
     /// Archived:
     ///   - old RANSAC Stage 5
@@ -45,13 +46,19 @@ namespace PipelineRunner
                 var stages = new List<IPipelineStage>
                 {
                     new ReadPointCloudStage(),
-                    new DensityReductionStage(),
-                    new NormalEstimationStage(),
-                    new DbscanNoiseRemovalStage(),
-                    new RegionGrowingStage(),
-                    new PcaFeatureExtractionStage(),
-                    new SegmentClassificationStage()
+                    new DensityReductionStage()
                 };
+
+                if (config.RequiresScanQualityPreflight)
+                {
+                    stages.Add(new ScanQualityPreflightStage());
+                }
+
+                stages.Add(new NormalEstimationStage());
+                stages.Add(new DbscanNoiseRemovalStage());
+                stages.Add(new RegionGrowingStage());
+                stages.Add(new PcaFeatureExtractionStage());
+                stages.Add(new SegmentClassificationStage());
 
                 var context = new PipelineContext(config, logger);
                 var pipeline = new PipelineExecutor(stages);
@@ -95,6 +102,9 @@ namespace PipelineRunner
             logger.Info($"  Segment K: {config.RegionGrowing.KNeighbors}");
             logger.Info($"  Segment angle threshold: {config.RegionGrowing.AngleThresholdDegrees} degrees");
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
+            logger.Info($"  Preflight thresholds: {config.Preflight.ScanQualityThresholdsPath}");
+            logger.Info($"  Preflight voxel size: {config.Preflight.VoxelSize:F3} m");
+            logger.Info($"  Tier-B thresholds: {config.FeatureExtraction.TierBThresholdsPath}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
             logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
             logger.Info($"  BIM-Net Conda env: {config.CondaEnvName}");

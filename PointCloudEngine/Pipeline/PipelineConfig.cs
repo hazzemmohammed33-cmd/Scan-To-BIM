@@ -30,6 +30,7 @@ namespace PointCloudEngine.Pipeline
         public SpatialFilteringConfig SpatialFiltering { get; init; } = new();
         public FeatureExtractionConfig FeatureExtraction { get; init; } = new();
         public OutputArtifactConfig OutputArtifacts { get; init; } = new();
+        public PreflightConfig Preflight { get; init; } = new();
 
         public SidecarConfig Sidecar { get; init; } = new();
 
@@ -39,6 +40,12 @@ namespace PointCloudEngine.Pipeline
         public float TierAConfidenceThreshold { get; init; } = 0.75f;
 
         public ExportMode ExportMode { get; init; } = ExportMode.Ifc;
+
+        /// <summary>
+        /// True when the current run needs the Python scan-quality gate. Today that
+        /// means Tier-B classification; future export stages should opt in here.
+        /// </summary>
+        public bool RequiresScanQualityPreflight => FeatureExtraction.RunSegmentClassification;
 
         /// <summary>Conda environment for the Python sidecar (mirrors <see cref="Sidecar.CondaEnvName"/>).</summary>
         public string CondaEnvName => Sidecar.CondaEnvName;
@@ -74,6 +81,10 @@ namespace PointCloudEngine.Pipeline
             bool writeSegments = true;
             bool writeFeatureCsv = false;
             string outputDirectory = Directory.GetCurrentDirectory();
+            string scanQualityThresholdsPath = Path.Combine("config", "scan_quality_thresholds.yaml");
+            string tierBThresholdsPath = Path.Combine("config", "tier_b_thresholds.yaml");
+            string pythonExecutable = "python";
+            float preflightVoxelSize = 1.0f;
 
             Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
             string condaEnvName = "scan2bim";
@@ -155,6 +166,18 @@ namespace PointCloudEngine.Pipeline
                     case "--write-feature-csv":
                         writeFeatureCsv = true;
                         break;
+                    case "--scan-quality-thresholds":
+                        scanQualityThresholdsPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--tier-b-thresholds":
+                        tierBThresholdsPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--preflight-voxel-size":
+                        preflightVoxelSize = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--python-exe":
+                        pythonExecutable = ReadNext(args, ref i, arg);
+                        break;
                     case "--sor":
                         sorEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
@@ -226,6 +249,16 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--tier-a-threshold must be in the range [0, 1].");
             }
 
+            if (preflightVoxelSize <= 0f)
+            {
+                throw new ArgumentException("--preflight-voxel-size must be greater than 0.");
+            }
+
+            if (string.IsNullOrWhiteSpace(pythonExecutable))
+            {
+                throw new ArgumentException("--python-exe cannot be empty.");
+            }
+
             ValidateRuntimeOptions(
                 bimNetEndpoint,
                 condaEnvName,
@@ -275,7 +308,8 @@ namespace PointCloudEngine.Pipeline
                 {
                     EnablePcaFeatureExtraction = enablePca,
                     ParallelizePca = parallelizePca,
-                    RunSegmentClassification = runSegmentClassification
+                    RunSegmentClassification = runSegmentClassification,
+                    TierBThresholdsPath = tierBThresholdsPath
                 },
                 OutputArtifacts = new OutputArtifactConfig
                 {
@@ -283,6 +317,12 @@ namespace PointCloudEngine.Pipeline
                     WriteNormals = writeNormals,
                     WriteSegments = writeSegments,
                     WriteFeatureCsv = writeFeatureCsv
+                },
+                Preflight = new PreflightConfig
+                {
+                    ScanQualityThresholdsPath = scanQualityThresholdsPath,
+                    PythonExecutable = pythonExecutable,
+                    VoxelSize = preflightVoxelSize
                 },
                 Sidecar = new SidecarConfig
                 {
@@ -691,9 +731,17 @@ namespace PointCloudEngine.Pipeline
     {
         public bool EnablePcaFeatureExtraction { get; init; } = true;
         public bool ParallelizePca { get; init; }
+        public string TierBThresholdsPath { get; init; } = Path.Combine("config", "tier_b_thresholds.yaml");
 
-        /// <summary>When true, run <see cref="Classification.ISegmentClassifier"/> after PCA (placeholder until a model is wired).</summary>
+        /// <summary>When true, run the deterministic Tier-B classifier after PCA.</summary>
         public bool RunSegmentClassification { get; init; }
+    }
+
+    public sealed class PreflightConfig
+    {
+        public string ScanQualityThresholdsPath { get; init; } = Path.Combine("config", "scan_quality_thresholds.yaml");
+        public string PythonExecutable { get; init; } = "python";
+        public float VoxelSize { get; init; } = 1.0f;
     }
 
     public sealed class OutputArtifactConfig

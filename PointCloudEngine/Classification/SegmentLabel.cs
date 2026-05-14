@@ -2,8 +2,8 @@ namespace PointCloudEngine.Classification
 {
     /// <summary>
     /// Shared semantic label vocabulary for structural and future HVAC-oriented segments.
-    /// The active pipeline does not predict these labels yet, but the enum gives
-    /// later classifiers a stable contract.
+    /// Tier-B predicts the core structural labels and HvacCandidate; later
+    /// HVAC fitting can specialize candidates into Pipe or Duct.
     /// </summary>
     public enum SegmentLabel
     {
@@ -16,6 +16,7 @@ namespace PointCloudEngine.Classification
         Pipe = 6,
         Duct = 7,
         CableTray = 8,
-        Clutter = 9
+        Clutter = 9,
+        HvacCandidate = 10
     }
 }

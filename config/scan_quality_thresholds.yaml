@@ -1,0 +1,5 @@
+# Scan-quality preflight gate defaults.
+# pd_pts_per_m3_p10_min: minimum acceptable p10 point density in points/m^3.
+# doc_p10_min: minimum acceptable p10 local 3D voxel-subvolume occupancy in [0, 1].
+pd_pts_per_m3_p10_min: 1000
+doc_p10_min: 0.5

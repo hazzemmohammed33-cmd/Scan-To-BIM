@@ -6,6 +6,19 @@ This document is the authoritative architecture reference for the hybrid scan-to
 
 **One-line goal:** Take a raw `.xyz` point cloud of an indoor space, classify every surface and MEP element, and produce a `building.ifc` (IFC4) that opens in Revit without errors — covering walls, floors, ceilings, pipes, and ducts — with zero new training data and within a single RTX 4060 Laptop / 16 GB RAM machine.
 
+## Current T2 Implementation State
+
+T2 adds the scan-quality preflight required by semantic handoff paths and the deterministic Tier-B classifier path. Structural-only C# runs that do not request classification or building-model export skip Python preflight so segmentation/PCA diagnostics remain usable without Python/SciPy. The active semantic runner order is:
+
+1. Read `.xyz`.
+2. Density-reduce the cloud and persist the reduced artifact as `*_reduced.xyz`.
+3. When classification or building-model export is requested, run `ml/scan_quality_preflight.py`; abort immediately on a non-zero exit before classification or downstream model output.
+4. Estimate normals, segment regions, extract PCA features, and optionally run Tier-B classification with `--run-segment-classification`.
+
+The preflight script writes `*_preflight.json` with schema version `1.0`, floor/ceiling Z-bands, point-density p50/p10, local-subvolume DOC p50/p10, and pass flags. Thresholds live in `config/scan_quality_thresholds.yaml` and default to `pd_pts_per_m3_p10_min: 1000` and `doc_p10_min: 0.5`. Runner flags for T2 are `--scan-quality-thresholds`, `--preflight-voxel-size`, `--python-exe`, and `--tier-b-thresholds`.
+
+Tier-B is implemented by `RuleBasedSegmentClassifier` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`. It consumes Z-bands from preflight and thresholds from `config/tier_b_thresholds.yaml`, and always returns one of `Floor`, `Ceiling`, `Wall`, `HvacCandidate`, or `Clutter` when classification runs. `SegmentFeatures` now includes `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio`; future `segments.json` and Revit/IFC handoff serializers must carry these fields so downstream review and calibration see the same measurements used by classification.
+
 ## System Boundaries
 
 ```mermaid
@@ -50,11 +63,11 @@ Computes per-segment PCA descriptors from the covariance matrix eigenvalues (λ1
 | Sphericity (S) | λ3 / λ1 |
 | Verticality | 1 − \|principaldir.z\| |
 
-Also computes AABB extents (`SizeX/Y/Z`) and `AverageHeight`. These features feed both the Tier-A and Tier-B classifiers. No code changes needed.
+Also computes AABB extents (`SizeX/Y/Z`), `AverageHeight`, `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio`. These features feed both the Tier-A and Tier-B classifiers and are emitted in the optional segment feature CSV.
 
 ### Stage 4 — Semantic Classification (C#, **new**)
 
-**File to create:** file:PointCloudPipeline/PointCloudEngine/Classification/BimNetSegmentClassifier.cs
+**Active T2 file:** file:PointCloudPipeline/PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs
 
 This is the core new stage. It replaces `PlaceholderSegmentClassifier` with a two-tier design:
 
@@ -82,15 +95,15 @@ flowchart TD
 
 The Z-bands (floor/ceiling) are derived by the VOX2BIM+ Z-histogram pre-pass (Stage 4.5 below), not hard-coded.
 
-**`SegmentLabel`**** enum** already has the right vocabulary in file:PointCloudPipeline/PointCloudEngine/Classification/SegmentLabel.cs. The `ISegmentClassifier` interface in file:PointCloudPipeline/PointCloudEngine/Classification/ISegmentClassifier.cs is the correct plug-in point.
+**`SegmentLabel`**** enum** includes the active T2 vocabulary in file:PointCloudPipeline/PointCloudEngine/Classification/SegmentLabel.cs, including `HvacCandidate`. The `ISegmentClassifier` interface in file:PointCloudPipeline/PointCloudEngine/Classification/ISegmentClassifier.cs is the correct plug-in point.
 
 ### Stage 4.5 — VOX2BIM+ Z-Histogram (Python pre-pass, **new**)
 
-**File to create:** file:PointCloudPipeline/ml/scan_quality_preflight.py
+**Active T2 file:** file:PointCloudPipeline/ml/scan_quality_preflight.py
 
-Runs before the C# classification stage. Reads the reduced cloud (post-Stage 1), computes a 1D Z-axis histogram with 2 cm bins, Gaussian-smooths it, finds the two dominant peaks (floor and ceiling), and writes `preflight.json` containing the derived Z-bands and scan quality metrics (point density, degree of completeness). The C# pipeline reads this JSON to configure the Tier-B classifier's Z-band thresholds.
+Runs before the C# classification stage and before future building-model export stages, but is skipped for structural-only C# runs. Reads the reduced cloud (post-Stage 1), computes a 1D Z-axis histogram with 2 cm bins, Gaussian-smooths it, finds the two dominant peaks (floor and ceiling), and writes `preflight.json` containing the derived Z-bands and scan quality metrics (point density, local-subvolume degree of completeness). The C# pipeline reads this JSON to configure the Tier-B classifier's Z-band thresholds.
 
-Sanity checks: peaks must be ≥ 2 m apart; if degenerate, falls back to fixed ±0.10 m half-bands.
+Sanity checks: two dominant peaks must exist and be at least 2 m apart. Bands are bracketed by FWHM with a minimum 0.10 m half-band; degenerate histograms fail the preflight rather than silently producing fallback Z-bands.
 
 ### Stage 5 — Segments JSON Export (C#, **new**)
 
@@ -131,7 +144,7 @@ Every element gets an explicit `IfcLocalPlacement` with `IfcAxis2Placement3D` (r
 
 The C# `PipelineRunner` will auto-launch the BIM-Net++ FastAPI worker via `Process.Start` if it is not already responding on `http://localhost:8000/health`. It polls with a 30-second timeout before proceeding. If the sidecar fails to start, the pipeline continues with Tier-B only and logs a warning. This removes the manual "open two terminals" requirement from the CLI recipe.
 
-The Python sidecars (`scan_quality_preflight.py`, `hvac_fit.py`, `ifc_export.py`) are invoked sequentially by the C# runner after the main pipeline completes, also via `Process.Start`, using the activated Conda environment path from config.
+The scan-quality preflight sidecar is invoked by the C# runner immediately after density reduction only when classification/export requires `preflight.json`. Future Python sidecars (`hvac_fit.py`, `ifc_export.py`) run later in the handoff chain after classification/export artifacts exist.
 
 ## Export Mode Flag (Phase-2 Stub)
 
@@ -149,8 +162,9 @@ sequenceDiagram
     participant IFCExport as ifc_export.py
 
     Runner->>BimNet: Auto-launch (Process.Start, poll /health)
-    Runner->>Preflight: Run preflight → preflight.json (Z-bands + quality)
-    Runner->>Engine: Execute pipeline stages 1–5
+    Runner->>Engine: Read + density-reduce cloud
+    Runner->>Preflight: If semantic handoff requested, run preflight on reduced cloud → preflight.json (Z-bands + quality)
+    Runner->>Engine: Execute normals, segmentation, PCA, classification
     Engine->>BimNet: POST /predict_bimnet (per segment, Tier-A)
     Engine->>Engine: Tier-B fallback if confidence < 0.75 or sidecar offline
     Engine->>Runner: segments.json written
@@ -167,7 +181,7 @@ sequenceDiagram
 | G-2: HVAC fit recall | ≥1 pipe + ≥1 duct per scan, radius error ≤ ±5 mm | Loosen RANSAC dist_thresh to 0.008 m |
 | G-3: IFC validity | `ifcopenshell.validate` returns no errors | Patch missing `IfcLocalPlacement` |
 | G-4: Revit ingest | Zero error-level diagnostics in Revit 2024 IFC importer | Fall back to `IfcBuildingElementProxy` for failing MEP elements |
-| G-5: Scan quality | PD p10 ≥ 1000 pts/m³, DOC p10 ≥ 0.5 | Abort run; re-scan |
+| G-5: Scan quality | PD p10 ≥ 1000 pts/m³, local-subvolume DOC p10 ≥ 0.5 | Abort run; re-scan |
 | G-6: Tier-A vs Tier-B parity | Per-class IoU difference ≤ 0.10 | Audit `config/tier_b_thresholds.yaml` |
 
 ## Phase-2 Deferral Map

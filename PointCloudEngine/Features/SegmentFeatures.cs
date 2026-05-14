@@ -20,6 +20,10 @@ namespace PointCloudEngine.Features
 
         public float AverageHeight { get; init; }
         public float AverageCurvature { get; init; }
+        public float CentroidZ { get; init; }
+        public float NormalZ { get; init; }
+        public float AreaM2 { get; init; }
+        public float AABBAspectRatio { get; init; }
 
         public float SizeX { get; init; }
         public float SizeY { get; init; }

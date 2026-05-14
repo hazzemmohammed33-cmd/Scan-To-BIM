@@ -15,7 +15,7 @@ namespace PointCloudEngine.IO
         public static void Write(string filePath, IEnumerable<SegmentFeatures> features)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,point_count,linearity,planarity,sphericity,omnivariance,anisotropy,surface_variation,verticality,average_height,average_curvature,size_x,size_y,size_z");
+            writer.WriteLine("segment_index,point_count,linearity,planarity,sphericity,omnivariance,anisotropy,surface_variation,verticality,average_height,average_curvature,centroid_z,normal_z,area_m2,aabb_aspect_ratio,size_x,size_y,size_z");
 
             foreach (SegmentFeatures feature in features)
             {
@@ -31,6 +31,10 @@ namespace PointCloudEngine.IO
                     feature.Verticality.ToString("F6", CultureInfo.InvariantCulture),
                     feature.AverageHeight.ToString("F6", CultureInfo.InvariantCulture),
                     feature.AverageCurvature.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.CentroidZ.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.NormalZ.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.AreaM2.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.AABBAspectRatio.ToString("F6", CultureInfo.InvariantCulture),
                     feature.SizeX.ToString("F6", CultureInfo.InvariantCulture),
                     feature.SizeY.ToString("F6", CultureInfo.InvariantCulture),
                     feature.SizeZ.ToString("F6", CultureInfo.InvariantCulture)));
