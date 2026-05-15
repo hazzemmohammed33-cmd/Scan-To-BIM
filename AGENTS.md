@@ -1,10 +1,10 @@
-# Agent Instructions
+﻿# Agent Instructions
 
 ## Documentation (canonical docs)
 
 When you change pipeline behavior, defaults, CLI flags, API job options, stages, artifacts, or project layout in this folder, **update the same PR/change**:
 
-- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` — canonical architecture, stages, config, artifacts, and handoff intent.
+- `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` â€” canonical architecture, stages, config, artifacts, and handoff intent.
 
 Older architecture notes live under `plans/legacy/` for history only. Do not treat them as active guidance unless a user explicitly asks for historical context.
 
@@ -30,7 +30,7 @@ You operate within a 3-layer architecture that separates concerns to maximize re
 **Layer 2: Orchestration (Decision making)**
 - This is you. Your job: intelligent routing.
 - Read directives, call execution tools in the right order, handle errors, ask for clarification, update directives with learnings
-- You're the glue between intent and execution. E.g you don't try scraping websites yourself—you read `directives/scrape_website.md` and come up with inputs/outputs and then run `execution/scrape_single_site.py`
+- You're the glue between intent and execution. E.g you don't try scraping websites yourselfâ€”you read `directives/scrape_website.md` and come up with inputs/outputs and then run `execution/scrape_single_site.py`
 
 **Layer 3: Execution (Doing the work)**
 - Deterministic Python scripts in `execution/`
@@ -47,12 +47,12 @@ Before writing a script, check `execution/` per your directive. Only create new 
 
 **2. Self-anneal when things break**
 - Read error message and stack trace
-- Fix the script and test it again (unless it uses paid tokens/credits/etc—in which case you check w user first)
+- Fix the script and test it again (unless it uses paid tokens/credits/etcâ€”in which case you check w user first)
 - Update the directive with what you learned (API limits, timing, edge cases)
-- Example: you hit an API rate limit → you then look into API → find a batch endpoint that would fix → rewrite script to accommodate → test → update directive.
+- Example: you hit an API rate limit â†’ you then look into API â†’ find a batch endpoint that would fix â†’ rewrite script to accommodate â†’ test â†’ update directive.
 
 **3. Update directives as you learn**
-Directives are living documents. When you discover API constraints, better approaches, common errors, or timing expectations—update the directive. But don't create or overwrite directives without asking unless explicitly told to. Directives are your instruction set and must be preserved (and improved upon over time, not extemporaneously used and then discarded).
+Directives are living documents. When you discover API constraints, better approaches, common errors, or timing expectationsâ€”update the directive. But don't create or overwrite directives without asking unless explicitly told to. Directives are your instruction set and must be preserved (and improved upon over time, not extemporaneously used and then discarded).
 
 ## Self-annealing loop
 
@@ -85,5 +85,8 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/002-tier-b-preflight-classifier/plan.md`
+Current Spec Kit plan: `specs/003-bimnet-segment-classifier/plan.md`
 <!-- SPECKIT END -->
+
+
+

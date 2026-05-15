@@ -38,8 +38,8 @@ namespace PointCloudEngine.Classification
                 {
                     SegmentIndex = feature.SegmentIndex,
                     Label = label,
-                    Confidence = 1f,
-                    Source = Name
+                    Confidence = 0f,
+                    Source = "tier_b"
                 });
             }
 
@@ -120,11 +120,7 @@ namespace PointCloudEngine.Classification
                 return SegmentLabel.Wall;
             }
 
-            if ((linearity > _thresholds.CylinderLinearityMin &&
-                 sphericity < _thresholds.CylinderSphericityMax) ||
-                (planarity > _thresholds.DuctPlanarityMin &&
-                 linearity > _thresholds.DuctLinearityMin &&
-                 aspect > _thresholds.DuctAspectMin))
+            if (IsHvacCandidate(f, _thresholds))
             {
                 return SegmentLabel.HvacCandidate;
             }
@@ -135,6 +131,20 @@ namespace PointCloudEngine.Classification
         private static float Safe(float value)
         {
             return float.IsFinite(value) ? value : 0f;
+        }
+
+        public static bool IsHvacCandidate(SegmentFeatures feature, TierBThresholds thresholds)
+        {
+            float linearity = Safe(feature.Linearity);
+            float sphericity = Safe(feature.Sphericity);
+            float planarity = Safe(feature.Planarity);
+            float aspect = Math.Max(1f, Safe(feature.AABBAspectRatio));
+
+            return (linearity > thresholds.CylinderLinearityMin &&
+                    sphericity < thresholds.CylinderSphericityMax) ||
+                   (planarity > thresholds.DuctPlanarityMin &&
+                    linearity > thresholds.DuctLinearityMin &&
+                    aspect > thresholds.DuctAspectMin);
         }
     }
 

@@ -104,6 +104,7 @@ namespace PipelineRunner
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
             logger.Info($"  Preflight thresholds: {config.Preflight.ScanQualityThresholdsPath}");
             logger.Info($"  Preflight voxel size: {config.Preflight.VoxelSize:F3} m");
+            logger.Info($"  Preflight artifact override: {(string.IsNullOrWhiteSpace(config.FeatureExtraction.PreflightArtifactPath) ? "<none>" : config.FeatureExtraction.PreflightArtifactPath)}");
             logger.Info($"  Tier-B thresholds: {config.FeatureExtraction.TierBThresholdsPath}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
             logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
@@ -112,6 +113,7 @@ namespace PipelineRunner
             logger.Info($"  BIM-Net health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
             logger.Info($"  Tier-A confidence threshold: {config.TierAConfidenceThreshold:F2}");
             logger.Info($"  Export mode: {config.ExportMode}");
+            logger.Info("  Active classifier path: Tier-A sidecar + Tier-B deterministic fallback (Placeholder disabled)");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
                 logger.Info("  Phase-2 stub, skipping.");

@@ -41,6 +41,8 @@ namespace PointCloudEngine.Pipeline
 
         /// <summary>Set by <c>PipelineRunner</c> after optional BIM-Net sidecar health checks / auto-launch.</summary>
         public bool SidecarAvailable { get; set; }
+        public bool TierADisabledForRun { get; set; }
+        public int TierAConsecutiveFailures { get; set; }
 
         public List<StageExecutionMetric> StageMetrics { get; } = new();
 

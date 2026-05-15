@@ -83,6 +83,7 @@ namespace PointCloudEngine.Pipeline
             string outputDirectory = Directory.GetCurrentDirectory();
             string scanQualityThresholdsPath = Path.Combine("config", "scan_quality_thresholds.yaml");
             string tierBThresholdsPath = Path.Combine("config", "tier_b_thresholds.yaml");
+            string? preflightArtifactPath = null;
             string pythonExecutable = "python";
             float preflightVoxelSize = 1.0f;
 
@@ -102,7 +103,8 @@ namespace PointCloudEngine.Pipeline
                 ref healthPollIntervalSeconds,
                 ref healthPollTimeoutSeconds,
                 ref exportMode,
-                ref tierAConfidenceThreshold);
+                ref tierAConfidenceThreshold,
+                ref preflightArtifactPath);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -174,6 +176,9 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--preflight-voxel-size":
                         preflightVoxelSize = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--preflight-artifact":
+                        preflightArtifactPath = ReadNext(args, ref i, arg);
                         break;
                     case "--python-exe":
                         pythonExecutable = ReadNext(args, ref i, arg);
@@ -309,7 +314,10 @@ namespace PointCloudEngine.Pipeline
                     EnablePcaFeatureExtraction = enablePca,
                     ParallelizePca = parallelizePca,
                     RunSegmentClassification = runSegmentClassification,
-                    TierBThresholdsPath = tierBThresholdsPath
+                    TierBThresholdsPath = tierBThresholdsPath,
+                    PreflightArtifactPath = string.IsNullOrWhiteSpace(preflightArtifactPath)
+                        ? null
+                        : preflightArtifactPath
                 },
                 OutputArtifacts = new OutputArtifactConfig
                 {
@@ -345,7 +353,8 @@ namespace PointCloudEngine.Pipeline
             ref int healthPollIntervalSeconds,
             ref int healthPollTimeoutSeconds,
             ref ExportMode exportMode,
-            ref float tierAConfidenceThreshold)
+            ref float tierAConfidenceThreshold,
+            ref string? preflightArtifactPath)
         {
             if (options == null)
             {
@@ -378,6 +387,11 @@ namespace PointCloudEngine.Pipeline
             if (options.Classification?.TierAConfidenceThreshold is float threshold)
             {
                 tierAConfidenceThreshold = threshold;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Classification?.PreflightArtifactPath))
+            {
+                preflightArtifactPath = options.Classification.PreflightArtifactPath;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Classification?.BimNetEndpoint))
@@ -676,6 +690,8 @@ namespace PointCloudEngine.Pipeline
         public float? TierAConfidenceThreshold { get; set; }
 
         public string? BimNetEndpoint { get; set; }
+
+        public string? PreflightArtifactPath { get; set; }
     }
 
     internal sealed class RuntimeExportOptions
@@ -732,6 +748,7 @@ namespace PointCloudEngine.Pipeline
         public bool EnablePcaFeatureExtraction { get; init; } = true;
         public bool ParallelizePca { get; init; }
         public string TierBThresholdsPath { get; init; } = Path.Combine("config", "tier_b_thresholds.yaml");
+        public string? PreflightArtifactPath { get; init; }
 
         /// <summary>When true, run the deterministic Tier-B classifier after PCA.</summary>
         public bool RunSegmentClassification { get; init; }
