@@ -112,6 +112,11 @@ Classification record provenance is explicit:
 - `Source = tier_a` with accepted Tier-A confidence.
 - `Source = tier_b` with `Confidence = 0`.
 
+When classification runs, the stage writes two reviewer-facing artifacts in the output directory:
+
+- `*_segment_classifications.csv`: one row per segment with `segment_index,label,source,confidence`.
+- `*_semantic_labels.xyz`: point-level XYZRGB visualization colored by final semantic label for CloudCompare inspection. This is a QA artifact, not the downstream `segments.json` handoff contract.
+
 Preflight artifact policy used by classification:
 
 - If a preflight artifact path is explicitly configured and invalid, classification fails fast with a clear configuration error.

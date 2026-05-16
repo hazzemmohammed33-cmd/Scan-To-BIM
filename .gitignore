@@ -31,6 +31,8 @@ mcp_config.json
 *_normals.xyz
 *_segmented.xyz
 *_segment_features.csv
+*_segment_classifications.csv
+*_semantic_labels.xyz
 *_preflight.json
 
 # Python

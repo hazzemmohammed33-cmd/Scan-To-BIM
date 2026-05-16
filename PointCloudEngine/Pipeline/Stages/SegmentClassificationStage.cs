@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
+using PointCloudEngine.IO;
 using PointCloudEngine.Models;
 
 namespace PointCloudEngine.Pipeline.Stages
@@ -94,6 +95,7 @@ namespace PointCloudEngine.Pipeline.Stages
             context.Logger.Info($"  Predictions: {context.SegmentClassifications.Count:N0} segments");
             LogCounts(context);
             EnsureNoUnknown(context);
+            WriteClassificationArtifacts(context);
         }
 
         private static SegmentClassification ClassifyWithTierB(
@@ -246,6 +248,26 @@ namespace PointCloudEngine.Pipeline.Stages
                     throw new InvalidOperationException("Tier-B classification produced Unknown labels.");
                 }
             }
+        }
+
+        private static void WriteClassificationArtifacts(PipelineContext context)
+        {
+            IReadOnlyList<SegmentClassification> classifications = context.SegmentClassifications
+                ?? throw new InvalidOperationException("Segment classifications are required before writing classification artifacts.");
+
+            string csvPath = context.ResolveArtifactPath("segment_classifications.csv");
+            SegmentClassificationArtifactWriter.WriteCsv(csvPath, classifications);
+            context.Logger.Info($"  Saved segment classifications: {csvPath}");
+
+            if (context.Segments == null || context.Segments.Count == 0)
+            {
+                context.Logger.Info("  Semantic colored XYZ skipped: no segment points available.");
+                return;
+            }
+
+            string xyzPath = context.ResolveArtifactPath("semantic_labels.xyz");
+            SegmentClassificationArtifactWriter.WriteSemanticColoredXyz(xyzPath, context.Segments, classifications);
+            context.Logger.Info($"  Saved semantic labels: {xyzPath}");
         }
 
         private static string ResolvePath(string path)
