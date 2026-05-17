@@ -17,6 +17,11 @@
       "recommended_path": "tier_b_geometry"
     },
     {
+      "reason": "deferred_architecture",
+      "point_count": 41,
+      "recommended_path": "reviewer_attention"
+    },
+    {
       "reason": "hvac_like",
       "point_count": 95,
       "recommended_path": "hvac_geometry"
@@ -45,6 +50,7 @@ Allowed `reason` values:
 - `clutter`
 - `uncovered`
 - `unknown_class`
+- `deferred_architecture`
 - `hvac_like`
 - `sidecar_unavailable`
 - `malformed_prediction`
@@ -52,6 +58,7 @@ Allowed `reason` values:
 ## Rules
 
 - Low-confidence, clutter, unknown, and uncovered predictions must remain available to deterministic Tier-B geometry.
+- Door, window, and stair predictions must use `deferred_architecture` and remain visible for QA/reviewer attention rather than being silently mapped to Clutter.
 - HVAC-like regions must route to geometric HVAC processing, not BIM-Net.
-- Fragmentation warnings must be produced for wall, floor, and ceiling when disconnected components suggest unusable final BIM surfaces.
+- Fragmentation warnings must be produced for wall, floor, and ceiling when disconnected components suggest unusable semantic architectural candidates.
 - The artifact is diagnostic and routing-oriented; it is not the final `segments.json` handoff.

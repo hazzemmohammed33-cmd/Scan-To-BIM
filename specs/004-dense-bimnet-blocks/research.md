@@ -57,3 +57,21 @@
 
 - Emit only colored point cloud: insufficient to detect duplicate/split elements.
 - Require perfect reconstruction in this feature: too large for one planning slice.
+
+## Decision: Add semantic candidate grouping for wall/floor/ceiling, not final IFC reconstruction
+
+**Rationale**: The dense replacement path needs to answer whether block-split wall, floor, and ceiling predictions belong to coherent surfaces. Deterministic candidate IDs and component statistics give downstream stages and reviewers a usable surface-level handoff without claiming final IFC/Revit element reconstruction is solved in this feature.
+
+**Alternatives considered**:
+
+- Fragmentation reporting only: rejected because it identifies the problem but does not create candidate surfaces that can be evaluated.
+- Full IFC/Revit reconstruction: deferred because it requires element fitting, openings handling, and Revit/IFC handoff rules beyond this dense semantic feature.
+
+## Decision: Preserve door/window/stair as QA-deferred dense labels
+
+**Rationale**: BIM-Net can predict door, window, and stair classes, and reviewers need to see those predictions when evaluating block cuts around openings. This feature keeps those labels in dense semantic QA artifacts while excluding them from final handoff promotion until the active IFC scope supports them.
+
+**Alternatives considered**:
+
+- Map door/window/stair to Clutter: rejected because it hides useful learned evidence and makes opening-fragmentation QA impossible.
+- Promote door/window/stair as final classes now: deferred because current downstream IFC output scope does not own those element types.

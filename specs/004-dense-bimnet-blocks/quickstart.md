@@ -62,8 +62,9 @@ Expected artifacts:
 Expected behavior:
 
 - Dense BIM-Net is the primary architectural classifier when sidecar is ready.
-- Clutter, low-confidence, uncovered, and HVAC-like regions remain routed to deterministic geometry.
+- Clutter, low-confidence, uncovered, deferred door/window/stair, and HVAC-like regions remain routed to deterministic geometry or reviewer attention.
 - Overlapping block predictions are merged by confidence-weighted voting.
+- Wall, floor, and ceiling predictions receive deterministic semantic candidate IDs when they can be grouped coherently.
 
 ## 5. Sidecar-Unavailable Fallback
 
@@ -114,8 +115,14 @@ Open:
 .\.tmp\dense_bimnet_office_1\scene_dense_residual_routing.json
 ```
 
+Also inspect semantic candidate summaries in:
+
+```text
+.\.tmp\dense_bimnet_office_1\scene_dense_semantic_field.json
+```
+
 Expected:
 
-- wall/floor/ceiling component counts are reported when present
-- fragmented architectural predictions are either merged or flagged
-- fallback counts are visible for clutter, low-confidence, uncovered, and HVAC-like regions
+- wall/floor/ceiling candidate IDs and component counts are reported when present
+- fragmented architectural predictions are either grouped into semantic candidates or flagged
+- fallback counts are visible for clutter, low-confidence, uncovered, deferred door/window/stair, and HVAC-like regions

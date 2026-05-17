@@ -66,7 +66,7 @@
 - [ ] T025 [US1] Write `*_dense_semantic_field.json` in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [ ] T026 [US1] Write `*_dense_semantic_labels.xyz` QA visualization in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [ ] T027 [US1] Wire dense block prediction path behind `--dense-bimnet-blocks` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T028 [US1] Log dense block counts, covered point counts, and merge statistics in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [ ] T028 [US1] Log dense block counts, covered point counts, merge statistics, and elapsed dense-inference time in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
 - [ ] T029 [US1] Run dense endpoint smoke validation from `specs/004-dense-bimnet-blocks/quickstart.md`
 - [ ] T030 [US1] Run sidecar-available dense classification smoke validation from `specs/004-dense-bimnet-blocks/quickstart.md`
 
@@ -76,19 +76,19 @@
 
 ## Phase 4: User Story 2 - Preserve Geometric Fallback for Residual Regions (Priority: P1)
 
-**Goal**: Route low-confidence, unlabeled, clutter, sidecar-failed, and HVAC-like regions to deterministic geometric fallback.
+**Goal**: Route low-confidence, unlabeled, clutter, sidecar-failed, deferred architectural, and HVAC-like regions to deterministic geometric fallback or reviewer attention.
 
-**Independent Test**: Run dense prediction with sidecar unavailable and with low-confidence/clutter outputs; verify Tier-B still completes and residual routing artifacts identify fallback regions.
+**Independent Test**: Run dense prediction with sidecar unavailable and with low-confidence/clutter/deferred outputs; verify Tier-B still completes and residual routing artifacts identify fallback or reviewer-attention regions.
 
 ### Implementation for User Story 2
 
 - [ ] T031 [P] [US2] Define residual reason constants and routing model in `PointCloudEngine/Classification/DenseSemanticField.cs`
 - [ ] T032 [US2] Implement low-confidence residual detection in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
-- [ ] T033 [US2] Implement clutter, unknown-class, and uncovered residual detection in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
+- [ ] T033 [US2] Implement clutter, unknown-class, uncovered, and deferred-architecture residual detection in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
 - [ ] T034 [US2] Integrate HVAC-like residual detection using `RuleBasedSegmentClassifier.IsHvacCandidate` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
 - [ ] T035 [US2] Preserve deterministic Tier-B classifications for residual regions in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
 - [ ] T036 [US2] Implement sidecar-unavailable dense fallback behavior in `PointCloudEngine/Classification/BimNetBlockSemanticClassifier.cs`
-- [ ] T037 [US2] Write `*_dense_residual_routing.json` residual counts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T037 [US2] Write `*_dense_residual_routing.json` residual counts, including deferred door/window/stair regions, in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [ ] T038 [US2] Ensure dense BIM-Net failures do not suppress existing `*_segment_classifications.csv` output in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
 - [ ] T039 [US2] Run sidecar-unavailable fallback smoke validation from `specs/004-dense-bimnet-blocks/quickstart.md`
 
@@ -98,21 +98,22 @@
 
 ## Phase 5: User Story 3 - Control Fragmentation During Replacement (Priority: P2)
 
-**Goal**: Detect and report fragmented architectural dense predictions before downstream handoff treats them as coherent BIM elements.
+**Goal**: Group wall, floor, and ceiling predictions into deterministic semantic candidates, then detect and report fragmented architectural dense predictions before downstream handoff treats them as coherent BIM elements.
 
-**Independent Test**: Run dense block prediction on a scan where walls/floors/ceilings cross block boundaries and inspect fragmentation entries in `*_dense_residual_routing.json`.
+**Independent Test**: Run dense block prediction on a scan where walls/floors/ceilings cross block boundaries and inspect candidate IDs in `*_dense_semantic_field.json` plus fragmentation entries in `*_dense_residual_routing.json`.
 
 ### Implementation for User Story 3
 
-- [ ] T040 [P] [US3] Add class component tracking fields to `PointCloudEngine/Classification/DenseSemanticField.cs`
+- [ ] T040 [P] [US3] Add class component tracking and semantic candidate ID fields to `PointCloudEngine/Classification/DenseSemanticField.cs`
 - [ ] T041 [US3] Implement connected-component counting for wall, floor, and ceiling point predictions in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
-- [ ] T042 [US3] Compute `fragmentation_score`, `component_count`, and `small_component_count` in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
-- [ ] T043 [US3] Add fragmentation warnings to `*_dense_residual_routing.json` in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
-- [ ] T044 [US3] Route over-fragmented architectural regions to fallback or reviewer-attention status in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T045 [US3] Log wall, floor, and ceiling fragmentation summaries in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T046 [US3] Run fragmentation review validation from `specs/004-dense-bimnet-blocks/quickstart.md`
+- [ ] T042 [US3] Assign deterministic wall, floor, and ceiling semantic candidate IDs and compute `fragmentation_score`, `component_count`, and `small_component_count` in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
+- [ ] T043 [US3] Add semantic candidate summaries to `*_dense_semantic_field.json` in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T044 [US3] Add fragmentation warnings to `*_dense_residual_routing.json` in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T045 [US3] Route over-fragmented architectural regions to fallback or reviewer-attention status in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [ ] T046 [US3] Log wall, floor, and ceiling candidate and fragmentation summaries in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [ ] T047 [US3] Run fragmentation and semantic candidate review validation from `specs/004-dense-bimnet-blocks/quickstart.md`
 
-**Checkpoint**: User Story 3 is independently functional and flags fragmented architectural predictions.
+**Checkpoint**: User Story 3 is independently functional and groups coherent wall/floor/ceiling predictions or flags fragmented architectural predictions.
 
 ---
 
@@ -120,14 +121,14 @@
 
 **Purpose**: Final consistency, quality gates, docs, and reproducibility checks.
 
-- [ ] T047 [P] Update dense endpoint contract examples in `specs/004-dense-bimnet-blocks/contracts/dense-bimnet-sidecar-contract.md` if implementation changes fields
-- [ ] T048 [P] Update semantic field and residual contracts in `specs/004-dense-bimnet-blocks/contracts/semantic-field-contract.md` and `specs/004-dense-bimnet-blocks/contracts/residual-routing-contract.md`
-- [ ] T049 [P] Update current-state diagnosis and solution notes in `plans/Segmentation_and_TierB_Classification_Current_State.md`
-- [ ] T050 Update canonical architecture behavior, artifacts, and handoff intent in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- [ ] T051 Run full build validation with `dotnet build .\PointCloudPipeline.slnx`
-- [ ] T052 Run full quickstart validation in `specs/004-dense-bimnet-blocks/quickstart.md`
-- [ ] T053 Confirm generated dense artifacts remain untracked and disposable per `.gitignore`
-- [ ] T054 Review `specs/004-dense-bimnet-blocks/plan.md`, `specs/004-dense-bimnet-blocks/spec.md`, and `specs/004-dense-bimnet-blocks/tasks.md` for consistency
+- [ ] T048 [P] Update dense endpoint contract examples in `specs/004-dense-bimnet-blocks/contracts/dense-bimnet-sidecar-contract.md` if implementation changes fields
+- [ ] T049 [P] Update semantic field and residual contracts in `specs/004-dense-bimnet-blocks/contracts/semantic-field-contract.md` and `specs/004-dense-bimnet-blocks/contracts/residual-routing-contract.md`
+- [ ] T050 [P] Update current-state diagnosis and solution notes in `plans/Segmentation_and_TierB_Classification_Current_State.md`
+- [ ] T051 Update canonical architecture behavior, artifacts, and handoff intent in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [ ] T052 Run full build validation with `dotnet build .\PointCloudPipeline.slnx`
+- [ ] T053 Run full quickstart validation in `specs/004-dense-bimnet-blocks/quickstart.md`
+- [ ] T054 Confirm generated dense artifacts remain untracked and disposable per `.gitignore`
+- [ ] T055 Review `specs/004-dense-bimnet-blocks/plan.md`, `specs/004-dense-bimnet-blocks/spec.md`, and `specs/004-dense-bimnet-blocks/tasks.md` for consistency
 
 ---
 
@@ -162,7 +163,7 @@
 - US1 block enumeration and sidecar dense output tasks T017, T018, and T021 can run in parallel.
 - US2 residual model task T031 can run in parallel with sidecar fallback task T036.
 - US3 class component field task T040 can run in parallel with documentation polish tasks after US3 scope is clear.
-- Polish contract/doc tasks T047-T049 can run in parallel.
+- Polish contract/doc tasks T048-T050 can run in parallel.
 
 ---
 

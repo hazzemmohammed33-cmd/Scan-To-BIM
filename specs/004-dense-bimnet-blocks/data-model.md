@@ -59,12 +59,35 @@ Point semantic record:
 - `confidence` (float)
 - `source` (string): `dense_bimnet` or `fallback`
 - `vote_count` (int): number of block predictions contributing.
+- `candidate_id` (optional string): deterministic semantic candidate ID for wall, floor, and ceiling points.
 
 Validation:
 
 - Each covered point has one merged label/confidence.
 - Points with no coverage are residual.
 - Merge is deterministic for identical inputs.
+- Wall, floor, and ceiling points that belong to a coherent semantic candidate share a stable candidate ID within the run.
+- Door, window, and stair labels remain QA/deferred labels and are not promoted to final handoff classes in this feature.
+
+## Semantic Architectural Candidate
+
+Deterministic grouping of wall, floor, or ceiling predictions after confidence-weighted merge.
+
+Fields:
+
+- `candidate_id` (string): stable ID for the candidate within the run.
+- `label` (string): `Wall`, `Floor`, or `Ceiling`.
+- `point_indices` (array int)
+- `component_count` (int)
+- `small_component_count` (int)
+- `largest_component_point_count` (int)
+- `coherence_status` (string): `coherent`, `fragmented`, or `review_required`.
+- `recommended_path` (string): `dense_architectural_candidate`, `tier_b_geometry`, or `reviewer_attention`.
+
+Validation:
+
+- Candidate IDs are assigned deterministically for identical inputs.
+- Door, window, stair, clutter, low-confidence, unknown, uncovered, and HVAC-like predictions do not become semantic architectural candidates in this feature.
 
 ## Residual Region
 
@@ -76,6 +99,7 @@ Reasons:
 - `clutter`
 - `uncovered`
 - `unknown_class`
+- `deferred_architecture`
 - `hvac_like`
 - `sidecar_unavailable`
 - `malformed_prediction`
@@ -85,7 +109,7 @@ Fields:
 - `reason` (string)
 - `point_indices` (array int)
 - `count` (int)
-- `recommended_path` (string): `tier_b_geometry` or `hvac_geometry`
+- `recommended_path` (string): `tier_b_geometry`, `hvac_geometry`, or `reviewer_attention`
 
 Validation:
 
@@ -110,6 +134,7 @@ Class component record:
 - `small_component_count` (int)
 - `largest_component_point_count` (int)
 - `fragmentation_score` (float)
+- `candidate_ids` (array string): semantic candidate IDs contributing to the class summary.
 
 Validation:
 

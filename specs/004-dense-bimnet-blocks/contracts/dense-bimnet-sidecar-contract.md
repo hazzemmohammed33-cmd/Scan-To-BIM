@@ -49,7 +49,7 @@ Rules:
 - `labels` and `confidences` are each exactly `96 x 96 x 96`.
 - Confidence values are finite and in `[0,1]`.
 - Unknown labels are residual/fallback, not final architectural labels.
-- Door, window, and stair stay architectural predictions for QA, but downstream final scope may still map or defer them according to the active handoff scope.
+- Door, window, and stair stay visible dense QA predictions and must be marked as deferred architecture by the C# routing layer. They are not promoted to final handoff classes in this feature.
 
 ## Failure Semantics
 

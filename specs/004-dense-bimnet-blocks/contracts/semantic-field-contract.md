@@ -22,7 +22,18 @@
       "label": "Wall",
       "confidence": 0.88,
       "source": "dense_bimnet",
-      "vote_count": 4
+      "vote_count": 4,
+      "candidate_id": "wall_0001"
+    }
+  ],
+  "semantic_candidates": [
+    {
+      "candidate_id": "wall_0001",
+      "label": "Wall",
+      "point_count": 10123,
+      "component_count": 1,
+      "coherence_status": "coherent",
+      "recommended_path": "dense_architectural_candidate"
     }
   ]
 }
@@ -34,6 +45,8 @@
 - Every covered reduced-cloud point has at most one merged record.
 - If multiple blocks predict a point/voxel, confidence-weighted voting by class determines the label.
 - `vote_count` records how many block predictions contributed.
+- `candidate_id` is present only for wall, floor, and ceiling points that belong to a deterministic semantic architectural candidate.
+- `semantic_candidates` groups wall, floor, and ceiling predictions only. It is not a final IFC/Revit element contract.
 - Points absent from `points` are considered uncovered residuals unless a separate sparse residual artifact records them explicitly.
 
 ## Label Mapping
@@ -43,11 +56,13 @@ Dense BIM-Net class IDs map through the same architectural vocabulary used by th
 - `0 wall -> Wall`
 - `1 floor -> Floor`
 - `2 roof -> Ceiling`
-- `3 door -> Clutter or deferred opening class depending on active IFC scope`
-- `4 window -> Clutter or deferred opening class depending on active IFC scope`
+- `3 door -> Door` (QA/deferred; not promoted to final handoff in this feature)
+- `4 window -> Window` (QA/deferred; not promoted to final handoff in this feature)
 - `5 beam -> Beam`
 - `6 column -> Column`
-- `7 stair -> Clutter or deferred stair class depending on active IFC scope`
+- `7 stair -> Stair` (QA/deferred; not promoted to final handoff in this feature)
+
+Door, window, and stair predictions must remain visible in dense semantic QA artifacts. They must not be silently mapped to `Clutter` by the dense semantic field, and they must route to deferred/reviewer handling until downstream handoff scope supports them.
 
 ## QA Visualization
 
