@@ -85,7 +85,7 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/003-bimnet-segment-classifier/plan.md`
+Current Spec Kit plan: `specs/004-dense-bimnet-blocks/plan.md`
 <!-- SPECKIT END -->
 
 
