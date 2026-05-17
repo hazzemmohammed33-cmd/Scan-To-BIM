@@ -287,6 +287,50 @@ class PredictBimNetRequest(BaseModel):
         return v
 
 
+class DenseOrigin(BaseModel):
+    x: float
+    y: float
+    z: float
+
+
+class PredictDenseBimNetRequest(BaseModel):
+    schema_version: str = Field("1.0", description="Dense endpoint contract version.")
+    block_id: str = Field(..., description="Stable block identifier from the C# pipeline.")
+    voxel_size_m: float = Field(..., gt=0, description="Physical voxel size in metres.")
+    origin_world: DenseOrigin = Field(..., description="Minimum world coordinate of the block.")
+    voxel_grid: list[list[list[bool]]] = Field(
+        ...,
+        description="96×96×96 occupancy / boolean voxel grid.",
+    )
+
+    @field_validator("schema_version")
+    @classmethod
+    def schema_version_is_supported(cls, v: str) -> str:
+        if v != "1.0":
+            raise ValueError("schema_version must be '1.0'.")
+        return v
+
+    @field_validator("voxel_size_m")
+    @classmethod
+    def voxel_size_is_2cm(cls, v: float) -> float:
+        if abs(v - 0.02) > 1e-6:
+            raise ValueError("voxel_size_m must be 0.02 for the current dense contract.")
+        return v
+
+    @field_validator("voxel_grid")
+    @classmethod
+    def dense_grid_is_96_cube(cls, v: list[list[list[bool]]]) -> list[list[list[bool]]]:
+        if len(v) != 96:
+            raise ValueError("voxel_grid must have outer length 96.")
+        for i, plane in enumerate(v):
+            if len(plane) != 96:
+                raise ValueError(f"voxel_grid plane {i} must have length 96.")
+            for j, row in enumerate(plane):
+                if len(row) != 96:
+                    raise ValueError(f"voxel_grid row [{i}][{j}] must have length 96.")
+        return v
+
+
 @app.post("/predict_bimnet")
 def predict_bimnet(body: PredictBimNetRequest) -> dict[str, Any]:
     if _model is None:
@@ -324,4 +368,57 @@ def predict_bimnet(body: PredictBimNetRequest) -> dict[str, Any]:
         "segment_id": body.segment_id,
         "labels": [int(pred.item())],
         "confidences": [float(conf.item())],
+    }
+
+
+@app.post("/predict_bimnet_dense")
+def predict_bimnet_dense(body: PredictDenseBimNetRequest) -> dict[str, Any]:
+    if _model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="BIM-Net++ model is not loaded (missing or invalid weights). "
+            f"Expected file: {_weights_path()}",
+        )
+
+    try:
+        t = torch.tensor(body.voxel_grid, dtype=torch.float32, device=_device)
+        if t.shape != (96, 96, 96):
+            raise HTTPException(status_code=422, detail="voxel_grid must be exactly 96×96×96.")
+        x = t.unsqueeze(0).unsqueeze(0)
+    except HTTPException:
+        raise
+    except Exception as ex:
+        raise HTTPException(status_code=422, detail=f"Invalid voxel_grid tensor: {ex}") from ex
+
+    with torch.no_grad():
+        logits = _model(x)
+        if logits.dim() != 5:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Dense endpoint requires 5D model output (B,C,D,H,W); got rank {logits.dim()}.",
+            )
+        if tuple(logits.shape[2:]) != (96, 96, 96):
+            raise HTTPException(
+                status_code=500,
+                detail=f"Dense endpoint expected spatial output 96×96×96; got {tuple(logits.shape[2:])}.",
+            )
+
+        probs = F.softmax(logits, dim=1)
+        conf, pred = torch.max(probs, dim=1)
+
+    return {
+        "schema_version": "1.0",
+        "block_id": body.block_id,
+        "labels": pred.squeeze(0).to(dtype=torch.int64).cpu().tolist(),
+        "confidences": conf.squeeze(0).to(dtype=torch.float32).cpu().tolist(),
+        "class_names": {
+            "0": "wall",
+            "1": "floor",
+            "2": "roof",
+            "3": "door",
+            "4": "window",
+            "5": "beam",
+            "6": "column",
+            "7": "stair",
+        },
     }

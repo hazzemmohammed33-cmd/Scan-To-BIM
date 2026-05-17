@@ -124,6 +124,37 @@ Preflight artifact policy used by classification:
 
 **`SegmentLabel`**** enum** includes the active T2 vocabulary in file:PointCloudPipeline/PointCloudEngine/Classification/SegmentLabel.cs, including `HvacCandidate`. The `ISegmentClassifier` interface in file:PointCloudPipeline/PointCloudEngine/Classification/ISegmentClassifier.cs is the correct plug-in point.
 
+### T4 Dense BIM-Net Block Routing (Implemented Behind Flag)
+
+The dense BIM-Net replacement path is available behind `--dense-bimnet-blocks`. It keeps the current 96-cube BIM-Net tensor shape but fixes the physical meaning of each voxel: blocks are `1.92 m` cubes sampled at `0.02 m`, with 50% overlap (`0.96 m` stride). Larger scans create more blocks rather than coarser voxels.
+
+Runtime options live in `config/pipeline_runtime.yaml` and can be overridden by CLI:
+
+- `--dense-bimnet-blocks`
+- `--dense-bimnet-endpoint`
+- `--dense-bimnet-voxel-size`
+- `--dense-bimnet-grid-size`
+- `--dense-bimnet-overlap`
+- `--dense-bimnet-threshold`
+
+When dense mode is enabled and the sidecar is available, `SegmentClassificationStage`:
+
+1. Enumerates fixed-resolution dense scene blocks from the reduced cloud.
+2. Calls `POST /predict_bimnet_dense` on `ml/bimnet_worker.py`.
+3. Merges overlapping per-voxel labels by deterministic confidence-weighted voting.
+4. Projects merged labels back to reduced-cloud points and then to existing segments.
+5. Groups wall/floor/ceiling points into deterministic semantic candidates with candidate IDs.
+6. Routes low-confidence, uncovered, unknown, deferred door/window/stair, and HVAC-like points to fallback or reviewer attention.
+7. Preserves Tier-B classifications if dense BIM-Net is unavailable or fails mid-run.
+
+Dense mode writes reviewer-facing artifacts:
+
+- `*_dense_semantic_field.json`: point-level dense labels, confidence, vote count, and wall/floor/ceiling semantic candidates.
+- `*_dense_semantic_labels.xyz`: point-level XYZRGB visualization of dense labels for CloudCompare.
+- `*_dense_residual_routing.json`: fallback/deferred/reviewer routing counts plus fragmentation warnings.
+
+Door, window, and stair predictions remain visible in dense QA artifacts as deferred architecture. They are not silently mapped to `Clutter` and are not promoted to final handoff classes in this feature. HVAC remains deterministic/geometric.
+
 ### Stage 4.5 â€” VOX2BIM+ Z-Histogram (Python pre-pass, **new**)
 
 **Active T2 file:** file:PointCloudPipeline/ml/scan_quality_preflight.py
@@ -192,8 +223,8 @@ sequenceDiagram
     Runner->>Engine: Read + density-reduce cloud
     Runner->>Preflight: If semantic handoff requested, run preflight on reduced cloud â†’ preflight.json (Z-bands + quality)
     Runner->>Engine: Execute normals, segmentation, PCA, classification
-    Engine->>BimNet: POST /predict_bimnet (per segment, Tier-A)
-    Engine->>Engine: Tier-B fallback if confidence < 0.75 or sidecar offline
+    Engine->>BimNet: POST /predict_bimnet_dense when dense mode is enabled, otherwise /predict_bimnet per eligible segment
+    Engine->>Engine: Tier-B fallback if dense/Tier-A confidence is low, sidecar fails, or HVAC/residual routing applies
     Engine->>Runner: segments.json written
     Runner->>HvacFit: Run hvac_fit.py â†’ hvac_fits.json
     Runner->>IFCExport: Run ifc_export.py â†’ building.ifc

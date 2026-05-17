@@ -42,13 +42,15 @@ Expected:
 ## 4. Runner Dense Classification Smoke Test
 
 ```powershell
+$Scan2BimPython = (& conda run -n scan2bim python -c "import sys; print(sys.executable)").Trim()
+
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   "D:\ITI\pco data\converted\s3dis_smoke\Area_1\office_1\scene.xyz" `
   --run-segment-classification `
   --dense-bimnet-blocks `
   --write-feature-csv `
   --output-dir .\.tmp\dense_bimnet_office_1 `
-  --python-exe python
+  --python-exe $Scan2BimPython
 ```
 
 Expected artifacts:
@@ -69,13 +71,15 @@ Expected behavior:
 ## 5. Sidecar-Unavailable Fallback
 
 ```powershell
+$Scan2BimPython = (& conda run -n scan2bim python -c "import sys; print(sys.executable)").Trim()
+
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   "D:\ITI\pco data\converted\s3dis_smoke\Area_1\office_1\scene.xyz" `
   --run-segment-classification `
   --dense-bimnet-blocks `
   --bimnet-endpoint http://127.0.0.1:65530/predict_bimnet_dense `
   --output-dir .\.tmp\dense_bimnet_fallback `
-  --python-exe python
+  --python-exe $Scan2BimPython
 ```
 
 Expected:

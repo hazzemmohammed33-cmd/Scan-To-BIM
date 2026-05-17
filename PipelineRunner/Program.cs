@@ -108,12 +108,17 @@ namespace PipelineRunner
             logger.Info($"  Tier-B thresholds: {config.FeatureExtraction.TierBThresholdsPath}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
             logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
+            logger.Info($"  Dense BIM-Net blocks: {(config.DenseBimNet.Enabled ? "enabled" : "disabled")}");
+            logger.Info($"  Dense BIM-Net endpoint: {config.DenseBimNet.Endpoint}");
+            logger.Info($"  Dense BIM-Net voxel/grid/overlap: {config.DenseBimNet.VoxelSizeM:F3} m / {config.DenseBimNet.GridSize} / {config.DenseBimNet.OverlapRatio:P0}");
             logger.Info($"  BIM-Net Conda env: {config.CondaEnvName}");
             logger.Info($"  BIM-Net sidecar port: {config.Sidecar.SidecarPort}");
             logger.Info($"  BIM-Net health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
             logger.Info($"  Tier-A confidence threshold: {config.TierAConfidenceThreshold:F2}");
             logger.Info($"  Export mode: {config.ExportMode}");
-            logger.Info("  Active classifier path: Tier-A sidecar + Tier-B deterministic fallback (Placeholder disabled)");
+            logger.Info(config.DenseBimNet.Enabled
+                ? "  Active classifier path: dense BIM-Net blocks + deterministic fallback (Placeholder disabled)"
+                : "  Active classifier path: Tier-A sidecar + Tier-B deterministic fallback (Placeholder disabled)");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
                 logger.Info("  Phase-2 stub, skipping.");
@@ -289,7 +294,10 @@ namespace PipelineRunner
         {
             public static void EnsureSidecarAvailable(PipelineContext context, string repoRoot)
             {
-                Uri healthUri = BuildHealthUri(context.Config.Sidecar.BimNetEndpoint);
+                Uri activeEndpoint = context.Config.DenseBimNet.Enabled
+                    ? context.Config.DenseBimNet.Endpoint
+                    : context.Config.Sidecar.BimNetEndpoint;
+                Uri healthUri = BuildHealthUri(activeEndpoint);
                 IPipelineLogger log = context.Logger;
                 context.SidecarAvailable = false;
 
@@ -303,9 +311,9 @@ namespace PipelineRunner
                 TimeSpan pollInterval = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollIntervalSeconds);
                 TimeSpan pollTimeout = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollTimeoutSeconds);
 
-                if (!context.Config.Sidecar.BimNetEndpoint.IsLoopback)
+                if (!activeEndpoint.IsLoopback)
                 {
-                    log.Info($"BIM-Net endpoint {context.Config.Sidecar.BimNetEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
+                    log.Info($"BIM-Net endpoint {activeEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
                     if (PollUntilReady(healthUri, pollInterval, pollTimeout))
                     {
                         context.SidecarAvailable = true;

@@ -31,6 +31,7 @@ namespace PointCloudEngine.Pipeline
         public FeatureExtractionConfig FeatureExtraction { get; init; } = new();
         public OutputArtifactConfig OutputArtifacts { get; init; } = new();
         public PreflightConfig Preflight { get; init; } = new();
+        public DenseBimNetConfig DenseBimNet { get; init; } = new();
 
         public SidecarConfig Sidecar { get; init; } = new();
 
@@ -86,8 +87,14 @@ namespace PointCloudEngine.Pipeline
             string? preflightArtifactPath = null;
             string pythonExecutable = "python";
             float preflightVoxelSize = 1.0f;
+            bool denseBimNetEnabled = false;
+            float denseBimNetVoxelSize = 0.02f;
+            int denseBimNetGridSize = 96;
+            float denseBimNetOverlap = 0.5f;
+            float denseBimNetConfidenceThreshold = 0.75f;
 
             Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
+            Uri denseBimNetEndpoint = new("http://localhost:8000/predict_bimnet_dense", UriKind.Absolute);
             string condaEnvName = "scan2bim";
             int sidecarPort = 8000;
             int healthPollIntervalSeconds = 2;
@@ -104,7 +111,13 @@ namespace PointCloudEngine.Pipeline
                 ref healthPollTimeoutSeconds,
                 ref exportMode,
                 ref tierAConfidenceThreshold,
-                ref preflightArtifactPath);
+                ref preflightArtifactPath,
+                ref denseBimNetEnabled,
+                ref denseBimNetEndpoint,
+                ref denseBimNetVoxelSize,
+                ref denseBimNetGridSize,
+                ref denseBimNetOverlap,
+                ref denseBimNetConfidenceThreshold);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -206,6 +219,25 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--bimnet-endpoint":
                         bimNetEndpoint = ParseAbsoluteUri(ReadNext(args, ref i, arg), arg);
+                        denseBimNetEndpoint = BuildDenseEndpointFrom(bimNetEndpoint);
+                        break;
+                    case "--dense-bimnet-blocks":
+                        denseBimNetEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--dense-bimnet-endpoint":
+                        denseBimNetEndpoint = ParseAbsoluteUri(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dense-bimnet-voxel-size":
+                        denseBimNetVoxelSize = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dense-bimnet-grid-size":
+                        denseBimNetGridSize = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dense-bimnet-overlap":
+                        denseBimNetOverlap = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--dense-bimnet-threshold":
+                        denseBimNetConfidenceThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
                     case "--conda-env":
                         condaEnvName = ReadNext(args, ref i, arg);
@@ -270,6 +302,12 @@ namespace PointCloudEngine.Pipeline
                 sidecarPort,
                 healthPollIntervalSeconds,
                 healthPollTimeoutSeconds);
+            ValidateDenseBimNetOptions(
+                denseBimNetEndpoint,
+                denseBimNetVoxelSize,
+                denseBimNetGridSize,
+                denseBimNetOverlap,
+                denseBimNetConfidenceThreshold);
 
             string normalizedInput = NormalizeInputFilePath(inputFile);
             string normalizedOutputDirectory = NormalizeOutputDirectory(outputDirectory);
@@ -332,6 +370,15 @@ namespace PointCloudEngine.Pipeline
                     PythonExecutable = pythonExecutable,
                     VoxelSize = preflightVoxelSize
                 },
+                DenseBimNet = new DenseBimNetConfig
+                {
+                    Enabled = denseBimNetEnabled,
+                    Endpoint = denseBimNetEndpoint,
+                    VoxelSizeM = denseBimNetVoxelSize,
+                    GridSize = denseBimNetGridSize,
+                    OverlapRatio = denseBimNetOverlap,
+                    ConfidenceThreshold = denseBimNetConfidenceThreshold
+                },
                 Sidecar = new SidecarConfig
                 {
                     BimNetEndpoint = bimNetEndpoint,
@@ -354,7 +401,13 @@ namespace PointCloudEngine.Pipeline
             ref int healthPollTimeoutSeconds,
             ref ExportMode exportMode,
             ref float tierAConfidenceThreshold,
-            ref string? preflightArtifactPath)
+            ref string? preflightArtifactPath,
+            ref bool denseBimNetEnabled,
+            ref Uri denseBimNetEndpoint,
+            ref float denseBimNetVoxelSize,
+            ref int denseBimNetGridSize,
+            ref float denseBimNetOverlap,
+            ref float denseBimNetConfidenceThreshold)
         {
             if (options == null)
             {
@@ -399,10 +452,44 @@ namespace PointCloudEngine.Pipeline
                 bimNetEndpoint = ParseAbsoluteUri(
                     options.Classification.BimNetEndpoint,
                     "classification.bimnet_endpoint");
+                denseBimNetEndpoint = BuildDenseEndpointFrom(bimNetEndpoint);
             }
             else if (yamlPortProvided && bimNetEndpoint.IsLoopback)
             {
                 bimNetEndpoint = BuildDefaultBimNetEndpoint(sidecarPort);
+                denseBimNetEndpoint = BuildDefaultDenseBimNetEndpoint(sidecarPort);
+            }
+
+            if (options.Classification?.DenseBimNetEnabled is bool denseEnabled)
+            {
+                denseBimNetEnabled = denseEnabled;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Classification?.DenseBimNetEndpoint))
+            {
+                denseBimNetEndpoint = ParseAbsoluteUri(
+                    options.Classification.DenseBimNetEndpoint,
+                    "classification.dense_bimnet_endpoint");
+            }
+
+            if (options.Classification?.DenseBimNetVoxelSizeM is float denseVoxelSize)
+            {
+                denseBimNetVoxelSize = denseVoxelSize;
+            }
+
+            if (options.Classification?.DenseBimNetGridSize is int denseGridSize)
+            {
+                denseBimNetGridSize = denseGridSize;
+            }
+
+            if (options.Classification?.DenseBimNetOverlapRatio is float denseOverlap)
+            {
+                denseBimNetOverlap = denseOverlap;
+            }
+
+            if (options.Classification?.DenseBimNetConfidenceThreshold is float denseThreshold)
+            {
+                denseBimNetConfidenceThreshold = denseThreshold;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Export?.Mode))
@@ -459,6 +546,21 @@ namespace PointCloudEngine.Pipeline
             return new Uri($"http://localhost:{port.ToString(CultureInfo.InvariantCulture)}/predict_bimnet", UriKind.Absolute);
         }
 
+        private static Uri BuildDefaultDenseBimNetEndpoint(int port)
+        {
+            return new Uri($"http://localhost:{port.ToString(CultureInfo.InvariantCulture)}/predict_bimnet_dense", UriKind.Absolute);
+        }
+
+        private static Uri BuildDenseEndpointFrom(Uri endpoint)
+        {
+            var builder = new UriBuilder(endpoint)
+            {
+                Path = "/predict_bimnet_dense",
+                Query = string.Empty
+            };
+            return builder.Uri;
+        }
+
         private static Uri ParseAbsoluteUri(string value, string optionName)
         {
             if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ||
@@ -501,6 +603,40 @@ namespace PointCloudEngine.Pipeline
             if (healthPollTimeoutSeconds <= 0)
             {
                 throw new ArgumentException("sidecar.health_poll_timeout_seconds must be greater than 0.");
+            }
+        }
+
+        private static void ValidateDenseBimNetOptions(
+            Uri endpoint,
+            float voxelSizeM,
+            int gridSize,
+            float overlapRatio,
+            float confidenceThreshold)
+        {
+            if (!endpoint.IsAbsoluteUri ||
+                (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new ArgumentException("--dense-bimnet-endpoint must be an absolute HTTP or HTTPS URI.");
+            }
+
+            if (!float.IsFinite(voxelSizeM) || voxelSizeM <= 0f)
+            {
+                throw new ArgumentException("--dense-bimnet-voxel-size must be greater than 0.");
+            }
+
+            if (gridSize <= 0)
+            {
+                throw new ArgumentException("--dense-bimnet-grid-size must be greater than 0.");
+            }
+
+            if (!float.IsFinite(overlapRatio) || overlapRatio < 0f || overlapRatio >= 1f)
+            {
+                throw new ArgumentException("--dense-bimnet-overlap must be in the range [0, 1).");
+            }
+
+            if (!float.IsFinite(confidenceThreshold) || confidenceThreshold < 0f || confidenceThreshold > 1f)
+            {
+                throw new ArgumentException("--dense-bimnet-threshold must be in the range [0, 1].");
             }
         }
 
@@ -692,6 +828,18 @@ namespace PointCloudEngine.Pipeline
         public string? BimNetEndpoint { get; set; }
 
         public string? PreflightArtifactPath { get; set; }
+
+        public bool? DenseBimNetEnabled { get; set; }
+
+        public string? DenseBimNetEndpoint { get; set; }
+
+        public float? DenseBimNetVoxelSizeM { get; set; }
+
+        public int? DenseBimNetGridSize { get; set; }
+
+        public float? DenseBimNetOverlapRatio { get; set; }
+
+        public float? DenseBimNetConfidenceThreshold { get; set; }
     }
 
     internal sealed class RuntimeExportOptions
@@ -767,6 +915,18 @@ namespace PointCloudEngine.Pipeline
         public bool WriteNormals { get; init; } = true;
         public bool WriteSegments { get; init; } = true;
         public bool WriteFeatureCsv { get; init; }
+    }
+
+    public sealed class DenseBimNetConfig
+    {
+        public bool Enabled { get; init; }
+        public Uri Endpoint { get; init; } = new("http://localhost:8000/predict_bimnet_dense", UriKind.Absolute);
+        public float VoxelSizeM { get; init; } = 0.02f;
+        public int GridSize { get; init; } = 96;
+        public float OverlapRatio { get; init; } = 0.5f;
+        public float ConfidenceThreshold { get; init; } = 0.75f;
+        public float BlockSizeM => VoxelSizeM * GridSize;
+        public float StrideM => BlockSizeM * (1.0f - OverlapRatio);
     }
 
     public sealed class SidecarConfig

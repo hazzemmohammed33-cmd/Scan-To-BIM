@@ -36,6 +36,7 @@ namespace PointCloudEngine.Pipeline
         public List<SegmentCluster>? Segments { get; set; }
         public IReadOnlyList<SegmentFeatures>? SegmentFeatures { get; set; }
         public IReadOnlyList<SegmentClassification>? SegmentClassifications { get; set; }
+        public DenseSemanticField? DenseSemanticField { get; set; }
         public string? ReducedCloudArtifactPath { get; set; }
         public string? PreflightReportPath { get; set; }
 
@@ -43,6 +44,7 @@ namespace PointCloudEngine.Pipeline
         public bool SidecarAvailable { get; set; }
         public bool TierADisabledForRun { get; set; }
         public int TierAConsecutiveFailures { get; set; }
+        public bool DenseBimNetUnavailableForRun { get; set; }
 
         public List<StageExecutionMetric> StageMetrics { get; } = new();
 

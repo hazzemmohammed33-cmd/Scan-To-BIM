@@ -689,6 +689,31 @@ Reduced cloud
 Decision rule:
 
 - If dense block BIM-Net improves wall/floor/ceiling labelling without creating unusable fragmentation, promote it from experimental semantic prior to active Tier-A.
+
+## Implemented Dense BIM-Net Block Path
+
+The dense block path is now wired behind `--dense-bimnet-blocks`.
+
+When enabled, the pipeline:
+
+1. Builds overlapping `96 x 96 x 96` occupancy blocks from the reduced cloud.
+2. Uses `0.02 m` voxels, so each block covers `1.92 m`.
+3. Uses 50% overlap, so neighboring blocks stride by `0.96 m`.
+4. Calls `POST /predict_bimnet_dense` for per-voxel labels and confidences.
+5. Merges overlapping predictions by confidence-weighted voting.
+6. Projects merged labels back to reduced-cloud points and existing segments.
+7. Groups wall/floor/ceiling dense predictions into deterministic semantic candidates.
+8. Routes low-confidence, uncovered, unknown, deferred door/window/stair, and HVAC-like regions to Tier-B geometry or reviewer attention.
+
+This is not final IFC/Revit reconstruction. It is a semantic candidate and QA layer that tests whether dense BIM-Net can produce better architectural evidence than the old per-segment Tier-A call.
+
+Generated dense QA artifacts:
+
+- `*_dense_semantic_field.json`
+- `*_dense_semantic_labels.xyz`
+- `*_dense_residual_routing.json`
+
+Door, window, and stair predictions are preserved as deferred QA labels. They are not mapped to `Clutter` in the dense semantic field, and they are not promoted to final handoff classes until the downstream IFC/Revit scope owns them.
 - If it remains unstable, keep the geometric pipeline as the backbone and use BIM-Net only for diagnostics or retire it from the active path.
 
 ## Useful Debug Commands

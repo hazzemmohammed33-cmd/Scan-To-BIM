@@ -7,6 +7,65 @@ namespace PointCloudEngine.Classification
     /// </summary>
     public static class BimNetLabelMapper
     {
+        public static string ToDenseLabel(int classId)
+        {
+            return classId switch
+            {
+                0 => "Wall",
+                1 => "Floor",
+                2 => "Ceiling",
+                3 => "Door",
+                4 => "Window",
+                5 => "Beam",
+                6 => "Column",
+                7 => "Stair",
+                _ => "Unknown"
+            };
+        }
+
+        public static bool IsDeferredDenseArchitecture(string label)
+        {
+            return label.Equals("Door", StringComparison.OrdinalIgnoreCase) ||
+                   label.Equals("Window", StringComparison.OrdinalIgnoreCase) ||
+                   label.Equals("Stair", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool TryMapDensePromotedLabel(string label, out SegmentLabel segmentLabel)
+        {
+            if (label.Equals("Wall", StringComparison.OrdinalIgnoreCase))
+            {
+                segmentLabel = SegmentLabel.Wall;
+                return true;
+            }
+
+            if (label.Equals("Floor", StringComparison.OrdinalIgnoreCase))
+            {
+                segmentLabel = SegmentLabel.Floor;
+                return true;
+            }
+
+            if (label.Equals("Ceiling", StringComparison.OrdinalIgnoreCase))
+            {
+                segmentLabel = SegmentLabel.Ceiling;
+                return true;
+            }
+
+            if (label.Equals("Beam", StringComparison.OrdinalIgnoreCase))
+            {
+                segmentLabel = SegmentLabel.Beam;
+                return true;
+            }
+
+            if (label.Equals("Column", StringComparison.OrdinalIgnoreCase))
+            {
+                segmentLabel = SegmentLabel.Column;
+                return true;
+            }
+
+            segmentLabel = SegmentLabel.Unknown;
+            return false;
+        }
+
         public static bool TryMap(int classId, out SegmentLabel label)
         {
             switch (classId)

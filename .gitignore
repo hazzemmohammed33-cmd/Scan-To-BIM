@@ -33,6 +33,9 @@ mcp_config.json
 *_segment_features.csv
 *_segment_classifications.csv
 *_semantic_labels.xyz
+*_dense_semantic_field.json
+*_dense_semantic_labels.xyz
+*_dense_residual_routing.json
 *_preflight.json
 
 # Python
