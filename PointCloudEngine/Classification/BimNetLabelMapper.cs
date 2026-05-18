@@ -23,6 +23,41 @@ namespace PointCloudEngine.Classification
             };
         }
 
+        public static string ToDenseLabel(int classId, System.Collections.Generic.IReadOnlyDictionary<int, string>? classNames)
+        {
+            if (classNames == null || !classNames.TryGetValue(classId, out string? className))
+            {
+                return ToDenseLabel(classId);
+            }
+
+            return NormalizeDenseClassName(className);
+        }
+
+        private static string NormalizeDenseClassName(string className)
+        {
+            string normalized = className.Trim().ToLowerInvariant();
+            return normalized switch
+            {
+                "wall" => "Wall",
+                "floor" => "Floor",
+                "roof" => "Ceiling",
+                "ceiling" => "Ceiling",
+                "beam" => "Beam",
+                "column" => "Column",
+                "door" => "Door",
+                "window" => "Window",
+                "stair" => "Stair",
+                "stairs" => "Stair",
+                "clutter" => "Clutter",
+                "table" => "Clutter",
+                "chair" => "Clutter",
+                "sofa" => "Clutter",
+                "bookcase" => "Clutter",
+                "board" => "Clutter",
+                _ => "Unknown"
+            };
+        }
+
         public static bool IsDeferredDenseArchitecture(string label)
         {
             return label.Equals("Door", StringComparison.OrdinalIgnoreCase) ||

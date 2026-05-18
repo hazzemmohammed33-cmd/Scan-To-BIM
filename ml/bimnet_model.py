@@ -90,8 +90,15 @@ class SepInvRes(nn.Module):
 class BIMNet(nn.Module):
     """Voxel BIM-Net / BIM-Net++ style 3D CNN (binary occupancy in, class logits out)."""
 
-    def __init__(self, num_classes: int = 8) -> None:
+    def __init__(self, num_classes: int = 8, channel_variant: str = "default") -> None:
         super().__init__()
+        if channel_variant == "s3dis":
+            conv2_out = 16
+            conv3_out = 32
+        else:
+            conv2_out = 32
+            conv3_out = 16
+
         self.conv0 = SepConv(1, 16, 7)
         self.pool = nn.MaxPool3d(3, 2, padding=1)
 
@@ -101,15 +108,15 @@ class BIMNet(nn.Module):
 
         self.rn2 = SepInvRes(8, 48)
         self.bn2 = nn.InstanceNorm3d(8)
-        self.conv2 = SepConv(8, 32, 7)
+        self.conv2 = SepConv(8, conv2_out, 7)
 
-        self.rn3 = SepInvRes(32, 96)
-        self.bn3 = nn.InstanceNorm3d(32)
-        self.conv3 = SepConv(32, 16, 7)
+        self.rn3 = SepInvRes(conv2_out, 96)
+        self.bn3 = nn.InstanceNorm3d(conv2_out)
+        self.conv3 = SepConv(conv2_out, conv3_out, 7)
 
-        self.rn4 = SepInvRes(16, 64)
-        self.bn4 = nn.InstanceNorm3d(16)
-        self.conv4 = SepConv(16, 128, 7)
+        self.rn4 = SepInvRes(conv3_out, 64)
+        self.bn4 = nn.InstanceNorm3d(conv3_out)
+        self.conv4 = SepConv(conv3_out, 128, 7)
 
         self.out = SepConv(128, num_classes, 3)
         self.relu = nn.ReLU()

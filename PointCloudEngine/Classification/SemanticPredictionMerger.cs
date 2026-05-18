@@ -50,7 +50,7 @@ namespace PointCloudEngine.Classification
                 }
 
                 VoteBucket winner = votes.WinningBucket();
-                string label = BimNetLabelMapper.ToDenseLabel(winner.ClassId);
+                string label = BimNetLabelMapper.ToDenseLabel(winner.ClassId, votes.ClassNames);
                 float confidence = winner.AverageConfidence;
 
                 var record = new DensePointSemanticRecord
@@ -158,7 +158,7 @@ namespace PointCloudEngine.Classification
 
                     if (!votesByPoint.TryGetValue(pointIndex, out PointVotes? votes))
                     {
-                        votes = new PointVotes();
+                    votes = new PointVotes(prediction.ClassNames);
                         votesByPoint[pointIndex] = votes;
                     }
 
@@ -353,6 +353,13 @@ namespace PointCloudEngine.Classification
         private sealed class PointVotes
         {
             private readonly Dictionary<int, VoteBucket> _buckets = new();
+
+            public PointVotes(IReadOnlyDictionary<int, string>? classNames)
+            {
+                ClassNames = classNames;
+            }
+
+            public IReadOnlyDictionary<int, string>? ClassNames { get; }
 
             public int TotalVoteCount { get; private set; }
 

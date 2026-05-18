@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -35,9 +36,22 @@ DEFAULT_NUM_CLASSES = 8
 
 _model: Optional[nn.Module] = None
 _device: torch.device = torch.device("cpu")
+_class_names: dict[str, str] = {
+    "0": "wall",
+    "1": "floor",
+    "2": "roof",
+    "3": "door",
+    "4": "window",
+    "5": "beam",
+    "6": "column",
+    "7": "stair",
+}
 
 
 def _weights_path() -> Path:
+    override = os.environ.get("BIMNET_WEIGHTS_PATH")
+    if override:
+        return Path(override).expanduser().resolve()
     return Path(__file__).resolve().parent / WEIGHTS_REL
 
 
@@ -46,6 +60,18 @@ def _sha256sums_path() -> Path:
 
 
 def _read_expected_digest(weights_path: Path) -> Optional[str]:
+    override_digest = os.environ.get("BIMNET_WEIGHTS_SHA256")
+    if override_digest:
+        return override_digest.strip().lower()
+
+    if os.environ.get("BIMNET_WEIGHTS_PATH"):
+        logger.warning(
+            "BIMNET_WEIGHTS_PATH override is set for %s; continuing without SHA-256 validation. "
+            "Set BIMNET_WEIGHTS_SHA256 to enforce checksum validation.",
+            weights_path,
+        )
+        return None
+
     sums_path = _sha256sums_path()
     if not sums_path.is_file():
         logger.warning("Checksum metadata missing at %s; continuing without SHA-256 validation.", sums_path)
@@ -117,6 +143,45 @@ def _infer_num_classes(state: dict[str, torch.Tensor]) -> int:
     return DEFAULT_NUM_CLASSES
 
 
+def _class_names_for(num_classes: int) -> dict[str, str]:
+    if num_classes == 13:
+        return {
+            "0": "ceiling",
+            "1": "floor",
+            "2": "wall",
+            "3": "beam",
+            "4": "column",
+            "5": "window",
+            "6": "door",
+            "7": "table",
+            "8": "chair",
+            "9": "sofa",
+            "10": "bookcase",
+            "11": "board",
+            "12": "clutter",
+        }
+
+    return {
+        "0": "wall",
+        "1": "floor",
+        "2": "roof",
+        "3": "door",
+        "4": "window",
+        "5": "beam",
+        "6": "column",
+        "7": "stair",
+    }
+
+
+def _infer_channel_variant(state: dict[str, torch.Tensor]) -> str:
+    conv2 = state.get("conv2.proj.weight")
+    conv3 = state.get("conv3.proj.weight")
+    if conv2 is not None and conv3 is not None:
+        if int(conv2.shape[0]) == 16 and int(conv3.shape[0]) == 32:
+            return "s3dis"
+    return "default"
+
+
 def _unwrap_checkpoint(raw: Any) -> tuple[Optional[dict[str, torch.Tensor]], Optional[nn.Module]]:
     """Return (state_dict, full_module) if the file contained a saved ``nn.Module``."""
     if isinstance(raw, nn.Module):
@@ -158,6 +223,7 @@ def _verify_forward(net: nn.Module, device: torch.device) -> bool:
 
 
 def _load_model() -> Optional[nn.Module]:
+    global _class_names
     path = _weights_path()
     if not path.is_file():
         logger.warning("Weights file missing at %s — /predict_bimnet will return 503.", path)
@@ -190,7 +256,9 @@ def _load_model() -> Optional[nn.Module]:
         return None
 
     num_classes = _infer_num_classes(state)
-    net = BIMNet(num_classes=num_classes)
+    channel_variant = _infer_channel_variant(state)
+    _class_names = _class_names_for(num_classes)
+    net = BIMNet(num_classes=num_classes, channel_variant=channel_variant)
     try:
         net.load_state_dict(state, strict=True)
     except RuntimeError as ex:
@@ -213,6 +281,7 @@ def _load_model() -> Optional[nn.Module]:
         device,
         num_classes,
     )
+    logger.info("BIM-Net channel variant: %s.", channel_variant)
     return net
 
 
@@ -411,14 +480,5 @@ def predict_bimnet_dense(body: PredictDenseBimNetRequest) -> dict[str, Any]:
         "block_id": body.block_id,
         "labels": pred.squeeze(0).to(dtype=torch.int64).cpu().tolist(),
         "confidences": conf.squeeze(0).to(dtype=torch.float32).cpu().tolist(),
-        "class_names": {
-            "0": "wall",
-            "1": "floor",
-            "2": "roof",
-            "3": "door",
-            "4": "window",
-            "5": "beam",
-            "6": "column",
-            "7": "stair",
-        },
+        "class_names": _class_names,
     }
