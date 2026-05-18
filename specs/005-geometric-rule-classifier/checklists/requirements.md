@@ -2,6 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning  
 **Created**: 2026-05-17  
+**Revised**: 2026-05-19
 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
@@ -11,7 +12,7 @@
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
-**Notes**: The Research-Informed Workflow table names literature methods (RANSAC, region growing) as traceability to sources, not as mandated implementation stack. Stage contracts are behavioral, not code-level.
+**Notes**: The Research-Informed Workflow table and Method Reference Registry name literature-backed methods because the user explicitly requested method references in the spec. Requirements remain framed as pipeline behavior and artifact expectations.
 
 ## Requirement Completeness
 
@@ -34,6 +35,8 @@
 ## Validation Summary
 
 **Iteration 1 (2026-05-17)**: All items pass. Clarifications resolved in-session (geometric-primary, v1 scope, class vocabulary). Spec ready for `/speckit-plan`.
+
+**Iteration 2 (2026-05-19)**: Spec updated from research notes to include cleaning/downsampling, deterministic segmentation, color features, registration/layout reconstruction, rule-based MEP candidates, Revit/BIM handoff, and method-level references. Checklist remains passing.
 
 ## Notes
 

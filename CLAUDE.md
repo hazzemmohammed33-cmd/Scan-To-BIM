@@ -83,5 +83,5 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/002-tier-b-preflight-classifier/plan.md`
+Current Spec Kit spec: `specs/005-geometric-rule-classifier/spec.md`
 <!-- SPECKIT END -->

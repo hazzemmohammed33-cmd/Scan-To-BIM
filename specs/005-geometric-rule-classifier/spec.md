@@ -2,165 +2,280 @@
 
 **Feature Branch**: `005-geometric-rule-classifier`  
 **Created**: 2026-05-17  
+**Revised**: 2026-05-19
 **Status**: Draft  
-**Input**: User description: "Review the researches and determine a complete workflow for the geometric rule segmenter and classifier (literature in D:\ITI\pco data\researches\md)."
+**Input**: User description: "Review the researches and determine a complete workflow for the geometric rule segmenter and classifier (literature in D:\ITI\pco data\researches\md), prioritizing newer research while using older papers for foundational concepts."
 
 ## Clarifications
 
 ### Session 2026-05-17
 
 - Q: Should geometric rules replace learned BIM-Net for architectural classes, or only serve as fallback? -> A: Geometric rules become the **primary** architectural classification path when this feature is enabled; learned prediction may remain optional for comparison but does not own final architectural labels.
-- Q: What is in scope for v1 versus later phases? -> A: v1 covers scan-quality gating, geometric preprocessing, part/instance segmentation, per-segment geometric features, rule-based labeling to the existing BIM vocabulary, residual routing, and reviewer artifacts. Full spatial room/storey segmentation, opening detection, MEP/plumbing, and parametric IFC element reconstruction are **out of scope** for v1.
-- Q: Which semantic classes must v1 support? -> A: Wall, floor, ceiling, beam, column, stair, door, window, clutter, and unknown—aligned with current pipeline handoff vocabulary. Door, window, and stair may be marked as deferred or low-confidence when geometry alone cannot support them.
+- Q: What is in scope for v1 versus later phases? -> A: v1 covers scan-quality gating, geometric preprocessing, part/instance segmentation, per-segment geometric features, rule-based labeling to the existing BIM vocabulary, residual routing, and reviewer artifacts. Full spatial room/storey segmentation, opening detection, MEP/plumbing, and parametric IFC element reconstruction were initially out of scope.
+- Q: Which semantic classes must v1 support? -> A: Wall, floor, ceiling, beam, column, stair, door, window, clutter, and unknown, aligned with current pipeline handoff vocabulary. Door, window, and stair may be marked as deferred or low-confidence when geometry alone cannot support them.
+
+### Session 2026-05-19
+
+- Q: Should this feature still avoid learned semantic models? -> A: Yes. There is no time or labeled data for model training; deep-learning papers may only contribute non-trained ideas such as quality metrics, voxelization, topology, or evaluation patterns.
+- Q: Which research areas are now highest priority? -> A: Data cleaning/downsampling, deterministic segmentation, layout/registration through plane and line extraction, Revit/BIM integration, and rule-based MEP/plumbing candidates where research supports them.
+- Q: Should point color be included as a segmentation/classification feature? -> A: Yes. RGB/intensity must be preserved and exposed to rules/review, especially for separating doors/openings from walls.
+- Q: Should the spec cite references for implemented methods? -> A: Yes. Every method that this feature asks the implementation to use must list a supporting reference and DOI where available.
+- Q: Does the 2026-05-19 research update expand the original v1 scope? -> A: Yes. Layout reconstruction and BIM/Revit handoff contracts are promoted into this feature's specification. MEP/HVAC remains candidate-level and review-safe, not a promise of complete automated MEP modeling.
 
 ## Research-Informed Workflow (Target Behavior)
 
-The following end-to-end workflow synthesizes indoor scan-to-BIM literature (review papers plus implementation studies: Jung 2014 semi-automatic RANSAC + morphological refinement; VOX2BIM+ storey/room voxel segmentation + wall reconstruction; Macher/Dimitrov region-growing bases; Tran shape-grammar indoor modeling; Bassier wall reconstruction; Thomson progress recognition) and maps them onto what the pipeline already does today.
+The workflow below synthesizes the newer 2024-2026 review/layout notes with older foundational scan-to-BIM papers. Newer sources are weighted more strongly for active stage ordering and layout decisions; older sources provide algorithmic foundations.
 
 | Stage | Purpose | Literature pattern | Pipeline outcome |
 | ----- | ------- | ------------------ | ---------------- |
-| 1. Ingest and quality gate | Reject or flag scans that cannot support reliable geometry | Pre-processing and quality assessment in indoor workflows | Scan passes or fails with actionable diagnostics; floor/ceiling height bands available for later rules |
-| 2. Geometric preprocessing | Normalize density, remove outliers, estimate orientation | Standard pre-segmentation in RANSAC/RGA papers | Reduced, analysis-ready point cloud with consistent normals |
-| 3. Scene structure (optional, post-v1) | Separate storeys or rooms before element labeling | VOX2BIM+ storey peaks; spatial morphology/RGA paths | Not required for v1; documented as future enhancement |
-| 4. Part and instance segmentation | Group points into candidate building elements | Region growing, RANSAC planes, coplanar merge | Segments with stable IDs suitable for feature extraction |
-| 5. Geometric feature extraction | Describe each segment's shape and orientation | PCA eigenfeatures, planarity, extent, height | Per-segment feature record linked to segment ID |
-| 6. Rule-based classification | Assign BIM-oriented labels from geometry and scene context | Instance rules using height, normal, slenderness, Z-bands | Segment-level labels with confidence and rule provenance |
-| 7. Point-level semantic propagation | Spread segment labels to points for QA and downstream use | Segment-to-point mapping in current artifacts | Colored semantic point cloud and classification table |
-| 8. Residual routing | Handle unknown, clutter, low-confidence, and out-of-scope regions | Clutter/HVAC split in hybrid pipelines | Explicit residual flags; HVAC remains on geometric path, not learned |
-| 9. Reviewer artifacts and handoff | Enable human validation before BIM modeling | Semi-automatic BIM: geometry first, manual BIM second | CSV classifications, semantic labels, routing summary suitable for QA |
+| 1. Ingest and quality gate | Reject or flag scans that cannot support reliable geometry | Indoor scan-to-BIM reviews; VOX2BIM+ vertical/voxel concepts | Scan passes/fails with diagnostics; floor/ceiling height bands available |
+| 2. Cleaning and downsampling | Remove noise and normalize density | Statistical/radius/conditional filters; voxel-grid downsampling | Cleaned/reduced point cloud with counts, parameters, and method references |
+| 3. Feature preservation | Keep geometry and appearance evidence | PCA normals/eigenfeatures; color-aware door detection | XYZ, normals, PCA features, roughness/curvature, RGB/intensity available to rules |
+| 4. Part and instance segmentation | Group points into candidate elements | Adaptive region growing, RANSAC shape fitting, coplanar merge | Segments/candidates with stable IDs and source provenance |
+| 5. Layout and registration | Align source scans/BIM references and reconstruct architectural structure | ICP refinement, optional image-feature matching, Cloud2BIM slab/storey/wall/zone/opening flow, plane detection, surface fitting, wall extraction, iterative RANSAC line segmentation | Registration transforms, wall/floor/ceiling candidates, storey/zone/opening candidates, vector layout/topology artifacts |
+| 6. Rule-based classification | Assign BIM-oriented labels from geometry, context, and color evidence | Z-bands, normal/extent rules, color/topology review rules | Segment/candidate labels with confidence, rule provenance, and residual status |
+| 7. Rule-based MEP candidates | Extract visible pipe/duct candidates without learning | Plumbing pipeline rules, cylinder fitting, endpoint/elbow inference | Pipe/duct/elbow candidates with fit metrics or `review_required` status |
+| 8. Revit/BIM handoff | Prepare candidates for BIM tools | Rule-based geometry-to-BIM mapping; IFC/Revit-ready metadata | `segments.json`, `layout_graph.json`, `bim_handoff.json`, optional IFC/Revit QA |
+| 9. Reviewer artifacts | Make failures and uncertainty visible | Semi-automatic scan-to-BIM verification | Semantic point cloud, classification table, residual summaries, topology warnings |
 
-This feature specifies **what** that workflow must deliver for operators and downstream BIM preparation—not **how** each algorithm is coded.
+This feature specifies what the workflow must deliver for operators and downstream BIM preparation. The implementation should use deterministic code or deterministic scripts, not manual agent-only processing.
+
+## Method Reference Registry
+
+Every implemented method in this feature must emit a method/reference ID that resolves to this registry.
+
+| Method ID | Method Required by Spec | Reference |
+| --- | --- | --- |
+| `clean.statistical_outlier` | Statistical filtering for local-density noise removal | Li et al. 2021, DOI `10.3390/info12060235`; Yerokhin et al. 2018 F-transform filtering, DOI not available in local notes |
+| `clean.radius_outlier` | Radius filtering for sparse isolated points, with octree density variant for large scans | Szutor and Zichar 2023, DOI `10.3390/data8100149`; Li et al. 2021, DOI `10.3390/info12060235` |
+| `clean.conditional_passthrough` | Conditional/pass-through filtering by bounds or explicit predicates | Li et al. 2021, DOI `10.3390/info12060235` |
+| `downsample.voxel_grid` | Voxel-grid downsampling with representative points | Truong-Hong and Lindenbergh 2022, DOI `10.1016/j.aei.2021.101490`; Kang et al. 2020 review, DOI `10.3390/ijgi9050330` |
+| `segment.adaptive_region_growing` | Region growing with normals, roughness/curvature, connectivity, and local adaptive thresholds | Dimitrov and Golparvar-Fard 2015, DOI `10.1016/j.autcon.2014.12.015`; Macher et al. 2015, DOI `10.5194/isprsannals-II-5-W3-191-2015`; Poux et al. 2022, DOI `10.1016/j.autcon.2022.104250` |
+| `features.pca_normals` | PCA normal estimation and eigenfeature descriptors | Dimitrov and Golparvar-Fard 2015, DOI `10.1016/j.autcon.2014.12.015`; Thomson and Boehm 2015, DOI `10.3390/rs70911753` |
+| `features.color_rgb_intensity` | RGB/intensity preservation and color-aware review/classification | Quintana et al. 2018, DOI `10.1016/j.autcon.2017.10.016` |
+| `features.multiscale_curvature_roughness` | Multi-scale roughness/curvature descriptors for detailed architectural/structural and MEP-rich scenes | Dimitrov and Golparvar-Fard 2015, DOI `10.1016/j.autcon.2014.12.015` |
+| `layout.z_band_quality` | Floor/ceiling/storey inference by vertical distribution or voxelized cuts | Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; VOX2BIM+ 2023 local notes, DOI not recorded |
+| `layout.cloud2bim_slab_detection` | Slab detection using Z histogram peaks, horizontal-surface candidates, slab top/bottom/thickness, and polygon hull extraction | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `slab_detection_flowchart.mmd` |
+| `layout.cloud2bim_storey_split` | Storey segmentation between detected slab bounds with tolerance offsets | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `point_cloud_story_segmentation_flowchart.mmd` |
+| `layout.plane_surface_fit` | Plane detection and surface fitting for walls, floors, ceilings | Schnabel et al. 2007, DOI `10.1111/j.1467-8659.2007.01016.x`; Kang et al. 2020 review, DOI `10.3390/ijgi9050330` |
+| `layout.wall_vertical_distribution` | Wall extraction by vertical continuity and clutter rejection | Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238` |
+| `layout.cloud2bim_wall_contours` | Storey-level wall extraction from height-banded 2D histograms, morphology, contours, line segments, colinear merging, parallel grouping, wall axes/thicknesses, and intersection adjustment | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_walls_flowchart.mmd` |
+| `layout.iterative_ransac_lines` | 2D wall projection, iterative RANSAC line segmentation, merging, topology restoration | Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; Tsai 1994, DOI `10.1016/0031-3203(94)90115-5` |
+| `layout.cloud2bim_zone_boundaries` | Zone/space candidates from processed wall centerlines, snapping distance, space boundaries, space dimensions, and segments-in-space adjustment | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_zones_flowchart.mmd` |
+| `layout.opening_gap_candidates` | Opening/door candidates from wall faces, projected wall points, x/z histograms, width/height/aspect thresholds, and color/depth evidence; review-first, not automatic final door modeling | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_openings_flowchart.mmd`; Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; Quintana et al. 2018, DOI `10.1016/j.autcon.2017.10.016` |
+| `registration.icp_refinement` | Deterministic rigid registration refinement for multi-scan or scan-to-reference alignment | Rusinkiewicz and Levoy 2001, DOI not available in local notes; Besl and McKay 1992, DOI `10.1117/12.57955` |
+| `registration.image_feature_matching` | Optional RGB/photo-assisted registration using SIFT/SURF feature matching when source imagery exists | Lowe 2004, DOI `10.1023/B:VISI.0000029664.99615.94`; Bay et al. 2008, DOI `10.1016/j.cviu.2007.09.014` |
+| `mep.pipe_cylinder_fit` | Pipe candidates using region growing plus RANSAC cylinder fitting | Kang et al. 2020, DOI `10.3390/app10217422`; Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Schnabel et al. 2007, DOI `10.1111/j.1467-8659.2007.01016.x` |
+| `mep.normal_region_growing_pipe` | Pipe extraction using normal-based region growing and cylindrical surface fitting | Kawashima, Kanai, and Date 2014, DOI `10.7315/jcde.2014.002` |
+| `mep.centerline_component_rules` | Pipeline component segmentation into straight pipes, elbows, reducers, and tees from centerlines/radii | Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Qiu, Zhou, and Neumann 2014, DOI `10.1007/978-3-319-10578-9_2` |
+| `mep.duct_obb_fit` | Rectangular duct candidates using elongated OBB/profile rules | Kang et al. 2020, DOI `10.3390/app10217422`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615` |
+| `mep.endpoint_elbow_rules` | Endpoint proximity, direction, and intersection rules for pipe/elbow candidates | Kang et al. 2020, DOI `10.3390/app10217422` |
+| `bim.rule_mapping` | Mapping geometric candidates to BIM object type/properties | Kang et al. 2020, DOI `10.3390/app10217422`; Jung et al. 2014, DOI `10.1016/j.autcon.2014.02.021` |
+| `bim.dynamo_revit_reconstruction` | Dynamo/Revit reconstruction from point-cloud-derived candidate geometry | Rocha and Mateus 2024, DOI `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024, DOI `10.3390/ijgi13020054` |
+| `bim.ifc_revit_handoff` | IFC/Revit-ready handoff with placement, category, dimensions, and provenance | Jung et al. 2014, DOI `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015, DOI `10.3390/rs70911753`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024, DOI `10.3390/app14104078` |
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Run Deterministic Architectural Classification (Priority: P1)
+### User Story 1 - Clean and Downsample Point Clouds (Priority: P1)
 
-As a scan-to-BIM operator, I want to classify indoor scan segments using geometry and documented rules alone, so that architectural labels do not depend on a learned model being installed or healthy.
+As a scan-to-BIM operator, I want configurable cleaning and downsampling before segmentation so that noise, isolated points, and excessive density do not destabilize geometric extraction.
 
-**Why this priority**: The project's constitution requires a shippable offline path. Architectural labeling must remain usable when learned sidecars are absent or untrusted.
+**Why this priority**: Segmentation, layout, and BIM handoff are only as reliable as the cloud handed to them.
 
-**Independent Test**: Run classification on a representative indoor room with learned prediction disabled and verify segment labels and semantic point artifacts are produced with only geometric inputs.
+**Independent Test**: Run a representative indoor scan through statistical filtering, radius filtering, conditional filtering, and voxel-grid downsampling; verify cleaned/reduced artifacts and a cleaning report with method IDs.
 
 **Acceptance Scenarios**:
 
-1. **Given** a reduced indoor scan that passes quality gate, **When** geometric classification runs, **Then** every segment receives a label from the supported BIM vocabulary or an explicit unknown/clutter residual label.
-2. **Given** preflight has established floor and ceiling height bands, **When** a horizontal segment lies near the floor band with floor-like geometry, **Then** it is labeled as floor with documented confidence.
-3. **Given** a vertical segment with wall-like normal and extent, **When** rules are applied, **Then** it is labeled as wall unless residual conditions apply.
+1. **Given** a scan with isolated outliers, **When** statistical filtering runs, **Then** removed point counts and parameters are recorded with `clean.statistical_outlier`.
+2. **Given** sparse floating noise, **When** radius filtering runs, **Then** points without enough neighbors inside the configured radius are removed and counted with `clean.radius_outlier`.
+3. **Given** explicit ROI or pass-through bounds, **When** conditional filtering runs, **Then** excluded points are removed and the predicate is recorded with `clean.conditional_passthrough`.
+4. **Given** a dense scan, **When** voxel-grid downsampling runs, **Then** a reduced cloud is written while preserving RGB/intensity fields when present and recording `downsample.voxel_grid`.
 
 ---
 
-### User Story 2 - Understand and Audit Rule Decisions (Priority: P1)
+### User Story 2 - Run Deterministic Segmentation and Classification (Priority: P1)
 
-As a pipeline reviewer, I want to see why each segment received its label, so that I can trust or challenge classifications before BIM modeling.
+As a scan-to-BIM operator, I want to segment and classify indoor scan regions using geometry, color evidence, and documented rules alone, so that architectural labels do not depend on a learned model.
 
-**Why this priority**: Rule-based systems fail operationally when decisions are opaque. Literature semi-automatic paths assume human verification.
+**Why this priority**: The project needs a shippable offline path and does not have training data/time for a learned classifier.
 
-**Independent Test**: Open segment classification output for a test scan and confirm each segment row includes label, confidence, and enough decision context to explain the outcome without rerunning the pipeline.
+**Independent Test**: Run segmentation/classification on a representative indoor room with learned prediction disabled and verify segment labels, feature records, and semantic point artifacts are produced.
 
 **Acceptance Scenarios**:
 
-1. **Given** segment classification completes, **When** a reviewer opens the classification table, **Then** each segment shows its assigned class and a confidence or decision tier.
-2. **Given** a segment is marked unknown or clutter, **When** the reviewer inspects routing output, **Then** the reason category (e.g., low confidence, failed quality, out-of-scope geometry) is identifiable.
-3. **Given** semantic point labels are generated, **When** visualized in QA, **Then** point colors match segment-level decisions for classified segments.
+1. **Given** a cleaned indoor scan that passes quality gate, **When** geometric classification runs, **Then** every segment receives a supported BIM label or explicit unknown/clutter/review residual label.
+2. **Given** floor and ceiling height bands, **When** a horizontal segment lies near the floor band with floor-like geometry, **Then** it is labeled floor with documented confidence and method references.
+3. **Given** a vertical planar segment with wall-like normal and extent, **When** rules are applied, **Then** it is labeled wall unless residual conditions apply.
+4. **Given** colored points, **When** adjacent regions have similar geometry but different RGB/intensity distributions, **Then** color evidence is preserved for rule evaluation or review flags.
 
 ---
 
-### User Story 3 - Preserve Quality Gates and Residual Paths (Priority: P2)
+### User Story 3 - Reconstruct Architectural Layout From Geometry (Priority: P1)
 
-As a project owner, I want weak scans and ambiguous regions routed to explicit residuals instead of forced labels, so that downstream BIM work does not start from misleading semantics.
+As a BIM modeler, I want walls, floors, ceilings, and layout lines reconstructed through traditional geometry so that BIM handoff starts from interpretable surfaces and topology.
 
-**Why this priority**: Indoor literature emphasizes preprocessing and segmentation quality as dominant error sources; fail-fast behavior matches project constitution.
+**Why this priority**: The layout/registration research is the strongest and most important part of this phase.
 
-**Independent Test**: Run classification on a scan that fails or barely passes quality thresholds and on a scan with deliberate ambiguous segments; verify failures or residual routing behave as documented.
+**Independent Test**: Run registration/layout reconstruction on a room scan and verify any required transforms, floor/ceiling bands, wall planes, projected 2D line segments, topology restoration, and fit metrics.
 
 **Acceptance Scenarios**:
 
-1. **Given** a scan fails mandatory quality gate, **When** classification is requested, **Then** the pipeline stops with clear diagnostics rather than emitting confident architectural labels.
-2. **Given** a segment matches no rule with sufficient confidence, **When** classification completes, **Then** it is labeled unknown or clutter and included in residual routing artifacts.
-3. **Given** regions are designated HVAC or out-of-scope for architectural rules, **When** final routing is applied, **Then** they are not promoted to architectural handoff classes in this feature.
+1. **Given** floor and ceiling point distributions, **When** Z-band detection runs, **Then** candidate bands are found or the run fails with clear quality diagnostics.
+2. **Given** wall-like points, **When** plane detection and surface fitting run, **Then** wall/floor/ceiling candidates include plane equations, support counts, residual metrics, and source IDs.
+3. **Given** projected wall points, **When** iterative RANSAC line segmentation runs, **Then** vector line segments are produced with endpoints, support points, merge decisions, and method references.
+4. **Given** non-Manhattan or incomplete rooms, **When** topology restoration runs, **Then** unsupported gaps remain warnings rather than being forced into false closed polygons.
+5. **Given** multiple registered scans or an optional reference model, **When** registration is requested, **Then** the output includes transform matrices, fit/error metrics, source IDs, and `registration.icp_refinement` or `registration.image_feature_matching` as applicable.
+6. **Given** a multi-storey or slab-rich scan, **When** Cloud2BIM-style slab/storey extraction runs, **Then** slab candidates include polygon hull, bottom Z, thickness, source points, and method references, and storey point clouds are bounded between adjacent slabs.
+7. **Given** extracted wall centerlines, **When** zone extraction runs, **Then** space candidates include vertices, height, storey, source walls, snapping parameters, and method references.
+8. **Given** wall faces with possible doors/windows, **When** opening detection runs, **Then** opening candidates include width, height, type, wall reference, histogram thresholds, and review/final status.
 
 ---
 
-### User Story 4 - Compare Against Optional Learned Path (Priority: P3)
+### User Story 4 - Generate Rule-Based MEP/HVAC Candidates (Priority: P2)
 
-As a researcher evaluating methods, I want to run geometric classification as the authoritative path while optionally retaining learned output for comparison, so that we can measure whether rules meet or exceed learned quality on benchmark rooms.
+As a pipeline reviewer, I want visible plumbing/HVAC-like elements detected with rule-based geometry where possible so that MEP candidates can be reviewed or handed off without learned MEP segmentation.
 
-**Why this priority**: Supports evidence-based replacement of learned Tier-A without blocking experimentation.
+**Why this priority**: MEP is important to BIM/Revit handoff, but rule-based HVAC research is thinner than architectural layout research.
 
-**Independent Test**: Enable both paths on the same scan and verify geometric labels remain the promoted architectural output while learned output remains visibly separate in QA artifacts when present.
+**Independent Test**: Run candidate detection on a scan with visible pipes or ducts and verify cylinder/duct fit metrics plus endpoint/topology candidates.
 
 **Acceptance Scenarios**:
 
-1. **Given** learned prediction is available but geometric-primary mode is enabled, **When** results are produced, **Then** handoff-oriented architectural labels follow geometric rules, not learned merges.
+1. **Given** cylindrical point clusters, **When** pipe fitting runs, **Then** the candidate includes axis, radius, length, residual, inlier ratio, and `mep.pipe_cylinder_fit`.
+2. **Given** elongated rectangular clusters, **When** duct fitting runs, **Then** a rectangular profile/OBB candidate is emitted with width, height, length, confidence metrics, and `mep.duct_obb_fit`.
+3. **Given** adjacent straight pipe candidates, **When** endpoint/topology rules run, **Then** possible elbows or plumbing connections are reported with `mep.endpoint_elbow_rules`.
+4. **Given** insufficient support, **When** a MEP candidate cannot be fitted, **Then** it remains `review_required` rather than being silently exported.
+
+---
+
+### User Story 5 - Hand Off to Revit/BIM Software (Priority: P1)
+
+As a Revit/BIM user, I want deterministic geometry candidates exported through documented BIM handoff contracts so that Revit integration can be tested without guessing how pipeline labels map to BIM objects.
+
+**Why this priority**: The pipeline is only useful if outputs can become BIM elements or reviewable BIM candidates in Revit/BIM tools.
+
+**Independent Test**: Produce `segments.json`, `layout_graph.json`, `bim_handoff.json`, optional IFC4 output, and a Revit/IFC QA report from a representative scan.
+
+**Acceptance Scenarios**:
+
+1. **Given** reconstructed architectural candidates, **When** BIM handoff export runs, **Then** each candidate includes category, geometry, units, placement, parameters, provenance, and method references.
+2. **Given** MEP fit candidates, **When** BIM handoff export runs, **Then** pipes and ducts map to BIM categories with profile geometry and review status.
+3. **Given** an exported IFC or Revit-ready JSON, **When** it is imported or inspected, **Then** geometry/category warnings are recorded in a BIM QA artifact.
+4. **Given** a future Revit add-in is not ready, **When** export mode is IFC or neutral JSON, **Then** the same handoff contract remains usable by later Revit-native integration.
+
+---
+
+### User Story 6 - Compare Against Optional Learned Path (Priority: P3)
+
+As a researcher evaluating methods, I want geometric classification to remain authoritative while optional learned output stays separate for comparison.
+
+**Why this priority**: Comparison is useful, but must not block or override the deterministic implementation.
+
+**Independent Test**: Enable any optional learned output on the same scan and verify geometric labels remain the promoted architectural handoff output while learned output is visibly separate when present.
+
+**Acceptance Scenarios**:
+
+1. **Given** learned prediction is available but geometric-primary mode is enabled, **When** results are produced, **Then** handoff-oriented architectural labels follow geometric rules.
 2. **Given** learned prediction is unavailable, **When** the same configuration runs, **Then** geometric classification completes successfully without configuration changes.
 
 ### Edge Cases
 
-- Scans with missing or unreliable floor/ceiling structure must not invent false horizontal labels; affected segments route to unknown or clutter.
-- Very large open atria or double-height spaces may over-segment; fragmentation must be visible in QA rather than silently merged into wrong classes.
-- Thin objects (furniture, temporary clutter) must not be promoted to structural classes without rule support.
-- Coplanar wall patches split by segmentation must each be classifiable independently; v1 does not require cross-patch merging into single walls.
-- Door, window, and stair labels must not be fabricated when opening geometry is insufficient; deferred or unknown is acceptable.
-- MEP and plumbing-dominated regions follow residual/HVAC routing, not architectural rules (per Kang-style domain split, excluded from v1 architectural scope).
+- Scans with missing or unreliable floor/ceiling structure must not invent false horizontal labels.
+- Thin objects, furniture, temporary clutter, and low-support patches must not be promoted to structural classes without rule support.
+- Coplanar wall patches split by segmentation may remain separate candidates, but layout artifacts must make fragmentation visible.
+- Door, window, and stair labels must not be fabricated when geometry/color/topology evidence is insufficient; deferred or unknown is acceptable.
+- MEP/plumbing regions are candidate/review outputs unless fit support is strong enough for BIM handoff.
+- Non-Manhattan layouts must not be forced into orthogonal rooms unless a rule explicitly declares that assumption.
+- Conditional filters must be explicit and reproducible; hidden manual cropping is not acceptable.
+- Large scans must use spatial partitioning or voxelization rather than all-pairs point operations.
 - Classification must remain deterministic: identical inputs and configuration produce identical labels and artifacts.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST define a documented end-to-end geometric workflow from ingest through reviewer artifacts, aligned with the Research-Informed Workflow table in this spec.
-- **FR-002**: The system MUST use scan-quality gating before emitting architectural segment labels, with fail-fast behavior when mandatory quality checks fail.
-- **FR-003**: The system MUST perform geometric preprocessing (density normalization, outlier handling, normal estimation) before segmentation and classification unless explicitly skipped by documented degraded mode.
-- **FR-004**: The system MUST produce disjoint segments suitable for per-segment geometric feature extraction and labeling.
-- **FR-005**: The system MUST compute per-segment geometric descriptors sufficient to distinguish major architectural orientations (horizontal vs vertical vs slender vertical) and basic shape cues used by rules.
-- **FR-006**: The system MUST classify segments into the supported vocabulary: wall, floor, ceiling, beam, column, stair, door, window, clutter, and unknown.
-- **FR-007**: The system MUST use scene context from quality preflight (including floor and ceiling height bands when available) as inputs to classification rules.
-- **FR-008**: The system MUST propagate segment labels to point-level semantic artifacts for visualization and downstream consumption.
-- **FR-009**: The system MUST emit a segment classification table that lists segment identifier, assigned class, confidence or decision tier, and enough context for audit.
-- **FR-010**: The system MUST route segments that fail rules or quality thresholds to explicit residual categories (unknown, clutter, or documented out-of-scope) rather than forcing architectural labels.
-- **FR-011**: The system MUST keep HVAC and non-architectural domains out of architectural handoff when designated by routing policy.
-- **FR-012**: When geometric-primary mode is enabled, the system MUST treat geometric rule output as the authoritative architectural classifier; learned prediction MUST NOT override geometric labels for handoff without an explicit separate feature.
-- **FR-013**: The system MUST remain runnable without learned sidecars, satisfying offline-safe operation requirements.
-- **FR-014**: The system MUST produce deterministic outputs for identical inputs, configuration, and artifact versions.
-- **FR-015**: Pipeline behavior, stages, artifacts, and routing contracts MUST be reflected in the canonical architecture documentation as part of implementation.
-- **FR-016**: Door, window, and stair classes MUST only be assigned when rule confidence thresholds are met; otherwise segments MUST be marked unknown, clutter, or a documented deferred state.
-- **FR-017**: The system MUST document v1 exclusions: full spatial room/storey segmentation, opening reconstruction, MEP/plumbing rule packs, and parametric BIM element generation.
+- **FR-001**: The system MUST define a documented end-to-end geometric workflow from ingest through BIM/Revit handoff, aligned with the Research-Informed Workflow table.
+- **FR-002**: The system MUST use scan-quality gating before emitting architectural labels or handoff objects, with fail-fast behavior when mandatory quality checks fail.
+- **FR-003**: The system MUST implement statistical outlier filtering, radius outlier filtering, conditional/pass-through filtering, and voxel-grid downsampling as configurable preprocessing stages.
+- **FR-004**: The system MUST preserve RGB and intensity fields when present and expose them to segmentation/classification/review artifacts.
+- **FR-005**: The system MUST produce disjoint segments or candidates suitable for per-segment geometric feature extraction and labeling.
+- **FR-006**: The system MUST compute descriptors sufficient for rule decisions: normals, PCA eigenfeatures, planarity, linearity, sphericity, verticality, extent, height, roughness/curvature when available, density, and color/intensity summaries when available.
+- **FR-007**: The active segmentation/classification path MUST NOT require new deep-learning training or learned inference.
+- **FR-008**: The system MUST classify or route segments into wall, floor, ceiling, beam, column, stair, door, window, clutter, unknown, review/deferred, and MEP/HVAC candidate categories as supported by evidence.
+- **FR-009**: The system MUST use scene context from quality preflight, including floor and ceiling height bands when available, as inputs to classification rules.
+- **FR-010**: The system MUST reconstruct layout candidates using plane detection/surface fitting, projected line segment detection, and Cloud2BIM-style slab/storey/wall/zone/opening extraction where the scan provides enough support.
+- **FR-011**: The system MUST emit layout artifacts containing candidate geometry, fit metrics, support counts, topology warnings, source IDs, configurable parameters, and method references.
+- **FR-012**: When multiple scans, scan-to-reference alignment, or reference imagery is provided, the system MUST emit deterministic registration artifacts with transforms, error metrics, source IDs, and method references; registration MUST be skipped explicitly when no registration input exists.
+- **FR-013**: The system MUST support rule-based MEP/HVAC candidate outputs for pipe, duct, and elbow/connection candidates where geometric support exists.
+- **FR-014**: The system MUST route low-confidence, unsupported, or out-of-scope regions to explicit residual or `review_required` categories rather than forcing labels.
+- **FR-015**: The system MUST propagate segment/candidate labels to point-level semantic artifacts for visualization and downstream consumption.
+- **FR-016**: The system MUST emit a segment classification table that lists segment identifier, assigned class, confidence or decision tier, residual reason when applicable, and method/reference IDs.
+- **FR-017**: The system MUST export BIM/Revit-ready handoff artifacts containing category, placement, units, geometry, parameters, status, source provenance, and method/reference IDs.
+- **FR-018**: When geometric-primary mode is enabled, learned prediction MUST NOT override geometric labels for handoff without an explicit separate feature.
+- **FR-019**: The system MUST remain runnable without learned sidecars.
+- **FR-020**: The system MUST produce deterministic outputs for identical inputs, configuration, and artifact versions.
+- **FR-021**: Pipeline behavior, stages, artifacts, and routing/handoff contracts MUST be reflected in the canonical architecture documentation as part of implementation.
+- **FR-022**: Every implemented method MUST have a reference ID from the Method Reference Registry; emitted IDs MUST be resolvable in the spec.
 
 ### Key Entities
 
-- **Scan Quality Report**: Preflight outcome with pass/fail, diagnostics, and height band metadata used by rules.
-- **Segment**: A disjoint point subset with identifier, point count, and bounding context.
-- **Segment Feature Record**: Geometric descriptors for one segment used by classification rules.
-- **Segment Classification**: Final or residual label, confidence tier, and audit metadata for one segment.
-- **Semantic Point Label Set**: Point-level class assignment derived from segment decisions.
-- **Residual Routing Summary**: Aggregated view of unknown, clutter, low-confidence, and out-of-scope regions.
-- **Workflow Stage Contract**: Documented inputs, outputs, and failure modes for each stage in the geometric workflow.
+- **Scan Quality Report**: Preflight outcome with pass/fail, diagnostics, quality metrics, and height-band metadata used by rules.
+- **Cleaning Report**: Preprocessing artifact recording filters, downsampling, counts, parameters, and method IDs.
+- **Reduced Cloud**: Cleaned/downsampled point cloud retaining XYZ and available RGB/intensity fields.
+- **Segment**: A disjoint point subset with identifier, point count, and geometric context.
+- **Segment Feature Record**: Geometry and color descriptors for one segment used by classification rules.
+- **Layout Candidate**: Wall, floor, ceiling, opening, or line/topology candidate derived from plane/line/surface fitting.
+- **Storey Candidate**: A bounded subset of the point cloud between slab surfaces, with source slab references, Z limits, tolerance parameters, and method IDs.
+- **Space Candidate**: A room/zone candidate derived from wall centerlines and boundaries, with vertices, height, storey, source walls, snapping parameters, and method IDs.
+- **Registration Transform**: Alignment artifact containing source/target identifiers, transform matrix, registration method, error metrics, and quality/status flags.
+- **MEP Candidate**: Pipe, duct, elbow, or unresolved MEP-like cluster produced by geometric rules.
+- **Segment Classification**: Final or residual label, confidence tier, method IDs, and audit metadata for one segment/candidate.
+- **Semantic Point Label Set**: Point-level class assignment derived from segment/candidate decisions.
+- **Residual Routing Summary**: Aggregated view of unknown, clutter, low-confidence, review-required, and out-of-scope regions.
+- **BIM Handoff Object**: Revit/IFC-ready object with category, placement, geometry, parameters, provenance, and method IDs.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: On a representative benchmark indoor room, geometric-primary classification completes and produces segment and point semantic artifacts without any learned model.
-- **SC-002**: At least 90% of segments in a benchmark room receive a non-empty label (architectural or explicit residual) with an auditable decision record in the classification table.
-- **SC-003**: When mandatory quality gate fails, 100% of runs stop before architectural handoff artifacts are presented as final deliverables.
-- **SC-004**: Re-running the same scan with unchanged configuration produces identical classification tables (row count, segment IDs, labels, and confidence tiers).
-- **SC-005**: Reviewers can identify residual regions (unknown/clutter/out-of-scope) in QA output for at least one deliberately ambiguous test scene without rerunning the pipeline.
-- **SC-006**: Canonical architecture documentation describes the geometric workflow stages, artifact names, and primary-vs-learned routing policy after implementation.
+- **SC-001**: On a representative benchmark indoor room, geometric-primary processing completes and produces cleaning, segment, classification, layout, and point-semantic artifacts without any learned model.
+- **SC-002**: At least 90% of segments in a benchmark room receive a non-empty label or explicit residual/review status with an auditable decision record.
+- **SC-003**: Cleaning reports list statistical, radius, conditional, and voxel-grid methods with parameters and count deltas.
+- **SC-004**: Wall, floor, and ceiling candidates include fit metrics, support counts, source IDs, and method references.
+- **SC-005**: Layout output includes projected line/topology artifacts with support counts and warnings for unresolved gaps.
+- **SC-006**: When registration is requested, registration output includes transforms, residual/error metrics, source IDs, status, and method IDs; when not requested, the run records an explicit registration-skipped status.
+- **SC-007**: Cloud2BIM-style layout outputs include slab/storey/wall/zone/opening candidates with extraction parameters, source IDs, review/final status, and method IDs when those candidate types are enabled and supported by the scan.
+- **SC-008**: MEP/HVAC candidate fitting emits cylinder or duct metrics when candidates are present and routes unsupported candidates to review.
+- **SC-009**: BIM handoff exports include category, placement, units, geometry, status, provenance, and method IDs for every object.
+- **SC-010**: 100% of emitted method IDs resolve to the Method Reference Registry in this spec.
+- **SC-011**: When mandatory quality gate fails, 100% of runs stop before architectural/BIM handoff artifacts are presented as final deliverables.
+- **SC-012**: Re-running the same scan with unchanged configuration produces identical classification tables for row count, segment IDs, labels, and confidence tiers.
+- **SC-013**: Canonical architecture documentation describes the geometric workflow stages, artifact names, Revit/BIM handoff intent, registration policy, Cloud2BIM-derived layout candidates, and primary-vs-learned routing policy after implementation.
 
 ## Constitution Alignment *(mandatory)*
 
-- **Deterministic execution boundary**: Segmentation (region growing and optional plane extraction), feature extraction, rule evaluation, label propagation, and residual routing MUST be deterministic C# stages or documented deterministic scripts—not ad hoc agent steps.
-- **Handoff contracts**: Segment classification CSV, semantic point labels, preflight JSON, and any routing summary MUST retain explicit schema/version expectations before downstream BIM stages depend on new fields.
-- **Fail-fast gates**: Failed mandatory preflight or invalid configuration MUST halt before misleading architectural labels are promoted as final.
-- **Canonical docs impact**: `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` MUST be updated to describe geometric-primary workflow, stage order, artifacts, and relationship to optional learned paths.
-- **Local/offline behavior**: Core geometric workflow MUST run on the target Windows workstation without cloud services; learned sidecars remain optional enhancements only.
+- **Deterministic execution boundary**: Cleaning, segmentation, feature extraction, rule evaluation, layout reconstruction, candidate fitting, label propagation, and residual routing MUST be deterministic stages or documented deterministic scripts, not ad hoc agent steps.
+- **Handoff contracts**: Cleaning report, segment classification CSV, semantic point labels, layout graph, BIM handoff JSON, preflight JSON, and routing summaries MUST retain explicit schema/version expectations before downstream BIM stages depend on new fields.
+- **Fail-fast gates**: Failed mandatory preflight or invalid configuration MUST halt before misleading architectural labels or BIM handoff objects are promoted as final.
+- **Canonical docs impact**: `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` MUST be updated to describe geometric-primary workflow, stage order, artifacts, references, and relationship to optional learned paths.
+- **Local/offline behavior**: Core geometric workflow MUST run on the target Windows workstation without cloud services or learned sidecars.
+
+## Additional MEP/HVAC References To Request
+
+The local research notes suggest these additional MEP/HVAC sources would be useful in markdown form:
+
+- Son and Kim, "Automatic segmentation and 3D modeling of pipelines into constituent parts from laser-scan data of the built environment", DOI `10.1016/j.autcon.2016.05.010`.
+- Wang et al., "Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data", DOI `10.1016/j.autcon.2021.103615`.
+- Sharif et al., "Automated model-based finding of 3D objects in cluttered construction point cloud models", DOI `10.1111/mice.12306`.
+- Kawashima, Kanai, and Date, "As-built modeling of piping system from terrestrial laser-scanned point clouds using normal-based region growing", DOI `10.7315/jcde.2014.002`.
+- Qiu, Zhou, and Neumann, "Pipe-run extraction and reconstruction from point clouds", DOI `10.1007/978-3-319-10578-9_2`.
+- Xu et al., "Digital reproduction of MEP scenes in buildings", Automation in Construction 144 (2022). DOI was not verified from local notes; provide the markdown/PDF or confirm DOI before using it as an implementation reference.
 
 ## Assumptions
 
-- Target users are scan-to-BIM operators and pipeline reviewers working on indoor terrestrial scans, not outdoor infrastructure or industrial plants.
+- Target users are scan-to-BIM operators, BIM modelers, and pipeline reviewers working on indoor terrestrial scans.
 - Input scans are primarily ASCII `.xyz` or equivalent pipeline-supported formats with metric coordinates.
-- Existing preflight, region growing, PCA feature extraction, and rule-based Tier-B components provide the baseline implementation surface; this feature unifies and elevates them into the primary architectural path rather than requiring a greenfield algorithm suite in v1.
-- Benchmark validation will use project test rooms (e.g., S3DIS-style office scenes) until a dedicated geometric benchmark set is curated.
-- RANSAC plane extraction, morphological room segmentation, and storey detection are valuable follow-ons documented in literature but deferred beyond v1 unless a later spec promotes them.
-- Parametric wall/floor/slab reconstruction (VOX2BIM+, Jung manual BIM step) remains downstream of classification and is not part of this feature.
-- Performance expectations follow current pipeline smoke-test scale on a 16 GB RAM laptop: complete classification for a single reduced room within interactive review tolerances already accepted for Tier-B runs.
+- Existing preflight, region growing, PCA feature extraction, and rule-based classifier components provide the baseline implementation surface.
+- Benchmark validation will use project test rooms until a dedicated geometric benchmark set is curated.
+- Revit-native add-in work may remain downstream, but this feature must produce stable BIM/Revit-ready handoff data.
+- Full automatic door/window/stair/MEP reconstruction may require later rule packs; this feature must preserve evidence and review status rather than overclaiming.

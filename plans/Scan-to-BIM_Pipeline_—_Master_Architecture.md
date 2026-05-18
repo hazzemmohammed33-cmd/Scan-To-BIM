@@ -1,268 +1,273 @@
-﻿# Scan-to-BIM Pipeline â€” Master Architecture
+# Scan-to-BIM Pipeline - Master Architecture
 
 ## Overview
 
-This document is the authoritative architecture reference for the hybrid scan-to-BIM pipeline. It describes what is being built, why each component exists, how the pieces connect, and where the Phase-2 Revit plugin path is reserved. It supersedes any prior feasibility notes for the purposes of implementation.
+This document is the authoritative architecture reference for the scan-to-BIM pipeline. It describes the active deterministic pipeline, expected artifacts, and the reserved Revit integration path. Older architecture notes under `plans/legacy/` are historical only.
 
-**One-line goal:** Take a raw `.xyz` point cloud of an indoor space, classify every surface and MEP element, and produce a `building.ifc` (IFC4) that opens in Revit without errors â€” covering walls, floors, ceilings, pipes, and ducts â€” with zero new training data and within a single RTX 4060 Laptop / 16 GB RAM machine.
+**One-line goal:** Take a raw indoor point cloud, clean and segment it with deterministic geometric methods, reconstruct architectural layout and visible MEP candidates, and produce Revit/IFC-ready handoff artifacts with no new model training.
 
-## Current T2 Implementation State
+## Current Direction
 
-T2 adds the scan-quality preflight required by semantic handoff paths and the deterministic Tier-B classifier path. Structural-only C# runs that do not request classification or building-model export skip Python preflight so segmentation/PCA diagnostics remain usable without Python/SciPy. The active semantic runner order is:
+The active implementation direction is rule-based and geometry-first. Dense BIM-Net and other learned semantic sidecars are not part of the active phase because the project does not currently have the time or labeled data needed for model training. Deep-learning research may still inform non-trained implementation details such as voxelization, topology restoration, data quality metrics, and evaluation practices.
 
-1. Read `.xyz`.
-2. Density-reduce the cloud and persist the reduced artifact as `*_reduced.xyz`.
-3. When classification or building-model export is requested, run `ml/scan_quality_preflight.py`; abort immediately on a non-zero exit before classification or downstream model output.
-4. Estimate normals, segment regions, extract PCA features, and optionally run Tier-B classification with `--run-segment-classification`.
-
-The preflight script writes `*_preflight.json` with schema version `1.0`, floor/ceiling Z-bands, point-density p50/p10, local-subvolume DOC p50/p10, and pass flags. Thresholds live in `config/scan_quality_thresholds.yaml` and default to `pd_pts_per_m3_p10_min: 1000` and `doc_p10_min: 0.5`. Runner flags for T2 are `--scan-quality-thresholds`, `--preflight-voxel-size`, `--python-exe`, and `--tier-b-thresholds`.
-
-Tier-B is implemented by `RuleBasedSegmentClassifier` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`. It consumes Z-bands from preflight and thresholds from `config/tier_b_thresholds.yaml`, and always returns one of `Floor`, `Ceiling`, `Wall`, `HvacCandidate`, or `Clutter` when classification runs. `SegmentFeatures` now includes `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio`; future `segments.json` and Revit/IFC handoff serializers must carry these fields so downstream review and calibration see the same measurements used by classification.
+Every implemented method must emit a method ID that resolves to the Method Reference Registry in `specs/005-geometric-rule-classifier/spec.md`. This is required for traceability from BIM objects back to research-supported methods.
 
 ## System Boundaries
 
 ```mermaid
 graph TD
-    A["Raw .xyz scan"] --> B["C# PointCloudPipeline"]
-    B --> C["segments.json (versioned contract)"]
-    C --> D["Python sidecars"]
-    D --> E["building.ifc"]
-    E --> F["Revit IFC import"]
-    C -.->|"Phase-2 stub"| G["Revit Add-in (future)"]
-    G -.-> H[".rvt (future)"]
+    A["Raw point cloud"] --> B["Cleaning + downsampling"]
+    B --> C["Normals, PCA, color/intensity features"]
+    C --> D["Deterministic segmentation"]
+    D --> R["Registration / alignment when requested"]
+    R --> E["Layout reconstruction"]
+    D --> F["Rule-based MEP fitting"]
+    E --> G["BIM handoff objects"]
+    F --> G
+    G --> H["IFC4 export"]
+    G -.-> I["Future Revit add-in"]
+    H --> J["Revit IFC import / QA"]
 ```
 
-The `segments.json` file is the **central handoff contract** between the C# pipeline and all downstream consumers. It is versioned (`schema_version: "1.0"`) so that a future Revit add-in can read the same file without any pipeline changes. This is the architectural "leave room" decision: the C# pipeline does not know whether its output goes to IfcOpenShell or to a Revit add-in â€” it only knows it must produce a valid `segments.json`.
+The central handoff contract is `*_bim_handoff.json`, supported by `segments.json`, `layout_graph.json`, `*_registration_report.json`, and MEP fit artifacts. The C# pipeline must not need to know whether a downstream consumer is IfcOpenShell, Revit IFC import, Dynamo/Revit automation, or a future Revit add-in; it emits stable geometry, category, placement, parameter, provenance, registration, and method-reference data.
 
 ## Pipeline Stages
 
-### Stage 1 â€” Ingest & Clean (C#, existing)
+### Stage 1 - Ingest, Clean, and Downsample
 
-**Files:** file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs, file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs, file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/DbscanNoiseRemovalStage.cs
+**Existing/target files:** `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`, `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`, target `CleaningStage.cs`
 
-Reads the `.xyz` file via `XyzFileHandler`, applies a uniform voxel-grid downsample (default 0.05 m), then optionally runs DBSCAN noise removal. No code changes needed. Configuration knobs: `--voxel-size`, `--dbscan`, `--dbscan-eps`.
+Reads the source point cloud and applies deterministic preprocessing:
 
-### Stage 2 â€” Normals + Region Growing (C#, existing)
+- Statistical outlier filtering for local-density noise.
+- Radius outlier filtering for sparse isolated noise, using an octree density variant when scan size makes neighbor queries too expensive.
+- Conditional/pass-through filtering for explicit ROI or coordinate predicates.
+- Voxel-grid downsampling as the default reduction method.
 
-**Files:** file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/NormalEstimationStage.cs, file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs
+The stage writes:
 
-Estimates per-point normals via PCA on a k-NN neighbourhood (default k=20). Then `RegionGrowingSegmenter` groups points into planar segments by normal similarity and curvature threshold. Output: `List<SegmentCluster>` in `PipelineContext.Segments`. No code changes needed.
+- `*_cleaned.xyz`
+- `*_reduced.xyz`
+- `*_cleaning_report.json`
 
-**Optional augmenter (behind ****`--cloud2bim-augment`**** flag):** A `Cloud2BimAugmenter` projects the denoised cloud onto a 2D XY occupancy grid at 90% room height, runs Suzukiâ€“Abe contour extraction via `OpenCvSharp4`, and produces `WallOutlineHint` records. These hints are consumed by Stage 4 to merge fragmented wall segments. Default off; adds `OpenCvSharp4` NuGet dependency only when enabled.
+The report records input/output counts, filter parameters, downsampling parameters, timings, and method IDs. RGB and intensity must be preserved when present.
 
-### Stage 3 â€” PCA Feature Extraction (C#, existing)
+Reference anchors: Li et al. 2021 `10.3390/info12060235`; Szutor and Zichar 2023 `10.3390/data8100149`; Truong-Hong and Lindenbergh 2022 `10.1016/j.aei.2021.101490`.
 
-**File:** file:PointCloudPipeline/PointCloudEngine/Features/PcaFeatureExtractor.cs
+### Stage 2 - Normals, Features, and Region Growing
 
-Computes per-segment PCA descriptors from the covariance matrix eigenvalues (Î»1 â‰¥ Î»2 â‰¥ Î»3):
+**Existing/target files:** `PointCloudEngine/Pipeline/Stages/NormalEstimationStage.cs`, `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`, `PointCloudEngine/Features/PcaFeatureExtractor.cs`, `PointCloudEngine/Features/SegmentFeatures.cs`
 
-| Feature | Formula |
-| --- | --- |
-| Linearity (L) | (Î»1 âˆ’ Î»2) / Î»1 |
-| Planarity (P) | (Î»2 âˆ’ Î»3) / Î»1 |
-| Sphericity (S) | Î»3 / Î»1 |
-| Verticality | 1 âˆ’ \|principaldir.z\| |
+Computes per-point normals using PCA neighborhoods, then groups points with deterministic region growing. Segment features include:
 
-Also computes AABB extents (`SizeX/Y/Z`), `AverageHeight`, `CentroidZ`, `NormalZ`, `AreaM2`, and `AABBAspectRatio`. These features feed both the Tier-A and Tier-B classifiers and are emitted in the optional segment feature CSV.
+- PCA eigenvalues, linearity, planarity, sphericity, verticality.
+- Centroid, normal, area, AABB/OBB, height and aspect descriptors.
+- Roughness, curvature, density when available.
+- RGB and intensity summaries when available.
 
-### Stage 4 â€” Semantic Classification (C#, **new**)
+Region growing uses explicit thresholds for normal similarity, distance, curvature/roughness, and minimum region size. The adaptive region-growing research is the preferred direction for handling variable density, roughness, clutter, detailed architecture, and MEP-like objects.
 
-**Active T2 file:** file:PointCloudPipeline/PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs
+Reference anchors: Dimitrov and Golparvar-Fard 2015 `10.1016/j.autcon.2014.12.015`; Macher et al. 2015 `10.5194/isprsannals-II-5-W3-191-2015`; Poux et al. 2022 `10.1016/j.autcon.2022.104250`; Quintana et al. 2018 `10.1016/j.autcon.2017.10.016`.
 
-This is the core new stage. It replaces `PlaceholderSegmentClassifier` with a two-tier design:
+### Stage 3 - Scan Quality and Z-Band Preflight
 
-```mermaid
-flowchart TD
-    A["SegmentFeatures + points"] --> B{"Is HVAC candidate?\n(L > 0.7 and S < 0.05)\nor (P > 0.5 and L > 0.4 and aspect > 4)"}
-    B -- yes --> C["Tier-B: RuleBasedSegmentClassifier\nâ†’ HvacCandidate"]
-    B -- no --> D["Tier-A: POST /predict_bimnet\n(BIM-Net++ FastAPI sidecar)"]
-    D --> E{"confidence â‰¥ 0.75\nand sidecar reachable?"}
-    E -- yes --> F["Map BIM-Net++ class ID\nâ†’ SegmentLabel"]
-    E -- no --> G["Tier-B: RuleBasedSegmentClassifier\n(PCA + Z-band cascade)"]
-    F --> H["SegmentClassification\n(tier_used = A)"]
-    G --> H2["SegmentClassification\n(tier_used = B)"]
-```
+**Existing file:** `ml/scan_quality_preflight.py`
 
-**Tier-B rule cascade** (always available, no sidecar needed):
+Runs when classification, layout reconstruction, or BIM export requires floor/ceiling context. It derives floor and ceiling bands from vertical point distribution and writes `*_preflight.json` with quality metrics such as point density and local-subvolume degree of completeness.
+
+The preflight must fail clearly when the scan does not support reliable floor/ceiling inference. It must not silently invent Z-bands.
+
+Reference anchors: VOX2BIM+ storey/voxel concepts from local 2023 notes; Gao et al. 2024 `10.1016/j.jobe.2024.109238`.
+
+### Stage 4 - Rule-Based Semantic Classification
+
+**Existing file:** `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+
+The active semantic path is deterministic. It classifies or flags segments using geometry, Z-bands, color/intensity evidence, and fit-derived features. No Dense BIM-Net, BIM-Net++, or other learned model is required.
+
+Core labels:
+
+- `Floor`
+- `Ceiling`
+- `Wall`
+- `HvacCandidate`
+- `Clutter`
+- review/deferred candidate states for doors, openings, and unresolved MEP where supported by artifacts
+
+Example rule cascade:
 
 | Priority | Condition | Label |
 | --- | --- | --- |
-| 1 | centroid_z in floor band AND \|n.z\| > 0.85 AND P > 0.4 AND area > 4 mÂ² | Floor |
-| 2 | centroid_z in ceiling band AND \|n.z\| > 0.85 AND P > 0.4 AND area > 4 mÂ² | Ceiling |
-| 3 | \|n.z\| < 0.2 AND P > 0.5 AND AABB height > 1.5 m | Wall |
-| 4 | L > 0.7 AND S < 0.05 OR (P > 0.5 AND L > 0.4 AND aspect > 4) | HvacCandidate |
-| 5 | â€” | Clutter |
+| 1 | centroid in floor band, horizontal normal, planar, sufficient area | Floor |
+| 2 | centroid in ceiling band, horizontal normal, planar, sufficient area | Ceiling |
+| 3 | vertical planar region with sufficient height/support | Wall |
+| 4 | cylindrical or elongated MEP-like geometry | HvacCandidate |
+| 5 | color/topology suggests door/opening but geometry is not final | Review candidate |
+| 6 | otherwise | Clutter |
 
-The Z-bands (floor/ceiling) are derived by the VOX2BIM+ Z-histogram pre-pass (Stage 4.5 below), not hard-coded.
+RGB/intensity are not mandatory for every scan, but when present they must be available to the classifier and review artifacts. Door/wall separation is the first target use case.
 
-### T3 Hybrid Routing Rules (Implemented)
+### Stage 5 - Registration and Layout Reconstruction
 
-The active `SegmentClassificationStage` now applies the following Tier-A/Tier-B routing constraints:
+**Target files:** `PointCloudEngine/Pipeline/Stages/RegistrationStage.cs`, `PointCloudEngine/Pipeline/Stages/LayoutReconstructionStage.cs`
 
-- Tier-A is attempted only when the sidecar is available, segment geometry is non-degenerate, and `point_count >= 64`.
-- HVAC-candidate segments bypass Tier-A and are always classified via Tier-B.
-- Per-segment Tier-A request timeout is 5 seconds.
-- If Tier-A fails or times out for 3 consecutive eligible segments, Tier-A is disabled for the remainder of the run.
-- Tier-A predictions are accepted only when confidence is at least 0.75.
-- Unknown Tier-A class IDs are rejected and routed to Tier-B.
-- Door/window/stair Tier-A outputs are mapped to `Clutter` for this sprint.
+This is the most important architectural stage for the current phase. It reconstructs layout using traditional geometric methods and the local Cloud2BIM diagram workflow:
 
-Classification record provenance is explicit:
+1. When multiple scans, a reference cloud/model, or source imagery is supplied, write an explicit registration artifact with transform matrices, residual metrics, and method IDs.
+2. Use ICP refinement for deterministic cloud/reference alignment; use SIFT/SURF-style image feature matching only when RGB/source images exist.
+3. Detect slabs from Z histograms, horizontal surface candidates, median Z values, slab top/bottom/thickness, and polygon hull extraction.
+4. Split the point cloud into storey point clouds between adjacent slab bounds.
+5. Use Z-bands and normals to identify floor, ceiling, and wall-like points.
+6. Fit planes/surfaces for floors, ceilings, and wall candidates.
+7. Analyze wall vertical distribution to reject furniture/clutter where possible.
+8. Project wall/storey points to 2D histograms, use morphology/contours/line segments, merge colinear segments, group parallel segments, and compute wall axes/thicknesses.
+9. Generate zone/space candidates from wall centerlines, snapping distance, boundaries, and space dimensions.
+10. Detect wall openings from wall faces and projected-point x/z histograms with width, height, aspect, and door-height thresholds.
+11. Preserve non-Manhattan directions and unresolved gaps as warnings.
 
-- `Source = tier_a` with accepted Tier-A confidence.
-- `Source = tier_b` with `Confidence = 0`.
+The stage writes:
 
-When classification runs, the stage writes two reviewer-facing artifacts in the output directory:
+- `*_registration_report.json` or an explicit registration-skipped status
+- `*_slab_candidates.json`
+- `*_storey_cloud_index.json`
+- `*_layout_candidates.json`
+- `*_layout_graph.json`
+- `*_space_candidates.json`
+- `*_opening_candidates.json`
 
-- `*_segment_classifications.csv`: one row per segment with `segment_index,label,source,confidence`.
-- `*_semantic_labels.xyz`: point-level XYZRGB visualization colored by final semantic label for CloudCompare inspection. This is a QA artifact, not the downstream `segments.json` handoff contract.
+Each candidate records category, plane/line/surface geometry, support counts, residual metrics, topology warnings, source segments, status, and method IDs.
 
-Preflight artifact policy used by classification:
+Reference anchors: Nezerka and Zbirovsky 2025 Cloud2BIM `10.1016/j.autcon.2025.106303`; local Cloud2BIM diagrams under `D:\ITI\pco data\researches\geometric rule based classifiers\diagrams`; Gao et al. 2024 `10.1016/j.jobe.2024.109238`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`; Kang et al. 2020 `10.3390/ijgi9050330`; Tsai 1994 `10.1016/0031-3203(94)90115-5`; Besl and McKay 1992 `10.1117/12.57955`; Lowe 2004 `10.1023/B:VISI.0000029664.99615.94`; Bay et al. 2008 `10.1016/j.cviu.2007.09.014`.
 
-- If a preflight artifact path is explicitly configured and invalid, classification fails fast with a clear configuration error.
-- If no explicit preflight artifact path is configured, classification continues and can operate without preflight artifact context.
+### Stage 6 - Rule-Based MEP/HVAC Fitting
 
-**`SegmentLabel`**** enum** includes the active T2 vocabulary in file:PointCloudPipeline/PointCloudEngine/Classification/SegmentLabel.cs, including `HvacCandidate`. The `ISegmentClassifier` interface in file:PointCloudPipeline/PointCloudEngine/Classification/ISegmentClassifier.cs is the correct plug-in point.
+**Target file:** `ml/hvac_fit.py`
 
-### T4 Dense BIM-Net Block Routing (Implemented Behind Flag)
+Reads segment/layout candidates and fits visible MEP candidates with deterministic rules:
 
-The dense BIM-Net replacement path is available behind `--dense-bimnet-blocks`. It keeps the current 96-cube BIM-Net tensor shape but fixes the physical meaning of each voxel: blocks are `1.92 m` cubes sampled at `0.02 m`, with 50% overlap (`0.96 m` stride). Larger scans create more blocks rather than coarser voxels.
+1. Identify pipe-like clusters and attempt RANSAC cylinder fitting.
+2. Identify elongated rectangular candidates and attempt OBB/profile duct fitting.
+3. Infer possible elbows/connections from endpoint proximity, direction, and intersection rules.
+4. Mark weak or unsupported candidates as `review_required`.
 
-Runtime options live in `config/pipeline_runtime.yaml` and can be overridden by CLI:
+The stage writes `*_hvac_fits.json` with axis, radius/width/height, length, support count, residual, inlier ratio, topology hints, source IDs, status, and method IDs.
 
-- `--dense-bimnet-blocks`
-- `--dense-bimnet-endpoint`
-- `--dense-bimnet-voxel-size`
-- `--dense-bimnet-grid-size`
-- `--dense-bimnet-overlap`
-- `--dense-bimnet-threshold`
+Reference anchors: Kang et al. 2020 plumbing pipeline `10.3390/app10217422`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`.
 
-When dense mode is enabled and the sidecar is available, `SegmentClassificationStage`:
+### Stage 7 - BIM/Revit Handoff
 
-1. Enumerates fixed-resolution dense scene blocks from the reduced cloud.
-2. Calls `POST /predict_bimnet_dense` on `ml/bimnet_worker.py`.
-3. Merges overlapping per-voxel labels by deterministic confidence-weighted voting.
-4. Projects merged labels back to reduced-cloud points and then to existing segments.
-5. Groups wall/floor/ceiling points into deterministic semantic candidates with candidate IDs.
-6. Routes low-confidence, uncovered, unknown, deferred door/window/stair, and HVAC-like points to fallback or reviewer attention.
-7. Preserves Tier-B classifications if dense BIM-Net is unavailable or fails mid-run.
+**Target files:** `PointCloudEngine/Pipeline/Stages/BimExportStage.cs`, `PointCloudEngine/IO/BimHandoffArtifactWriter.cs`, `ml/ifc_export.py`
 
-Dense mode writes reviewer-facing artifacts:
+Exports layout and MEP candidates into a stable BIM handoff contract:
 
-- `*_dense_semantic_field.json`: point-level dense labels, confidence, vote count, and wall/floor/ceiling semantic candidates.
-- `*_dense_semantic_labels.xyz`: point-level XYZRGB visualization of dense labels for CloudCompare.
-- `*_dense_residual_routing.json`: fallback/deferred/reviewer routing counts plus fragmentation warnings.
+- `segments.json`
+- `*_registration_report.json`
+- `*_slab_candidates.json`
+- `*_storey_cloud_index.json`
+- `*_layout_graph.json`
+- `*_space_candidates.json`
+- `*_opening_candidates.json`
+- `*_hvac_fits.json`
+- `*_bim_handoff.json`
+- `building.ifc` when IFC export is requested
+- `*_revit_bim_qa.json` or equivalent validation report
 
-Door, window, and stair predictions remain visible in dense QA artifacts as deferred architecture. They are not silently mapped to `Clutter` and are not promoted to final handoff classes in this feature. HVAC remains deterministic/geometric.
+Handoff objects include category, native Revit hint, placement, units, geometry, parameters, confidence/status, registration transform reference when applicable, source provenance, and method IDs. Dynamo/Revit automation may consume the same candidate geometry and parameter set; native Revit add-in work remains downstream of the stable handoff contract.
 
-### Stage 4.5 â€” VOX2BIM+ Z-Histogram (Python pre-pass, **new**)
+IFC4 mapping:
 
-**Active T2 file:** file:PointCloudPipeline/ml/scan_quality_preflight.py
-
-Runs before the C# classification stage and before future building-model export stages, but is skipped for structural-only C# runs. Reads the reduced cloud (post-Stage 1), computes a 1D Z-axis histogram with 2 cm bins, Gaussian-smooths it, finds the two dominant peaks (floor and ceiling), and writes `preflight.json` containing the derived Z-bands and scan quality metrics (point density, local-subvolume degree of completeness). The C# pipeline reads this JSON to configure the Tier-B classifier's Z-band thresholds.
-
-Sanity checks: two dominant peaks must exist and be at least 2 m apart. Bands are bracketed by FWHM with a minimum 0.10 m half-band; degenerate histograms fail the preflight rather than silently producing fallback Z-bands.
-
-### Stage 5 â€” Segments JSON Export (C#, **new**)
-
-**File to create:** file:PointCloudPipeline/PointCloudEngine/Pipeline/Stages/BimExportStage.cs
-
-After classification, serialises all `PlanarSegment` records to `segments.json`. This is the versioned handoff contract. Each segment entry includes: `id`, `label`, `tier_used`, `confidence_tier_a`, `plane` (ABCD), `obb` (center + axes + extents), `centroid_world`, `area_m2`, `linearity/planarity/sphericity`, `point_count`, and `points_path` (relative path to a per-segment `.xyz` dump for the downstream Python sidecars).
-
-Schema version is `"1.0"`. The `--export-mode` flag (values: `ifc` | `revit` | `both`) is parsed by `PipelineConfig` but only `ifc` is wired in this sprint. The `revit` path is a documented stub that returns immediately â€” this is the architectural "leave room" for the Phase-2 Revit add-in.
-
-### Stage 6 â€” HVAC Parametric Fit (Python, **new**)
-
-**File to create:** file:PointCloudPipeline/ml/hvac_fit.py
-
-Reads `segments.json`, filters segments with `label == "HvacCandidate"`, and for each:
-
-1. Attempts RANSAC cylinder fit (dist_thresh = 5 mm, max_iter = 5000). If inlier ratio â‰¥ 0.6 â†’ `IfcPipeSegment`.
-2. Falls back to OBB rectangular fit â†’ `IfcDuctSegment`.
-
-Writes `hvac_fits.json` with parametric results (axis origin, direction, radius/width/height, length, inlier ratio).
-
-### Stage 7 â€” IFC4 Export (Python, **new**)
-
-**File to create:** file:PointCloudPipeline/ml/ifc_export.py
-
-Reads `segments.json` + `hvac_fits.json`, authors `building.ifc` via `ifcopenshell.api`:
-
-| Segment label / fit | IFC4 entity | Profile |
+| Candidate | IFC4 entity | Notes |
 | --- | --- | --- |
-| Wall | `IfcWallStandardCase` | Rectangular from OBB short axis (thickness) Ã— long axis (length) |
-| Floor | `IfcSlab` FLOOR | Extruded XY footprint |
-| Ceiling | `IfcSlab` ROOF | Extruded XY footprint |
-| cylinder fit | `IfcPipeSegment` | `IfcCircleProfileDef(radius)` |
-| duct_obb fit | `IfcDuctSegment` | `IfcRectangleProfileDef(width, height)` |
+| Wall | `IfcWallStandardCase` or fallback proxy | Rectangular/extruded profile from wall geometry |
+| Floor | `IfcSlab` FLOOR | Derived from floor candidate/footprint |
+| Ceiling | `IfcSlab` ROOF or ceiling proxy | Derived from ceiling plane/footprint |
+| Space/zone | `IfcSpace` when enabled | Derived from zone boundaries and storey height; review-gated |
+| Opening | `IfcOpeningElement` when enabled | Derived from wall-face histogram candidates; review-gated |
+| Pipe | `IfcPipeSegment` | Circular profile from cylinder fit |
+| Duct | `IfcDuctSegment` | Rectangular profile from OBB/profile fit |
+| Review candidate | not exported as final element | preserved in QA/handoff with `review_required` |
 
-Every element gets an explicit `IfcLocalPlacement` with `IfcAxis2Placement3D` (required for Revit IFC importer). MEP elements are grouped into a single `IfcDistributionSystem`.
+Reference anchors: Kang et al. 2020 `10.3390/app10217422`; Jung et al. 2014 `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015 `10.3390/rs70911753`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024 `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024 `10.3390/ijgi13020054`.
 
-## Sidecar Auto-Launch
+## Sidecar Policy
 
-The C# `PipelineRunner` will auto-launch the BIM-Net++ FastAPI worker via `Process.Start` if it is not already responding on `http://localhost:8000/health`. It polls with a 30-second timeout before proceeding. If the sidecar fails to start, the pipeline continues with Tier-B only and logs a warning. This removes the manual "open two terminals" requirement from the CLI recipe.
+Python sidecars are allowed for deterministic preprocessing, fitting, validation, and IFC export. They must not be learned semantic classifiers in the active phase.
 
-The scan-quality preflight sidecar is invoked by the C# runner immediately after density reduction only when classification/export requires `preflight.json`. Future Python sidecars (`hvac_fit.py`, `ifc_export.py`) run later in the handoff chain after classification/export artifacts exist.
+Allowed:
 
-## Export Mode Flag (Phase-2 Stub)
+- `scan_quality_preflight.py`
+- `hvac_fit.py`
+- `ifc_export.py`
+- deterministic validators or report generators
 
-`PipelineConfig` gains an `ExportMode` enum (`Ifc`, `Revit`, `Both`). In this sprint only `Ifc` is wired. The `Revit` branch is a documented no-op stub with a `// TODO Phase-2: invoke Revit add-in via segments.json` comment. This makes the architectural intent explicit without blocking Day 1.
+Deferred/out of active scope:
+
+- Dense BIM-Net block routing.
+- BIM-Net++ per-segment classification.
+- Any newly trained semantic segmentation model.
 
 ## Data Flow Summary
 
 ```mermaid
 sequenceDiagram
-    participant Runner as PipelineRunner (C#)
-    participant Engine as PointCloudEngine (C#)
+    participant Runner as PipelineRunner
+    participant Engine as PointCloudEngine
     participant Preflight as scan_quality_preflight.py
-    participant BimNet as bimnet_worker.py (FastAPI)
     participant HvacFit as hvac_fit.py
     participant IFCExport as ifc_export.py
 
-    Runner->>BimNet: Auto-launch (Process.Start, poll /health)
-    Runner->>Engine: Read + density-reduce cloud
-    Runner->>Preflight: If semantic handoff requested, run preflight on reduced cloud â†’ preflight.json (Z-bands + quality)
-    Runner->>Engine: Execute normals, segmentation, PCA, classification
-    Engine->>BimNet: POST /predict_bimnet_dense when dense mode is enabled, otherwise /predict_bimnet per eligible segment
-    Engine->>Engine: Tier-B fallback if dense/Tier-A confidence is low, sidecar fails, or HVAC/residual routing applies
-    Engine->>Runner: segments.json written
-    Runner->>HvacFit: Run hvac_fit.py â†’ hvac_fits.json
-    Runner->>IFCExport: Run ifc_export.py â†’ building.ifc
-    Runner->>Runner: ifcopenshell.validate building.ifc
+    Runner->>Engine: Read raw cloud
+    Engine->>Engine: Statistical/radius/conditional cleaning
+    Engine->>Engine: Voxel-grid downsampling
+    Runner->>Preflight: Run quality/Z-band preflight when needed
+    Engine->>Engine: Normals, PCA/color features, region growing
+    Engine->>Engine: Rule-based classification
+    Engine->>Engine: Registration/alignment when requested
+    Engine->>Engine: Slabs, storeys, walls, zones, openings
+    Engine->>Engine: Plane/surface fitting and layout reconstruction
+    Runner->>HvacFit: Fit pipe/duct/elbow candidates
+    Engine->>Runner: segments/layout/handoff artifacts
+    Runner->>IFCExport: Export IFC when requested
+    Runner->>Runner: Write BIM/Revit QA report
 ```
 
 ## Acceptance Gates
 
 | Gate | Threshold | Failure protocol |
 | --- | --- | --- |
-| G-1: Architectural IoU | wall â‰¥ 0.70, floor â‰¥ 0.85, ceiling â‰¥ 0.85 | Loosen Tier-A confidence to 0.65; if still red, ship Tier-B only |
-| G-2: HVAC fit recall | â‰¥1 pipe + â‰¥1 duct per scan, radius error â‰¤ Â±5 mm | Loosen RANSAC dist_thresh to 0.008 m |
-| G-3: IFC validity | `ifcopenshell.validate` returns no errors | Patch missing `IfcLocalPlacement` |
-| G-4: Revit ingest | Zero error-level diagnostics in Revit 2024 IFC importer | Fall back to `IfcBuildingElementProxy` for failing MEP elements |
-| G-5: Scan quality | PD p10 â‰¥ 1000 pts/mÂ³, local-subvolume DOC p10 â‰¥ 0.5 | Abort run; re-scan |
-| G-6: Tier-A vs Tier-B parity | Per-class IoU difference â‰¤ 0.10 | Audit `config/tier_b_thresholds.yaml` |
+| G-1: Cleaning reproducibility | Filter counts and parameters recorded; repeated run with same config is deterministic | Fail with cleaning report mismatch |
+| G-2: No learned dependency | Smoke run completes without Dense BIM-Net/model inference | Disable learned path; keep deterministic route |
+| G-3: Layout candidates | Slab/storey/wall/floor/ceiling/zone/opening candidates include fit metrics or extraction parameters and method IDs | Route weak candidates to review |
+| G-4: Registration traceability | Registration report records transform/error metrics when requested or explicit skipped status when absent | Block layout/handoff if requested registration fails without review status |
+| G-5: Layout topology | `layout_graph.json` records line support and unresolved gaps | Do not force closed rooms |
+| G-6: MEP fits | Pipe/duct candidates include inlier/support metrics when present | Mark unsupported candidates `review_required` |
+| G-7: Method references | 100% of emitted method IDs resolve to `specs/005-geometric-rule-classifier/spec.md` | Block handoff export |
+| G-8: IFC/Revit handoff | Handoff objects have category, placement, units, geometry, provenance | Emit QA errors and block final export-ready status |
 
 ## Phase-2 Deferral Map
 
 | Item | Trigger |
 | --- | --- |
-| Revit add-in (Option 3 plugin) | When a deliverable requires native Revit families; reads existing `segments.json` v1.0 |
-| AI-Manhattan classifier | After â‰¥5 labelled scenes collected during sprint |
-| ILFA-Net fine-tune | After RGB-equipped scanner is procured |
-| Multi-storey VOX2BIM+ | When test scans cover â‰¥2 storeys |
-| `IfcSpace` room boundaries | When downstream consumer requires room graphs |
-| FastAPI production hardening | When sidecar is shared across multiple users |
+| Revit add-in | When native Revit families are required; consumes existing `*_bim_handoff.json` |
+| Dynamo/Revit automation | When Revit-side reconstruction is exercised; consumes existing layout/MEP candidate geometry and references Rocha and Mateus 2024 |
+| Dense BIM-Net or learned classifiers | After labeled scenes and training/evaluation time are available |
+| Door/window final modeling | After color/topology candidates are validated and rule set is stable |
+| Final multi-storey BIM promotion | After slab/storey candidates are validated on multi-storey scans |
+| Final `IfcSpace` export | After zone/space candidates are validated and downstream consumers require room graphs/spaces |
 
 ## Key Files Reference
 
 | Role | File |
 | --- | --- |
-| Pipeline entry point | file:PointCloudPipeline/PipelineRunner/Program.cs |
-| Pipeline config + flags | file:PointCloudPipeline/PointCloudEngine/Pipeline/PipelineConfig.cs |
-| Classifier interface | file:PointCloudPipeline/PointCloudEngine/Classification/ISegmentClassifier.cs |
-| Label vocabulary | file:PointCloudPipeline/PointCloudEngine/Classification/SegmentLabel.cs |
-| PCA features | file:PointCloudPipeline/PointCloudEngine/Features/SegmentFeatures.cs |
-| Existing HVAC sidecar prototype | file:PointCloudPipeline/ml/open3d_hvac_sidecar.py |
-| Interop contract | file:PointCloudPipeline/ml/POINTCLOUD_INTEROP_CONTRACT.md |
-| Conda env + requirements | file:PointCloudPipeline/ml/requirements.txt |
-
+| Pipeline entry point | `PipelineRunner/Program.cs` |
+| Pipeline config | `PointCloudEngine/Pipeline/PipelineConfig.cs` |
+| Pipeline context | `PointCloudEngine/Pipeline/PipelineContext.cs` |
+| Rule classifier | `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` |
+| Label vocabulary | `PointCloudEngine/Classification/SegmentLabel.cs` |
+| PCA/features | `PointCloudEngine/Features/PcaFeatureExtractor.cs`, `PointCloudEngine/Features/SegmentFeatures.cs` |
+| Scan quality preflight | `ml/scan_quality_preflight.py` |
+| MEP fitting | `ml/hvac_fit.py` |
+| IFC export | `ml/ifc_export.py` |
+| Active phase spec | `specs/005-geometric-rule-classifier/spec.md` |
+| Research registry | Method Reference Registry in `specs/005-geometric-rule-classifier/spec.md` |
+| Research synthesis | `specs/005-geometric-rule-classifier/research.md` |
