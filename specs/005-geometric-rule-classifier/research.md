@@ -1,10 +1,18 @@
-# Research Synthesis: 2026-05-19 Geometric Rule Classifier Update
+# Research Synthesis: 2026-05-19/20 Geometric Rule Classifier Update
 
 ## Source Priority
 
 Newer 2024-2026 review/layout notes are treated as strongest guidance for stage order, active scope, and BIM/Revit handoff. Older papers are used as foundational algorithm references where they describe implementable deterministic methods.
 
 ## Active Decisions
+
+### Industry Input and Output Standards
+
+- Treat E57 as the preferred raw scan exchange input where available. The pipeline may convert E57 into normalized internal artifacts such as XYZ/PLY/LAZ for deterministic processing, but ingest reports must preserve source provenance, metric coordinates, RGB/intensity when present, scanner/source IDs, and method ID `io.e57_input`.
+- Treat IFC4 as the primary standards-based BIM exchange output. Native Revit add-in/family creation remains downstream; the current phase emits IFC4 and neutral BIM handoff JSON.
+- For Revit point-cloud visualization/reference, document ReCap-indexed `.rcp`/`.rcs` as the Revit-side linking path. This is distinct from E57 raw input and from IFC model exchange.
+
+References: ASTM E2807-11(2019), "Standard Specification for 3D Imaging Data Exchange, Version 1.0"; buildingSMART IFC/ISO 16739; Autodesk ReCap supported file formats; Autodesk Revit point-cloud documentation.
 
 ### Cleaning and Downsampling
 
@@ -27,7 +35,8 @@ References: Dimitrov and Golparvar-Fard 2015 `10.1016/j.autcon.2014.12.015`; Mac
 - Promote layout/registration to the most important architectural stage.
 - Use Z-band quality checks, plane/surface fitting, wall vertical-distribution filtering, 2D projection, iterative RANSAC line segmentation, line merging, and topology warnings.
 - Incorporate the Cloud2BIM diagram workflow as an implementable deterministic layout path: read E57/XYZ with RGB/intensity, round coordinates for stable processing, detect slabs from Z histograms, split point clouds into storeys between slab bounds, detect walls per storey from 2D histograms/morphology/contours, derive wall axes/thicknesses, generate zone boundaries from wall centerlines, and detect openings from projected wall-face histograms.
-- Use ICP refinement only when multi-scan or reference alignment inputs exist; use SIFT/SURF feature matching only when source imagery/RGB evidence exists.
+- Use ICP refinement only when multiple scan inputs need alignment; use SIFT/SURF feature matching only for multi-scan registration when source imagery/RGB evidence exists.
+- Do not require or imply an as-designed BIM/reference model for the current phase. Model-based object-finding papers are deferred unless reference-model scope is explicitly added later.
 - Do not force non-Manhattan or incomplete rooms into closed orthogonal polygons.
 
 References: Nezerka and Zbirovsky 2025 Cloud2BIM `10.1016/j.autcon.2025.106303`; local Cloud2BIM diagrams in `D:\ITI\pco data\researches\geometric rule based classifiers\diagrams`; Gao et al. 2024 `10.1016/j.jobe.2024.109238`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`; Tsai 1994 `10.1016/0031-3203(94)90115-5`; Besl and McKay 1992 `10.1117/12.57955`; Lowe 2004 `10.1023/B:VISI.0000029664.99615.94`; Bay et al. 2008 `10.1016/j.cviu.2007.09.014`.
@@ -54,18 +63,25 @@ References: Quintana et al. 2018 `10.1016/j.autcon.2017.10.016`; Gao et al. 2024
 - Treat MEP/HVAC as candidate/review output unless geometric support is strong.
 - Prioritize the rule-based plumbing pipeline for component architecture, independent input/output contracts, parameter variability, and BIM object mapping.
 - Implement pipe candidates through region growing plus RANSAC/cylinder fitting; add endpoint/direction rules for elbows/connections; add centerline/component rules where source scans support them.
+- Use the newly added 2026-05-20 MEP papers to extend deterministic fitting:
+  - Son and Kim 2016: split pipeline point clouds into constituent straight pipes, elbows, reducers, and tees using curvature, principal direction, centerline, and radius evidence.
+  - Wang et al. 2021: use 2D-to-3D slice analysis for regular MEP components, construct pipe/duct network candidates, and hand off geometry/connection relationships to Dynamo/Revit-style reconstruction.
+  - Kawashima, Kanai, and Date 2014: use normal-based region growing, cylinder fitting, axis tracing, arc-line elbow completion, and isolated-axis cleanup for piping systems.
+  - Qiu, Zhou, and Neumann 2014: use Gaussian-sphere normal orientation patterns, primitive similarity, pipe-run placement, and T/curved/boundary joint recovery.
+  - Wang, Wang, Cheng, Song, and Yin 2022: use LiDAR geometry as authoritative, with optional RGB/depth semantic label transfer only if precomputed labels are supplied. The trained 2D segmentation part is not active scope.
+  - Sharif et al. 2017: keep model-based object finding deferred because it depends on reference/as-designed models, which are not active scope.
 
-References: Kang et al. 2020 `10.3390/app10217422`; Dimitrov and Golparvar-Fard 2015 `10.1016/j.autcon.2014.12.015`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`.
+References: Kang et al. 2020 `10.3390/app10217422`; Dimitrov and Golparvar-Fard 2015 `10.1016/j.autcon.2014.12.015`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`; Wang, Wang, Cheng, Song, and Yin 2022 `10.1016/j.autcon.2021.103997`; Sharif et al. 2017 `10.1111/mice.12306`.
 
 ### Revit/BIM Handoff
 
 - Emit stable neutral BIM handoff objects before native Revit add-in work.
 - Include category, Revit hint, placement, units, geometry, parameters, status, registration transform reference, provenance, and method IDs.
 - Support IFC4 export and future Dynamo/Revit automation from the same handoff contract.
+- Record the output standard used: IFC4/buildingSMART/ISO 16739 for BIM exchange, and ReCap `.rcp`/`.rcs` documentation only when the original point cloud must be linked into Revit for visual/reference QA.
 
-References: Kang et al. 2020 `10.3390/app10217422`; Jung et al. 2014 `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015 `10.3390/rs70911753`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024 `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024 `10.3390/ijgi13020054`.
+References: buildingSMART IFC/ISO 16739; Autodesk ReCap/Revit point-cloud documentation; Kang et al. 2020 `10.3390/app10217422`; Jung et al. 2014 `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015 `10.3390/rs70911753`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022 `10.1016/j.autcon.2021.103997`; Rocha and Mateus 2024 `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024 `10.3390/ijgi13020054`.
 
-## References To Request In Markdown
+## Remaining Reference Requests
 
-- Sharif et al., "Automated model-based finding of 3D objects in cluttered construction point cloud models", DOI `10.1111/mice.12306`.
-- Xu et al., "Digital reproduction of MEP scenes in buildings", Automation in Construction 144 (2022). DOI not verified from local notes.
+No additional MEP/HVAC source is mandatory for the current deterministic scope. Xu et al., "Digital reproduction of MEP scenes in buildings," may still be useful for a later full digital-reproduction phase, but it is not required now because the replacement vision-assisted MEP paper covers the usable non-trained ideas for this phase.

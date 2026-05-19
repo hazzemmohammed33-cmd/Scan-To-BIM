@@ -2,7 +2,7 @@
 
 **Feature Branch**: `005-geometric-rule-classifier`  
 **Created**: 2026-05-17  
-**Revised**: 2026-05-19
+**Revised**: 2026-05-20
 **Status**: Draft  
 **Input**: User description: "Review the researches and determine a complete workflow for the geometric rule segmenter and classifier (literature in D:\ITI\pco data\researches\md), prioritizing newer research while using older papers for foundational concepts."
 
@@ -11,7 +11,7 @@
 ### Session 2026-05-17
 
 - Q: Should geometric rules replace learned BIM-Net for architectural classes, or only serve as fallback? -> A: Geometric rules become the **primary** architectural classification path when this feature is enabled; learned prediction may remain optional for comparison but does not own final architectural labels.
-- Q: What is in scope for v1 versus later phases? -> A: v1 covers scan-quality gating, geometric preprocessing, part/instance segmentation, per-segment geometric features, rule-based labeling to the existing BIM vocabulary, residual routing, and reviewer artifacts. Full spatial room/storey segmentation, opening detection, MEP/plumbing, and parametric IFC element reconstruction were initially out of scope.
+- Q: What is in scope for v1 versus later phases? -> A: v1 covers scan-quality gating, geometric preprocessing, part/instance segmentation, per-segment geometric features, rule-based labeling to the existing BIM vocabulary, residual routing, and reviewer artifacts. The 2026-05-19/20 research update promotes slab/storey, zone/space, opening, MEP/plumbing, and BIM handoff candidates into current scope as review-gated outputs, while complete final room graphs, complete MEP systems, and native Revit-family generation remain downstream unless validation support is strong.
 - Q: Which semantic classes must v1 support? -> A: Wall, floor, ceiling, beam, column, stair, door, window, clutter, and unknown, aligned with current pipeline handoff vocabulary. Door, window, and stair may be marked as deferred or low-confidence when geometry alone cannot support them.
 
 ### Session 2026-05-19
@@ -22,20 +22,31 @@
 - Q: Should the spec cite references for implemented methods? -> A: Yes. Every method that this feature asks the implementation to use must list a supporting reference and DOI where available.
 - Q: Does the 2026-05-19 research update expand the original v1 scope? -> A: Yes. Layout reconstruction and BIM/Revit handoff contracts are promoted into this feature's specification. MEP/HVAC remains candidate-level and review-safe, not a promise of complete automated MEP modeling.
 
+### Session 2026-05-20
+
+- Q: Can the pipeline accept E57 data as an industry-standard input? -> A: Yes. E57 is the preferred raw scan exchange input when available; the pipeline may normalize it into internal XYZ/PLY/LAZ-style artifacts for deterministic processing while preserving metric coordinates, RGB, intensity, scanner/source IDs, and provenance.
+- Q: Should input/output industry standards be referenced? -> A: Yes. E57 input must cite ASTM E2807/E57; BIM exchange output must cite buildingSMART/ISO IFC, with Autodesk ReCap RCP/RCS documented as the Revit-side point-cloud linking path.
+- Q: Is reference-model registration in current scope? -> A: No. Current registration scope is multi-scan alignment only. Methods that require an as-designed BIM/reference model are recorded as deferred research paths, not active requirements.
+- Q: How should the newly added MEP/HVAC papers be used? -> A: Use deterministic geometry from the new papers for pipes, ducts, centerlines, cross-sections, joints, and Revit/Dynamo handoff. Vision-assisted work may contribute optional external semantic-hint transfer only when precomputed labels/images are supplied; no training or learned semantic inference is required.
+- Q: How should the spec describe E57's AEC status? -> A: E57 is the preferred open/vendor-neutral AEC scan-exchange standard; Revit point-cloud linking still uses ReCap-indexed `.rcp`/`.rcs`.
+- Q: What scan scale should the active phase target? -> A: Floor/zone-scale first: up to 250M raw points per run, with partitioning required above 50M.
+- Q: How should coordinates be handled for BIM/Revit handoff? -> A: Preserve source scan coordinates and emit an explicit project/local transform for BIM handoff.
+- Q: Which candidates become final IFC/Revit elements? -> A: Export only validated high-confidence objects as final IFC/Revit elements; include low-confidence candidates in JSON/QA as review-only.
+
 ## Research-Informed Workflow (Target Behavior)
 
 The workflow below synthesizes the newer 2024-2026 review/layout notes with older foundational scan-to-BIM papers. Newer sources are weighted more strongly for active stage ordering and layout decisions; older sources provide algorithmic foundations.
 
 | Stage | Purpose | Literature pattern | Pipeline outcome |
 | ----- | ------- | ------------------ | ---------------- |
-| 1. Ingest and quality gate | Reject or flag scans that cannot support reliable geometry | Indoor scan-to-BIM reviews; VOX2BIM+ vertical/voxel concepts | Scan passes/fails with diagnostics; floor/ceiling height bands available |
+| 1. Ingest and quality gate | Read preferred open/vendor-neutral AEC scan-exchange input and reject or flag scans that cannot support reliable geometry | ASTM E57 input exchange; Indoor scan-to-BIM reviews; VOX2BIM+ vertical/voxel concepts | Raw E57/fallback scan normalized with provenance; scan passes/fails with diagnostics; floor/ceiling height bands available |
 | 2. Cleaning and downsampling | Remove noise and normalize density | Statistical/radius/conditional filters; voxel-grid downsampling | Cleaned/reduced point cloud with counts, parameters, and method references |
 | 3. Feature preservation | Keep geometry and appearance evidence | PCA normals/eigenfeatures; color-aware door detection | XYZ, normals, PCA features, roughness/curvature, RGB/intensity available to rules |
 | 4. Part and instance segmentation | Group points into candidate elements | Adaptive region growing, RANSAC shape fitting, coplanar merge | Segments/candidates with stable IDs and source provenance |
-| 5. Layout and registration | Align source scans/BIM references and reconstruct architectural structure | ICP refinement, optional image-feature matching, Cloud2BIM slab/storey/wall/zone/opening flow, plane detection, surface fitting, wall extraction, iterative RANSAC line segmentation | Registration transforms, wall/floor/ceiling candidates, storey/zone/opening candidates, vector layout/topology artifacts |
+| 5. Layout and registration | Align multiple source scans when present and reconstruct architectural structure | ICP refinement, optional image-feature matching for multi-scan imagery, Cloud2BIM slab/storey/wall/zone/opening flow, plane detection, surface fitting, wall extraction, iterative RANSAC line segmentation | Multi-scan registration transforms when needed, wall/floor/ceiling candidates, storey/zone/opening candidates, vector layout/topology artifacts |
 | 6. Rule-based classification | Assign BIM-oriented labels from geometry, context, and color evidence | Z-bands, normal/extent rules, color/topology review rules | Segment/candidate labels with confidence, rule provenance, and residual status |
 | 7. Rule-based MEP candidates | Extract visible pipe/duct candidates without learning | Plumbing pipeline rules, cylinder fitting, endpoint/elbow inference | Pipe/duct/elbow candidates with fit metrics or `review_required` status |
-| 8. Revit/BIM handoff | Prepare candidates for BIM tools | Rule-based geometry-to-BIM mapping; IFC/Revit-ready metadata | `segments.json`, `layout_graph.json`, `bim_handoff.json`, optional IFC/Revit QA |
+| 8. Revit/BIM handoff | Prepare candidates for BIM tools | Rule-based geometry-to-BIM mapping; IFC4 open exchange; Revit/ReCap point-cloud linking constraints | `segments.json`, `layout_graph.json`, `bim_handoff.json`, optional IFC4 export, Revit/IFC QA |
 | 9. Reviewer artifacts | Make failures and uncertainty visible | Semi-automatic scan-to-BIM verification | Semantic point cloud, classification table, residual summaries, topology warnings |
 
 This feature specifies what the workflow must deliver for operators and downstream BIM preparation. The implementation should use deterministic code or deterministic scripts, not manual agent-only processing.
@@ -46,6 +57,8 @@ Every implemented method in this feature must emit a method/reference ID that re
 
 | Method ID | Method Required by Spec | Reference |
 | --- | --- | --- |
+| `io.e57_input` | E57 raw scan ingest as the preferred open/vendor-neutral AEC point-cloud exchange input, with preservation of metric coordinates, RGB/intensity, scanner/source IDs, and provenance | ASTM E2807-11(2019), "Standard Specification for 3D Imaging Data Exchange, Version 1.0" |
+| `io.recap_rcp_rcs_link` | Revit-side point-cloud linking through ReCap-indexed `.rcp`/`.rcs` files when Revit visualization/reference of the original scan is needed | Autodesk ReCap supported file formats; Autodesk Revit "Insert a Point Cloud File" documentation |
 | `clean.statistical_outlier` | Statistical filtering for local-density noise removal | Li et al. 2021, DOI `10.3390/info12060235`; Yerokhin et al. 2018 F-transform filtering, DOI not available in local notes |
 | `clean.radius_outlier` | Radius filtering for sparse isolated points, with octree density variant for large scans | Szutor and Zichar 2023, DOI `10.3390/data8100149`; Li et al. 2021, DOI `10.3390/info12060235` |
 | `clean.conditional_passthrough` | Conditional/pass-through filtering by bounds or explicit predicates | Li et al. 2021, DOI `10.3390/info12060235` |
@@ -63,16 +76,21 @@ Every implemented method in this feature must emit a method/reference ID that re
 | `layout.iterative_ransac_lines` | 2D wall projection, iterative RANSAC line segmentation, merging, topology restoration | Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; Tsai 1994, DOI `10.1016/0031-3203(94)90115-5` |
 | `layout.cloud2bim_zone_boundaries` | Zone/space candidates from processed wall centerlines, snapping distance, space boundaries, space dimensions, and segments-in-space adjustment | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_zones_flowchart.mmd` |
 | `layout.opening_gap_candidates` | Opening/door candidates from wall faces, projected wall points, x/z histograms, width/height/aspect thresholds, and color/depth evidence; review-first, not automatic final door modeling | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_openings_flowchart.mmd`; Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; Quintana et al. 2018, DOI `10.1016/j.autcon.2017.10.016` |
-| `registration.icp_refinement` | Deterministic rigid registration refinement for multi-scan or scan-to-reference alignment | Rusinkiewicz and Levoy 2001, DOI not available in local notes; Besl and McKay 1992, DOI `10.1117/12.57955` |
-| `registration.image_feature_matching` | Optional RGB/photo-assisted registration using SIFT/SURF feature matching when source imagery exists | Lowe 2004, DOI `10.1023/B:VISI.0000029664.99615.94`; Bay et al. 2008, DOI `10.1016/j.cviu.2007.09.014` |
+| `registration.icp_refinement` | Deterministic rigid registration refinement for multi-scan alignment | Rusinkiewicz and Levoy 2001, DOI not available in local notes; Besl and McKay 1992, DOI `10.1117/12.57955` |
+| `registration.image_feature_matching` | Optional RGB/photo-assisted multi-scan registration using SIFT/SURF feature matching when source imagery exists | Lowe 2004, DOI `10.1023/B:VISI.0000029664.99615.94`; Bay et al. 2008, DOI `10.1016/j.cviu.2007.09.014` |
 | `mep.pipe_cylinder_fit` | Pipe candidates using region growing plus RANSAC cylinder fitting | Kang et al. 2020, DOI `10.3390/app10217422`; Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Schnabel et al. 2007, DOI `10.1111/j.1467-8659.2007.01016.x` |
 | `mep.normal_region_growing_pipe` | Pipe extraction using normal-based region growing and cylindrical surface fitting | Kawashima, Kanai, and Date 2014, DOI `10.7315/jcde.2014.002` |
-| `mep.centerline_component_rules` | Pipeline component segmentation into straight pipes, elbows, reducers, and tees from centerlines/radii | Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Qiu, Zhou, and Neumann 2014, DOI `10.1007/978-3-319-10578-9_2` |
-| `mep.duct_obb_fit` | Rectangular duct candidates using elongated OBB/profile rules | Kang et al. 2020, DOI `10.3390/app10217422`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615` |
-| `mep.endpoint_elbow_rules` | Endpoint proximity, direction, and intersection rules for pipe/elbow candidates | Kang et al. 2020, DOI `10.3390/app10217422` |
+| `mep.pipe_run_similarity_joints` | Pipe-run primitive extraction using normal-orientation similarity, primitive placement, and T/curved/boundary joint recovery | Qiu, Zhou, and Neumann 2014, DOI `10.1007/978-3-319-10578-9_2` |
+| `mep.axis_tracing_connections` | Pipe connection recognition by tracing fitted axes, arc-line elbow completion, and isolated-axis cleanup | Kawashima, Kanai, and Date 2014, DOI `10.7315/jcde.2014.002` |
+| `mep.centerline_component_rules` | Pipeline component segmentation into straight pipes, elbows, reducers, and tees from centerlines/radii | Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Qiu, Zhou, and Neumann 2014, DOI `10.1007/978-3-319-10578-9_2`; Kawashima, Kanai, and Date 2014, DOI `10.7315/jcde.2014.002` |
+| `mep.cross_section_slice_fit` | Pipe/duct regular-component extraction from 2D slices, circle/rectangular cross-sections, Hough/fit checks, and 3D integration | Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022, DOI `10.1016/j.autcon.2021.103997` |
+| `mep.duct_obb_fit` | Rectangular duct candidates using elongated OBB/profile rules and slice/profile support metrics | Kang et al. 2020, DOI `10.3390/app10217422`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022, DOI `10.1016/j.autcon.2021.103997` |
+| `mep.endpoint_elbow_rules` | Endpoint proximity, direction, intersection, and fitted-axis rules for pipe/elbow candidates | Kang et al. 2020, DOI `10.3390/app10217422`; Son and Kim 2016, DOI `10.1016/j.autcon.2016.05.010`; Kawashima, Kanai, and Date 2014, DOI `10.7315/jcde.2014.002` |
+| `mep.external_semantic_hint_transfer` | Optional rough MEP location hints from precomputed RGB/depth semantic labels mapped to LiDAR points; active only when labels are supplied and no training/inference is required | Wang, Wang, Cheng, Song, and Yin 2022, DOI `10.1016/j.autcon.2021.103997` |
+| `mep.model_based_object_finding_deferred` | Deferred model-based object finding for cluttered construction point clouds when an as-designed/reference model is available | Sharif et al. 2017, DOI `10.1111/mice.12306` |
 | `bim.rule_mapping` | Mapping geometric candidates to BIM object type/properties | Kang et al. 2020, DOI `10.3390/app10217422`; Jung et al. 2014, DOI `10.1016/j.autcon.2014.02.021` |
-| `bim.dynamo_revit_reconstruction` | Dynamo/Revit reconstruction from point-cloud-derived candidate geometry | Rocha and Mateus 2024, DOI `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024, DOI `10.3390/ijgi13020054` |
-| `bim.ifc_revit_handoff` | IFC/Revit-ready handoff with placement, category, dimensions, and provenance | Jung et al. 2014, DOI `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015, DOI `10.3390/rs70911753`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024, DOI `10.3390/app14104078` |
+| `bim.dynamo_revit_reconstruction` | Dynamo/Revit reconstruction from point-cloud-derived candidate geometry | Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022, DOI `10.1016/j.autcon.2021.103997`; Rocha and Mateus 2024, DOI `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024, DOI `10.3390/ijgi13020054` |
+| `bim.ifc_revit_handoff` | IFC4/Revit-ready handoff with placement, category, dimensions, provenance, and method references | buildingSMART IFC/ISO 16739; Jung et al. 2014, DOI `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015, DOI `10.3390/rs70911753`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024, DOI `10.3390/app14104078` |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -124,7 +142,7 @@ As a BIM modeler, I want walls, floors, ceilings, and layout lines reconstructed
 2. **Given** wall-like points, **When** plane detection and surface fitting run, **Then** wall/floor/ceiling candidates include plane equations, support counts, residual metrics, and source IDs.
 3. **Given** projected wall points, **When** iterative RANSAC line segmentation runs, **Then** vector line segments are produced with endpoints, support points, merge decisions, and method references.
 4. **Given** non-Manhattan or incomplete rooms, **When** topology restoration runs, **Then** unsupported gaps remain warnings rather than being forced into false closed polygons.
-5. **Given** multiple registered scans or an optional reference model, **When** registration is requested, **Then** the output includes transform matrices, fit/error metrics, source IDs, and `registration.icp_refinement` or `registration.image_feature_matching` as applicable.
+5. **Given** multiple scans from the same project, **When** registration is requested, **Then** the output includes transform matrices, fit/error metrics, source IDs, and `registration.icp_refinement` or `registration.image_feature_matching` as applicable.
 6. **Given** a multi-storey or slab-rich scan, **When** Cloud2BIM-style slab/storey extraction runs, **Then** slab candidates include polygon hull, bottom Z, thickness, source points, and method references, and storey point clouds are bounded between adjacent slabs.
 7. **Given** extracted wall centerlines, **When** zone extraction runs, **Then** space candidates include vertices, height, storey, source walls, snapping parameters, and method references.
 8. **Given** wall faces with possible doors/windows, **When** opening detection runs, **Then** opening candidates include width, height, type, wall reference, histogram thresholds, and review/final status.
@@ -143,8 +161,9 @@ As a pipeline reviewer, I want visible plumbing/HVAC-like elements detected with
 
 1. **Given** cylindrical point clusters, **When** pipe fitting runs, **Then** the candidate includes axis, radius, length, residual, inlier ratio, and `mep.pipe_cylinder_fit`.
 2. **Given** elongated rectangular clusters, **When** duct fitting runs, **Then** a rectangular profile/OBB candidate is emitted with width, height, length, confidence metrics, and `mep.duct_obb_fit`.
-3. **Given** adjacent straight pipe candidates, **When** endpoint/topology rules run, **Then** possible elbows or plumbing connections are reported with `mep.endpoint_elbow_rules`.
-4. **Given** insufficient support, **When** a MEP candidate cannot be fitted, **Then** it remains `review_required` rather than being silently exported.
+3. **Given** adjacent straight pipe candidates, **When** endpoint/topology rules run, **Then** possible elbows or plumbing connections are reported with `mep.endpoint_elbow_rules`, `mep.axis_tracing_connections`, or `mep.pipe_run_similarity_joints`.
+4. **Given** regular pipe or duct candidates with enough cross-section evidence, **When** slice-based fitting runs, **Then** profiles and 3D integration metrics are emitted with `mep.cross_section_slice_fit`.
+5. **Given** insufficient support, **When** a MEP candidate cannot be fitted, **Then** it remains `review_required` rather than being silently exported.
 
 ---
 
@@ -162,6 +181,9 @@ As a Revit/BIM user, I want deterministic geometry candidates exported through d
 2. **Given** MEP fit candidates, **When** BIM handoff export runs, **Then** pipes and ducts map to BIM categories with profile geometry and review status.
 3. **Given** an exported IFC or Revit-ready JSON, **When** it is imported or inspected, **Then** geometry/category warnings are recorded in a BIM QA artifact.
 4. **Given** a future Revit add-in is not ready, **When** export mode is IFC or neutral JSON, **Then** the same handoff contract remains usable by later Revit-native integration.
+5. **Given** the original scan must be viewed in Revit, **When** point-cloud linking is requested, **Then** the QA artifact records whether ReCap-indexed `.rcp`/`.rcs` files exist or must be generated from E57.
+6. **Given** handoff objects are exported, **When** source coordinates differ from the BIM working origin, **Then** each export includes source coordinate metadata and a project/local transform used for placement.
+7. **Given** low-confidence or unsupported candidates, **When** IFC/Revit export runs, **Then** those candidates remain in JSON/QA review artifacts and are not promoted to final IFC/Revit elements.
 
 ---
 
@@ -185,9 +207,11 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - Coplanar wall patches split by segmentation may remain separate candidates, but layout artifacts must make fragmentation visible.
 - Door, window, and stair labels must not be fabricated when geometry/color/topology evidence is insufficient; deferred or unknown is acceptable.
 - MEP/plumbing regions are candidate/review outputs unless fit support is strong enough for BIM handoff.
+- IFC/Revit final export must not promote low-confidence or unsupported candidates; review-only JSON/QA artifacts preserve them for human inspection.
+- Single-scan inputs must record registration as skipped unless multiple scans are supplied.
 - Non-Manhattan layouts must not be forced into orthogonal rooms unless a rule explicitly declares that assumption.
 - Conditional filters must be explicit and reproducible; hidden manual cropping is not acceptable.
-- Large scans must use spatial partitioning or voxelization rather than all-pairs point operations.
+- Large scans above 50M raw points must use spatial partitioning, voxelization, or equivalent bounded-memory processing rather than all-pairs point operations.
 - Classification must remain deterministic: identical inputs and configuration produce identical labels and artifacts.
 
 ## Requirements *(mandatory)*
@@ -205,7 +229,7 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-009**: The system MUST use scene context from quality preflight, including floor and ceiling height bands when available, as inputs to classification rules.
 - **FR-010**: The system MUST reconstruct layout candidates using plane detection/surface fitting, projected line segment detection, and Cloud2BIM-style slab/storey/wall/zone/opening extraction where the scan provides enough support.
 - **FR-011**: The system MUST emit layout artifacts containing candidate geometry, fit metrics, support counts, topology warnings, source IDs, configurable parameters, and method references.
-- **FR-012**: When multiple scans, scan-to-reference alignment, or reference imagery is provided, the system MUST emit deterministic registration artifacts with transforms, error metrics, source IDs, and method references; registration MUST be skipped explicitly when no registration input exists.
+- **FR-012**: When multiple scans or multi-scan source imagery are provided, the system MUST emit deterministic registration artifacts with transforms, error metrics, source IDs, and method references; registration MUST be skipped explicitly for single-scan inputs or when no registration input exists.
 - **FR-013**: The system MUST support rule-based MEP/HVAC candidate outputs for pipe, duct, and elbow/connection candidates where geometric support exists.
 - **FR-014**: The system MUST route low-confidence, unsupported, or out-of-scope regions to explicit residual or `review_required` categories rather than forcing labels.
 - **FR-015**: The system MUST propagate segment/candidate labels to point-level semantic artifacts for visualization and downstream consumption.
@@ -216,9 +240,15 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-020**: The system MUST produce deterministic outputs for identical inputs, configuration, and artifact versions.
 - **FR-021**: Pipeline behavior, stages, artifacts, and routing/handoff contracts MUST be reflected in the canonical architecture documentation as part of implementation.
 - **FR-022**: Every implemented method MUST have a reference ID from the Method Reference Registry; emitted IDs MUST be resolvable in the spec.
+- **FR-023**: The system MUST accept E57 as the preferred open/vendor-neutral AEC scan-exchange input when available, preserving metric coordinates, RGB, intensity, scanner/source identifiers, registration metadata when present, and provenance; fallback/internal formats such as `.xyz` MUST be documented as normalized processing artifacts rather than the only industry input.
+- **FR-024**: IFC export MUST identify the IFC schema/version and standards reference used for exchange; Revit point-cloud QA MUST distinguish standards-based E57 input from ReCap `.rcp`/`.rcs` files used for Revit linking.
+- **FR-025**: The active phase MUST support floor/zone-scale runs up to 250M raw points; runs above 50M raw points MUST use partitioned or bounded-memory processing and record partition parameters in preprocessing artifacts.
+- **FR-026**: BIM handoff artifacts MUST preserve source scan coordinate metadata and emit an explicit project/local transform for Revit/IFC placement; transformed coordinates MUST remain traceable to the original scan coordinates.
+- **FR-027**: IFC/Revit final-element export MUST include only validated high-confidence objects; low-confidence, unsupported, or review-required candidates MUST remain available in JSON/QA artifacts without being promoted to final BIM elements.
 
 ### Key Entities
 
+- **Raw Scan Input**: Original scan file, preferably E57, with coordinate units, optional color/intensity, scanner/source identifiers, and provenance before normalization.
 - **Scan Quality Report**: Preflight outcome with pass/fail, diagnostics, quality metrics, and height-band metadata used by rules.
 - **Cleaning Report**: Preprocessing artifact recording filters, downsampling, counts, parameters, and method IDs.
 - **Reduced Cloud**: Cleaned/downsampled point cloud retaining XYZ and available RGB/intensity fields.
@@ -228,11 +258,13 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **Storey Candidate**: A bounded subset of the point cloud between slab surfaces, with source slab references, Z limits, tolerance parameters, and method IDs.
 - **Space Candidate**: A room/zone candidate derived from wall centerlines and boundaries, with vertices, height, storey, source walls, snapping parameters, and method IDs.
 - **Registration Transform**: Alignment artifact containing source/target identifiers, transform matrix, registration method, error metrics, and quality/status flags.
+- **Project/Local Transform**: Coordinate transform used for BIM/Revit placement, linking source scan coordinates to the project/local working origin while preserving traceability.
 - **MEP Candidate**: Pipe, duct, elbow, or unresolved MEP-like cluster produced by geometric rules.
 - **Segment Classification**: Final or residual label, confidence tier, method IDs, and audit metadata for one segment/candidate.
 - **Semantic Point Label Set**: Point-level class assignment derived from segment/candidate decisions.
 - **Residual Routing Summary**: Aggregated view of unknown, clutter, low-confidence, review-required, and out-of-scope regions.
 - **BIM Handoff Object**: Revit/IFC-ready object with category, placement, geometry, parameters, provenance, and method IDs.
+- **Industry Standard Reference**: Standards citation or documentation link attached to input/output artifacts, including ASTM E57/E2807 for raw scan exchange, buildingSMART/ISO IFC for BIM exchange, and Autodesk ReCap/Revit documentation for Revit point-cloud links.
 
 ## Success Criteria *(mandatory)*
 
@@ -246,11 +278,16 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-006**: When registration is requested, registration output includes transforms, residual/error metrics, source IDs, status, and method IDs; when not requested, the run records an explicit registration-skipped status.
 - **SC-007**: Cloud2BIM-style layout outputs include slab/storey/wall/zone/opening candidates with extraction parameters, source IDs, review/final status, and method IDs when those candidate types are enabled and supported by the scan.
 - **SC-008**: MEP/HVAC candidate fitting emits cylinder or duct metrics when candidates are present and routes unsupported candidates to review.
-- **SC-009**: BIM handoff exports include category, placement, units, geometry, status, provenance, and method IDs for every object.
+- **SC-009**: BIM handoff exports include category, placement, units, geometry, status, provenance, method IDs, and the IFC/Revit standard or documentation reference used for every exported object or QA path.
 - **SC-010**: 100% of emitted method IDs resolve to the Method Reference Registry in this spec.
 - **SC-011**: When mandatory quality gate fails, 100% of runs stop before architectural/BIM handoff artifacts are presented as final deliverables.
 - **SC-012**: Re-running the same scan with unchanged configuration produces identical classification tables for row count, segment IDs, labels, and confidence tiers.
 - **SC-013**: Canonical architecture documentation describes the geometric workflow stages, artifact names, Revit/BIM handoff intent, registration policy, Cloud2BIM-derived layout candidates, and primary-vs-learned routing policy after implementation.
+- **SC-014**: An E57 smoke input can be ingested or deterministically converted into the normalized internal cloud while preserving coordinates, RGB/intensity when present, source IDs/provenance, and `io.e57_input` in the ingest report.
+- **SC-015**: Registration documentation and artifacts do not require or imply an as-designed/reference model in the active phase; model-based object finding remains explicitly deferred.
+- **SC-016**: A representative 50M-250M point floor/zone-scale scan completes preprocessing with partition metadata, bounded-memory processing status, and no all-pairs neighbor operations.
+- **SC-017**: BIM handoff exports include source coordinate metadata, project/local transform matrix, units, and placement status for every exported object.
+- **SC-018**: 100% of low-confidence, unsupported, and `review_required` candidates are excluded from final IFC/Revit element export while remaining visible in JSON/QA review artifacts.
 
 ## Constitution Alignment *(mandatory)*
 
@@ -260,22 +297,17 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **Canonical docs impact**: `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` MUST be updated to describe geometric-primary workflow, stage order, artifacts, references, and relationship to optional learned paths.
 - **Local/offline behavior**: Core geometric workflow MUST run on the target Windows workstation without cloud services or learned sidecars.
 
-## Additional MEP/HVAC References To Request
+## MEP/HVAC Reference Status
 
-The local research notes suggest these additional MEP/HVAC sources would be useful in markdown form:
-
-- Son and Kim, "Automatic segmentation and 3D modeling of pipelines into constituent parts from laser-scan data of the built environment", DOI `10.1016/j.autcon.2016.05.010`.
-- Wang et al., "Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data", DOI `10.1016/j.autcon.2021.103615`.
-- Sharif et al., "Automated model-based finding of 3D objects in cluttered construction point cloud models", DOI `10.1111/mice.12306`.
-- Kawashima, Kanai, and Date, "As-built modeling of piping system from terrestrial laser-scanned point clouds using normal-based region growing", DOI `10.7315/jcde.2014.002`.
-- Qiu, Zhou, and Neumann, "Pipe-run extraction and reconstruction from point clouds", DOI `10.1007/978-3-319-10578-9_2`.
-- Xu et al., "Digital reproduction of MEP scenes in buildings", Automation in Construction 144 (2022). DOI was not verified from local notes; provide the markdown/PDF or confirm DOI before using it as an implementation reference.
+The requested MEP/HVAC sources are now available locally except Xu et al., "Digital reproduction of MEP scenes in buildings." The replacement source, Wang, Wang, Cheng, Song, and Yin, "Vision-assisted BIM reconstruction from 3D LiDAR point clouds for MEP scenes," DOI `10.1016/j.autcon.2021.103997`, is sufficient for optional external semantic-hint transfer and deterministic regular-component fitting ideas. Xu is not required for the current deterministic scope unless a later phase activates full semantic digital reproduction.
 
 ## Assumptions
 
 - Target users are scan-to-BIM operators, BIM modelers, and pipeline reviewers working on indoor terrestrial scans.
-- Input scans are primarily ASCII `.xyz` or equivalent pipeline-supported formats with metric coordinates.
+- Input scans are preferably E57 as the raw open/vendor-neutral AEC scan-exchange format. ASCII `.xyz` and similar formats remain valid fallback or normalized internal processing artifacts with metric coordinates.
+- The current phase does not require an existing BIM/reference model. Papers requiring as-designed BIM/CAD/reference models are deferred unless the user explicitly adds reference-model scope later.
 - Existing preflight, region growing, PCA feature extraction, and rule-based classifier components provide the baseline implementation surface.
 - Benchmark validation will use project test rooms until a dedicated geometric benchmark set is curated.
-- Revit-native add-in work may remain downstream, but this feature must produce stable BIM/Revit-ready handoff data.
+- Floor/zone-scale is the active scale target; whole-building or billion-point processing is deferred unless later tasks add explicit out-of-core requirements.
+- Revit-native add-in work may remain downstream, but this feature must produce stable BIM/Revit-ready handoff data. For Revit point-cloud visualization/linking, E57 will normally be converted/indexed through ReCap into `.rcp`/`.rcs`; IFC4 is the primary open BIM exchange output.
 - Full automatic door/window/stair/MEP reconstruction may require later rule packs; this feature must preserve evidence and review status rather than overclaiming.

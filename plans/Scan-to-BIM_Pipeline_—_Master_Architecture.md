@@ -16,7 +16,7 @@ Every implemented method must emit a method ID that resolves to the Method Refer
 
 ```mermaid
 graph TD
-    A["Raw point cloud"] --> B["Cleaning + downsampling"]
+    A["Raw E57 / point cloud"] --> B["Cleaning + downsampling"]
     B --> C["Normals, PCA, color/intensity features"]
     C --> D["Deterministic segmentation"]
     D --> R["Registration / alignment when requested"]
@@ -29,7 +29,7 @@ graph TD
     H --> J["Revit IFC import / QA"]
 ```
 
-The central handoff contract is `*_bim_handoff.json`, supported by `segments.json`, `layout_graph.json`, `*_registration_report.json`, and MEP fit artifacts. The C# pipeline must not need to know whether a downstream consumer is IfcOpenShell, Revit IFC import, Dynamo/Revit automation, or a future Revit add-in; it emits stable geometry, category, placement, parameter, provenance, registration, and method-reference data.
+The central handoff contract is `*_bim_handoff.json`, supported by `segments.json`, `layout_graph.json`, `*_registration_report.json`, and MEP fit artifacts. The C# pipeline must not need to know whether a downstream consumer is IfcOpenShell, Revit IFC import, Dynamo/Revit automation, or a future Revit add-in; it emits stable geometry, category, placement, project/local transform, parameter, provenance, registration, and method-reference data.
 
 ## Pipeline Stages
 
@@ -37,22 +37,24 @@ The central handoff contract is `*_bim_handoff.json`, supported by `segments.jso
 
 **Existing/target files:** `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`, `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`, target `CleaningStage.cs`
 
-Reads the source point cloud and applies deterministic preprocessing:
+Reads the source point cloud and applies deterministic preprocessing. E57 is the preferred raw industry exchange input when available; XYZ and similar formats remain fallback or normalized internal artifacts. Ingest must preserve metric coordinates, RGB/intensity when present, scanner/source IDs, registration metadata when present, and provenance.
 
 - Statistical outlier filtering for local-density noise.
 - Radius outlier filtering for sparse isolated noise, using an octree density variant when scan size makes neighbor queries too expensive.
 - Conditional/pass-through filtering for explicit ROI or coordinate predicates.
 - Voxel-grid downsampling as the default reduction method.
+- Spatial partitioning, voxelization, or equivalent bounded-memory processing for scans above 50M raw points. The active scale target is floor/zone-scale processing up to 250M raw points per run.
 
 The stage writes:
 
+- `*_ingest_report.json`
 - `*_cleaned.xyz`
 - `*_reduced.xyz`
 - `*_cleaning_report.json`
 
-The report records input/output counts, filter parameters, downsampling parameters, timings, and method IDs. RGB and intensity must be preserved when present.
+The ingest and cleaning reports record input format, standards reference, input/output counts, filter parameters, partition parameters when used, downsampling parameters, timings, and method IDs. RGB and intensity must be preserved when present.
 
-Reference anchors: Li et al. 2021 `10.3390/info12060235`; Szutor and Zichar 2023 `10.3390/data8100149`; Truong-Hong and Lindenbergh 2022 `10.1016/j.aei.2021.101490`.
+Reference anchors: ASTM E2807-11(2019) E57; Li et al. 2021 `10.3390/info12060235`; Szutor and Zichar 2023 `10.3390/data8100149`; Truong-Hong and Lindenbergh 2022 `10.1016/j.aei.2021.101490`.
 
 ### Stage 2 - Normals, Features, and Region Growing
 
@@ -113,8 +115,8 @@ RGB/intensity are not mandatory for every scan, but when present they must be av
 
 This is the most important architectural stage for the current phase. It reconstructs layout using traditional geometric methods and the local Cloud2BIM diagram workflow:
 
-1. When multiple scans, a reference cloud/model, or source imagery is supplied, write an explicit registration artifact with transform matrices, residual metrics, and method IDs.
-2. Use ICP refinement for deterministic cloud/reference alignment; use SIFT/SURF-style image feature matching only when RGB/source images exist.
+1. When multiple scans from the same project are supplied, write an explicit registration artifact with transform matrices, residual metrics, and method IDs. For a single scan, write an explicit registration-skipped status.
+2. Use ICP refinement for deterministic multi-scan alignment; use SIFT/SURF-style image feature matching only when multi-scan RGB/source images exist.
 3. Detect slabs from Z histograms, horizontal surface candidates, median Z values, slab top/bottom/thickness, and polygon hull extraction.
 4. Split the point cloud into storey point clouds between adjacent slab bounds.
 5. Use Z-bands and normals to identify floor, ceiling, and wall-like points.
@@ -146,19 +148,21 @@ Reference anchors: Nezerka and Zbirovsky 2025 Cloud2BIM `10.1016/j.autcon.2025.1
 Reads segment/layout candidates and fits visible MEP candidates with deterministic rules:
 
 1. Identify pipe-like clusters and attempt RANSAC cylinder fitting.
-2. Identify elongated rectangular candidates and attempt OBB/profile duct fitting.
-3. Infer possible elbows/connections from endpoint proximity, direction, and intersection rules.
-4. Mark weak or unsupported candidates as `review_required`.
+2. Identify regular pipe/duct candidates with 2D slice and cross-section fitting, then integrate accepted profiles back into 3D.
+3. Identify elongated rectangular candidates and attempt OBB/profile duct fitting.
+4. Infer possible elbows/connections from endpoint proximity, direction, fitted axes, pipe-run similarity, and joint recovery rules.
+5. Optionally map precomputed RGB/depth semantic labels to LiDAR points as rough MEP location hints; do not train or run learned semantic models in this active phase.
+6. Mark weak or unsupported candidates as `review_required`.
 
-The stage writes `*_hvac_fits.json` with axis, radius/width/height, length, support count, residual, inlier ratio, topology hints, source IDs, status, and method IDs.
+The stage writes `*_hvac_fits.json` with axis, radius/width/height, length, support count, residual, inlier ratio, slice/cross-section metrics when available, topology hints, source IDs, status, and method IDs.
 
-Reference anchors: Kang et al. 2020 plumbing pipeline `10.3390/app10217422`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`.
+Reference anchors: Kang et al. 2020 plumbing pipeline `10.3390/app10217422`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022 `10.1016/j.autcon.2021.103997`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`.
 
 ### Stage 7 - BIM/Revit Handoff
 
 **Target files:** `PointCloudEngine/Pipeline/Stages/BimExportStage.cs`, `PointCloudEngine/IO/BimHandoffArtifactWriter.cs`, `ml/ifc_export.py`
 
-Exports layout and MEP candidates into a stable BIM handoff contract:
+Exports layout and MEP candidates into a stable BIM handoff contract. IFC4 is the primary open BIM exchange output; native Revit family/add-in creation remains downstream. If the original point cloud must be linked into Revit for visual QA, the QA path must record whether ReCap-indexed `.rcp`/`.rcs` files exist or must be generated from E57. Final IFC/Revit element export includes only validated high-confidence objects; low-confidence, unsupported, and `review_required` candidates remain in JSON/QA artifacts for reviewer inspection.
 
 - `segments.json`
 - `*_registration_report.json`
@@ -172,7 +176,7 @@ Exports layout and MEP candidates into a stable BIM handoff contract:
 - `building.ifc` when IFC export is requested
 - `*_revit_bim_qa.json` or equivalent validation report
 
-Handoff objects include category, native Revit hint, placement, units, geometry, parameters, confidence/status, registration transform reference when applicable, source provenance, and method IDs. Dynamo/Revit automation may consume the same candidate geometry and parameter set; native Revit add-in work remains downstream of the stable handoff contract.
+Handoff objects include category, native Revit hint, placement, units, geometry, parameters, confidence/status, registration transform reference when applicable, source coordinate metadata, project/local transform, source provenance, and method IDs. Dynamo/Revit automation may consume the same candidate geometry and parameter set; native Revit add-in work remains downstream of the stable handoff contract.
 
 IFC4 mapping:
 
@@ -187,7 +191,7 @@ IFC4 mapping:
 | Duct | `IfcDuctSegment` | Rectangular profile from OBB/profile fit |
 | Review candidate | not exported as final element | preserved in QA/handoff with `review_required` |
 
-Reference anchors: Kang et al. 2020 `10.3390/app10217422`; Jung et al. 2014 `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015 `10.3390/rs70911753`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Rocha and Mateus 2024 `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024 `10.3390/ijgi13020054`.
+Reference anchors: buildingSMART IFC/ISO 16739; Autodesk ReCap/Revit point-cloud documentation; Kang et al. 2020 `10.3390/app10217422`; Jung et al. 2014 `10.1016/j.autcon.2014.02.021`; Thomson and Boehm 2015 `10.3390/rs70911753`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022 `10.1016/j.autcon.2021.103997`; Rocha and Mateus 2024 `10.3390/app14104078`; Rocha, Mateus, and Ferreira 2024 `10.3390/ijgi13020054`.
 
 ## Sidecar Policy
 
@@ -216,7 +220,7 @@ sequenceDiagram
     participant HvacFit as hvac_fit.py
     participant IFCExport as ifc_export.py
 
-    Runner->>Engine: Read raw cloud
+    Runner->>Engine: Read E57/raw cloud and write ingest report
     Engine->>Engine: Statistical/radius/conditional cleaning
     Engine->>Engine: Voxel-grid downsampling
     Runner->>Preflight: Run quality/Z-band preflight when needed
@@ -235,14 +239,14 @@ sequenceDiagram
 
 | Gate | Threshold | Failure protocol |
 | --- | --- | --- |
-| G-1: Cleaning reproducibility | Filter counts and parameters recorded; repeated run with same config is deterministic | Fail with cleaning report mismatch |
+| G-1: Input and cleaning reproducibility | Input standard/provenance plus filter, partition, and parameter records captured; repeated run with same config is deterministic | Fail with ingest/cleaning report mismatch |
 | G-2: No learned dependency | Smoke run completes without Dense BIM-Net/model inference | Disable learned path; keep deterministic route |
 | G-3: Layout candidates | Slab/storey/wall/floor/ceiling/zone/opening candidates include fit metrics or extraction parameters and method IDs | Route weak candidates to review |
-| G-4: Registration traceability | Registration report records transform/error metrics when requested or explicit skipped status when absent | Block layout/handoff if requested registration fails without review status |
+| G-4: Registration traceability | Multi-scan registration report records transform/error metrics when requested or explicit skipped status for single-scan input | Block layout/handoff if requested registration fails without review status |
 | G-5: Layout topology | `layout_graph.json` records line support and unresolved gaps | Do not force closed rooms |
 | G-6: MEP fits | Pipe/duct candidates include inlier/support metrics when present | Mark unsupported candidates `review_required` |
 | G-7: Method references | 100% of emitted method IDs resolve to `specs/005-geometric-rule-classifier/spec.md` | Block handoff export |
-| G-8: IFC/Revit handoff | Handoff objects have category, placement, units, geometry, provenance | Emit QA errors and block final export-ready status |
+| G-8: IFC/Revit handoff | Final exports contain only validated high-confidence objects; handoff objects have category, placement, units, geometry, source coordinate metadata, project/local transform, provenance, IFC/Revit standard references | Emit QA errors and block final export-ready status; preserve weak candidates as review-only |
 
 ## Phase-2 Deferral Map
 
@@ -251,6 +255,7 @@ sequenceDiagram
 | Revit add-in | When native Revit families are required; consumes existing `*_bim_handoff.json` |
 | Dynamo/Revit automation | When Revit-side reconstruction is exercised; consumes existing layout/MEP candidate geometry and references Rocha and Mateus 2024 |
 | Dense BIM-Net or learned classifiers | After labeled scenes and training/evaluation time are available |
+| Reference/as-designed model registration or model-based object finding | Only if the user later adds reference-model scope |
 | Door/window final modeling | After color/topology candidates are validated and rule set is stable |
 | Final multi-storey BIM promotion | After slab/storey candidates are validated on multi-storey scans |
 | Final `IfcSpace` export | After zone/space candidates are validated and downstream consumers require room graphs/spaces |
