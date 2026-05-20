@@ -20,6 +20,11 @@
   "final_object_count": 0,
   "review_only_count": 0,
   "blocked_count": 0,
+  "export_gate_config": {
+    "min_confidence": 0.85,
+    "required_fit_metrics": true,
+    "exclude_review_required": true
+  },
   "warnings": [],
   "errors": [],
   "blocked_candidates": [

@@ -24,6 +24,18 @@ Decision: Use versioned local JSON/CSV/IFC artifacts rather than a database.
 Rationale: Current pipeline behavior is file-oriented and local/offline. Versioned artifacts are easier to diff, validate, and hand off to Python/IFC/Revit QA tools.
 Alternatives considered: SQLite/PostgreSQL, rejected as unnecessary for the current CLI and sidecar workflow.
 
+Decision: Select and document E57 and IFC tooling before adding dependencies.
+Rationale: E57 ingest and IFC export are core contracts, but implementation must remain deterministic and local. A documented tooling decision prevents hidden dependency drift and keeps project files reviewable.
+Alternatives considered: Add package references directly in implementation tasks, rejected because it would bypass the constitution requirement to justify new dependencies.
+
+Decision: Keep `.tmp/` smoke outputs untracked and created at runtime.
+Rationale: The project constitution treats generated intermediates as disposable. Tracking `.gitkeep` or generated smoke files under `.tmp/` would weaken that boundary.
+Alternatives considered: Commit `.tmp` placeholders, rejected because quickstart commands can create the directories when needed.
+
+Decision: Default final IFC/Revit promotion confidence to 0.85 plus fit/support gates.
+Rationale: The project needs a concrete default to make validation testable while still allowing threshold tuning in `config/bim_export.yaml`.
+Alternatives considered: Leave "high confidence" unquantified, rejected because it blocks repeatable export QA.
+
 ### Industry Input and Output Standards
 
 - Treat E57 as the preferred raw scan exchange input where available. The pipeline may convert E57 into normalized internal artifacts such as XYZ/PLY/LAZ for deterministic processing, but ingest reports must preserve source provenance, metric coordinates, RGB/intensity when present, scanner/source IDs, and method ID `io.e57_input`.

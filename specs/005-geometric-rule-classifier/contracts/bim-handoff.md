@@ -51,6 +51,7 @@
 - Every object must reference a project/local transform.
 - Source coordinate metadata must remain available.
 - `promotion_status=final_export` requires high-confidence validated geometry and `status=final`.
+- Unless overridden by `config/bim_export.yaml`, `promotion_status=final_export` requires `confidence >= 0.85`, required object-type fit/support metrics, and no review-required or blocked flags.
 - `review_only` and `blocked` objects must not appear as final IFC/Revit elements.
 - Method IDs must resolve to the spec registry.
 - IFC4/buildingSMART/ISO reference must be recorded when IFC export is requested.

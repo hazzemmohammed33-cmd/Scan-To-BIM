@@ -11,11 +11,11 @@
 
 **Purpose**: Prepare shared project structure, configuration files, and validation scaffolding.
 
-- [ ] T001 Create feature output directory and placeholder smoke subdirectories in `.tmp/005-geometric-rule-classifier/.gitkeep`
+- [ ] T001 Document that `.tmp/005-geometric-rule-classifier/` smoke directories are created at runtime and remain untracked in `specs/005-geometric-rule-classifier/quickstart.md`
 - [ ] T002 [P] Add geometric rule defaults file in `config/geometric_rules.yaml`
 - [ ] T003 [P] Add layout rule defaults file in `config/layout_rules.yaml`
-- [ ] T004 [P] Add BIM export defaults file in `config/bim_export.yaml`
-- [ ] T005 Update runtime option documentation comments for geometric-primary mode in `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- [ ] T004 [P] Add BIM export defaults including `final_export_min_confidence: 0.85`, required fit/support gates, and review exclusion flags in `config/bim_export.yaml`
+- [ ] T005 Document deterministic E57 ingest and IFC export tooling decisions before adding dependencies in `specs/005-geometric-rule-classifier/research.md`
 - [ ] T006 [P] Add contract validation script skeleton in `ml/validate_artifacts.py`
 
 ---
@@ -60,14 +60,14 @@
 
 - [ ] T026 [P] [US1] Add raw scan input model and ingest report DTOs in `PointCloudEngine/IO/IngestReport.cs`
 - [ ] T027 [P] [US1] Add cleaning report DTOs in `PointCloudEngine/IO/CleaningReport.cs`
-- [ ] T028 [US1] Add E57/fallback reader facade in `PointCloudEngine/IO/E57PointCloudReader.cs`
+- [ ] T028 [US1] Add E57/fallback reader facade using the documented tooling decision in `PointCloudEngine/IO/E57PointCloudReader.cs`
 - [ ] T029 [US1] Update XYZ reader to preserve optional RGB/intensity columns when present in `PointCloudEngine/IO/XyzFileHandler.cs`
 - [ ] T030 [US1] Add ingest report writer in `PointCloudEngine/IO/IngestReportWriter.cs`
 - [ ] T031 [US1] Add cleaning report writer in `PointCloudEngine/IO/CleaningReportWriter.cs`
 - [ ] T032 [US1] Update read stage to dispatch E57/fallback input and emit ingest report in `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`
 - [ ] T033 [US1] Implement conditional/pass-through filter support in `PointCloudEngine/Filters/ConditionalPassThroughFilter.cs`
 - [ ] T034 [US1] Add radius outlier filter support in `PointCloudEngine/Filters/RadiusOutlierRemovalFilter.cs`
-- [ ] T035 [US1] Update density reduction stage to emit cleaning report and method IDs in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
+- [ ] T035 [US1] Update density reduction stage to emit cleaning report count deltas and method IDs for voxel-grid and statistical outlier filtering in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
 - [ ] T036 [US1] Add partition metadata and bounded-memory status for runs above 50M points in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
 - [ ] T037 [US1] Validate US1 smoke commands and artifact reports against `specs/005-geometric-rule-classifier/quickstart.md`
 
@@ -143,7 +143,7 @@
 - [ ] T069 [US5] Implement final-export promotion gate for validated high-confidence objects in `PointCloudEngine/Bim/FinalExportGate.cs`
 - [ ] T070 [US5] Implement BIM handoff artifact writer in `PointCloudEngine/IO/BimHandoffArtifactWriter.cs`
 - [ ] T071 [US5] Implement BIM export stage in `PointCloudEngine/Pipeline/Stages/BimExportStage.cs`
-- [ ] T072 [US5] Implement deterministic IFC export sidecar skeleton in `ml/ifc_export.py`
+- [ ] T072 [US5] Implement deterministic IFC export sidecar skeleton using the documented tooling decision in `ml/ifc_export.py`
 - [ ] T073 [US5] Implement Revit/ReCap point-cloud link QA status in `PointCloudEngine/Bim/RevitPointCloudLinkQa.cs`
 - [ ] T074 [US5] Add IFC/Revit QA report writer in `PointCloudEngine/IO/IfcRevitQaWriter.cs`
 - [ ] T075 [US5] Insert BIM export stage and export-mode handling in `PipelineRunner/Program.cs`
@@ -241,7 +241,7 @@
 ```text
 Task: "T002 Add geometric rule defaults file in config/geometric_rules.yaml"
 Task: "T003 Add layout rule defaults file in config/layout_rules.yaml"
-Task: "T004 Add BIM export defaults file in config/bim_export.yaml"
+Task: "T004 Add BIM export defaults including final_export_min_confidence in config/bim_export.yaml"
 Task: "T006 Add contract validation script skeleton in ml/validate_artifacts.py"
 ```
 

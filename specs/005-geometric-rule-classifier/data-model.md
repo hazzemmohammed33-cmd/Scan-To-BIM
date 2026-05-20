@@ -289,6 +289,7 @@ Fields:
 Validation:
 
 - `final_export` requires validated high-confidence status.
+- `final_export` uses configurable gates from `config/bim_export.yaml`, defaulting to `confidence >= 0.85`, required fit/support metrics for the object type, and no `review_required` or `blocked` flags.
 - `review_only` objects are included in JSON/QA but excluded from final IFC/Revit element export.
 - IFC output must declare schema/version.
 
@@ -303,6 +304,7 @@ Fields:
 - `final_object_count`
 - `review_only_count`
 - `blocked_count`
+- `export_gate_config`
 - `warnings`
 - `errors`
 - `revit_point_cloud_link_status`

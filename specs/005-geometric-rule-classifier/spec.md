@@ -32,6 +32,8 @@
 - Q: What scan scale should the active phase target? -> A: Floor/zone-scale first: up to 250M raw points per run, with partitioning required above 50M.
 - Q: How should coordinates be handled for BIM/Revit handoff? -> A: Preserve source scan coordinates and emit an explicit project/local transform for BIM handoff.
 - Q: Which candidates become final IFC/Revit elements? -> A: Export only validated high-confidence objects as final IFC/Revit elements; include low-confidence candidates in JSON/QA as review-only.
+- Q: How should smoke-test output directories be handled? -> A: Smoke-test directories under `.tmp/` are created at runtime only and must remain untracked; do not commit `.gitkeep` or generated artifacts there.
+- Q: What is the default final-export confidence gate? -> A: Use configurable BIM export gates, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.
 
 ## Research-Informed Workflow (Target Behavior)
 
@@ -245,6 +247,7 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-025**: The active phase MUST support floor/zone-scale runs up to 250M raw points; runs above 50M raw points MUST use partitioned or bounded-memory processing and record partition parameters in preprocessing artifacts.
 - **FR-026**: BIM handoff artifacts MUST preserve source scan coordinate metadata and emit an explicit project/local transform for Revit/IFC placement; transformed coordinates MUST remain traceable to the original scan coordinates.
 - **FR-027**: IFC/Revit final-element export MUST include only validated high-confidence objects; low-confidence, unsupported, or review-required candidates MUST remain available in JSON/QA artifacts without being promoted to final BIM elements.
+- **FR-028**: Final BIM export promotion gates MUST be configurable in `config/bim_export.yaml`, default to minimum confidence `0.85`, require object-type fit/support metrics, and reject candidates with `review_required`, `blocked`, unsupported geometry, or failed quality/schema status.
 
 ### Key Entities
 
@@ -288,6 +291,7 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-016**: A representative 50M-250M point floor/zone-scale scan completes preprocessing with partition metadata, bounded-memory processing status, and no all-pairs neighbor operations.
 - **SC-017**: BIM handoff exports include source coordinate metadata, project/local transform matrix, units, and placement status for every exported object.
 - **SC-018**: 100% of low-confidence, unsupported, and `review_required` candidates are excluded from final IFC/Revit element export while remaining visible in JSON/QA review artifacts.
+- **SC-019**: BIM export QA reports record the configured final-export gate values, including confidence threshold, required fit/support checks, and each excluded candidate's gate failure reason.
 
 ## Constitution Alignment *(mandatory)*
 
@@ -310,4 +314,5 @@ The requested MEP/HVAC sources are now available locally except Xu et al., "Digi
 - Benchmark validation will use project test rooms until a dedicated geometric benchmark set is curated.
 - Floor/zone-scale is the active scale target; whole-building or billion-point processing is deferred unless later tasks add explicit out-of-core requirements.
 - Revit-native add-in work may remain downstream, but this feature must produce stable BIM/Revit-ready handoff data. For Revit point-cloud visualization/linking, E57 will normally be converted/indexed through ReCap into `.rcp`/`.rcs`; IFC4 is the primary open BIM exchange output.
+- Smoke-test output directories under `.tmp/` are disposable runtime outputs and must not be tracked; quickstart commands create them as needed.
 - Full automatic door/window/stair/MEP reconstruction may require later rule packs; this feature must preserve evidence and review status rather than overclaiming.

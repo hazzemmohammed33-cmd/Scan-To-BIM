@@ -12,7 +12,7 @@ The active delivery will extend the existing mixed C#/.NET pipeline and Python s
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
-**Primary Dependencies**: Existing MathNet.Numerics and YamlDotNet; existing Python sidecar stack in `ml/requirements.txt`; planned deterministic E57 reader/converter wrapper, IFC export library/tool, and optional geometry libraries justified in tasks before use  
+**Primary Dependencies**: Existing MathNet.Numerics and YamlDotNet; existing Python sidecar stack in `ml/requirements.txt`; deterministic E57 reader/converter and IFC export tooling must be selected and documented by explicit setup tasks before project/package files are changed; optional geometry libraries require the same justification before use
 **Storage**: Local filesystem artifacts only; `.tmp/` remains disposable; durable handoff artifacts are JSON/CSV/IFC in the configured output directory  
 **Testing**: `dotnet build PointCloudPipeline.slnx`; CLI smoke runs with `PipelineRunner`; Python sidecar smoke tests with local scripts; artifact schema/contract validation scripts as added  
 **Target Platform**: Local Windows workstation, offline capable, with Revit/ReCap available separately for downstream QA  
@@ -129,6 +129,8 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
+- `.tmp/` smoke outputs are runtime-only and must remain untracked.
+- Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.
 
 ## Phase 1: Design and Contracts
 
