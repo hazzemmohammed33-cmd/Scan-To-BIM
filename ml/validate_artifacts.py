@@ -37,6 +37,8 @@ KNOWN_METHOD_IDS = {
     "features.color_rgb_intensity",
     "features.multiscale_curvature_roughness",
     "classify.structural_context_pass",
+    "classify.coplanar_structural_assembly",
+    "classify.column_context_pass",
     "classify.hvac_wall_clearance",
     "classify.beam_span_ceiling_context",
     "classify.opening_color_depth_review",
@@ -162,6 +164,9 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "wall_plane_association",
         "room_boundary_support",
         "wall_line_support",
+        "orientation",
+        "coplanar_assembly_id",
+        "column_support_mode",
         "review_subtype",
     ):
         value = evidence.get(key)
@@ -175,6 +180,12 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         ):
             raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be a list of strings")
 
+    value = evidence.get("coplanar_neighbor_ids")
+    if value is not None and (
+        not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+    ):
+        raise ValueError(f"{path}: classifications[{index}].context_evidence.coplanar_neighbor_ids must be a list of strings")
+
     for key in (
         "wall_clearance_m",
         "ceiling_distance_m",
@@ -183,10 +194,16 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "color_contrast",
         "plane_offset_m",
         "footprint_coverage_ratio",
+        "assembly_area_m2",
+        "column_span_ratio",
     ):
         value = evidence.get(key)
         if value is not None and not isinstance(value, (int, float)):
             raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be numeric")
+
+    value = evidence.get("assembly_support_count")
+    if value is not None and not isinstance(value, int):
+        raise ValueError(f"{path}: classifications[{index}].context_evidence.assembly_support_count must be an integer")
 
     outcome = evidence.get("rule_outcome")
     subtype = evidence.get("review_subtype")
@@ -222,6 +239,29 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
 
     if outcome == "low_horizontal_furniture_like_rejected_from_hvac" and label == "HvacCandidate":
         raise ValueError(f"{path}: classifications[{index}] low-horizontal rejection must not emit HvacCandidate")
+
+    if label == "CeilingCandidate" and evidence.get("orientation") == "vertical":
+        raise ValueError(f"{path}: classifications[{index}] vertical segment cannot emit CeilingCandidate")
+
+    if outcome in {
+        "wall_validated_by_coplanar_assembly",
+        "wall_fragment_supported_by_coplanar_assembly",
+        "wall_recovered_by_coplanar_assembly",
+        "isolated_wall_fragment_rejected_by_assembly_support",
+    }:
+        for key in ("coplanar_assembly_id", "assembly_area_m2", "assembly_support_count"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for assembly evidence")
+
+    if outcome == "column_candidate_by_vertical_span_and_wall_support":
+        for key in ("column_span_ratio", "column_support_mode", "nearest_wall_candidate_ids"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for column evidence")
+        if label not in {"Column", "ReviewRequired"}:
+            raise ValueError(f"{path}: classifications[{index}] column context must emit Column or ReviewRequired")
+
+    if label == "CableTray":
+        raise ValueError(f"{path}: classifications[{index}] CableTray is deferred for active US2 classifier")
 
 
 def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:

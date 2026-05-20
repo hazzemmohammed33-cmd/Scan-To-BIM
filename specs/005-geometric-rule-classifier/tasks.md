@@ -289,17 +289,17 @@
 
 ### Implementation for User Story 2D
 
-- [ ] T133 [P] [US2] Add coplanar assembly, vertical-ceiling rejection, column context, and active-cabletray-disable thresholds in `config/geometric_rules.yaml`
-- [ ] T134 [P] [US2] Extend structural context evidence with orientation, coplanar assembly ID, coplanar neighbor IDs, assembly area/support, column span ratio, and column support mode in `PointCloudEngine/Classification/SegmentClassification.cs`
-- [ ] T135 [US2] Build deterministic coplanar structural assemblies from neighboring wall/floor/ceiling candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T136 [US2] Apply final wall/floor/ceiling area/support thresholds to assemblies and demote isolated furniture/table-like structural fragments in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T137 [US2] Recover wall-above-beam fragments when coplanar with lower wall assemblies and supported by matching wall boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T138 [US2] Add explicit vertical-orientation rejection before any `CeilingCandidate` routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to `DoorOpeningReview`/opening review in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T140 [US2] Add column context routing for slender vertical floor-to-ceiling candidates between or adjacent to wall candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T141 [US2] Validate assembly, orientation, cabletray-disable, and column evidence in `ml/validate_artifacts.py`
-- [ ] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, wall-above-beam recovery, no isolated table wall candidates, zero active `CableTray`, and column evidence using `specs/005-geometric-rule-classifier/quickstart.md`
-- [ ] T143 [US2] Update canonical architecture implementation status and visual QA notes after US2D implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [x] T133 [P] [US2] Add coplanar assembly, vertical-ceiling rejection, column context, and active-cabletray-disable thresholds in `config/geometric_rules.yaml`
+- [x] T134 [P] [US2] Extend structural context evidence with orientation, coplanar assembly ID, coplanar neighbor IDs, assembly area/support, column span ratio, and column support mode in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [x] T135 [US2] Build deterministic coplanar structural assemblies from neighboring wall/floor/ceiling candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T136 [US2] Apply final wall/floor/ceiling area/support thresholds to assemblies and demote isolated furniture/table-like structural fragments in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T137 [US2] Recover wall-above-beam fragments when coplanar with lower wall assemblies and supported by matching wall boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T138 [US2] Add explicit vertical-orientation rejection before any `CeilingCandidate` routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to `DoorOpeningReview`/opening review in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T140 [US2] Add column context routing for slender vertical floor-to-ceiling candidates between or adjacent to wall candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T141 [US2] Validate assembly, orientation, cabletray-disable, and column evidence in `ml/validate_artifacts.py`
+- [x] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, wall-above-beam recovery, no isolated table wall candidates, zero active `CableTray`, and column evidence using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T143 [US2] Update canonical architecture implementation status and visual QA notes after US2D implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
 
 **Checkpoint**: Structural labels are assembly-aware and orientation-safe enough for layout extraction to consume them without obvious vertical ceiling, table-as-wall, or door-as-cabletray errors.
 

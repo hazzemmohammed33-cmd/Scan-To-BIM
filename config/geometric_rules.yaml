@@ -78,6 +78,23 @@ classification:
     low_horizontal_hvac_min_normal_z: 0.65
     low_horizontal_hvac_max_length_m: 2.50
     low_horizontal_hvac_max_area_m2: 2.00
+    ceiling_vertical_reject_abs_normal_z: 0.45
+    wall_assembly_plane_distance_m: 0.25
+    wall_assembly_overlap_tolerance_m: 0.45
+    wall_assembly_min_area_m2: 4.00
+    wall_assembly_min_support_count: 2
+    isolated_wall_fragment_max_area_m2: 1.00
+    isolated_wall_fragment_max_height_m: 1.20
+    active_cabletray_enabled: false
+    door_panel_min_height_m: 1.40
+    door_panel_min_width_m: 0.25
+    door_panel_max_width_m: 1.40
+    door_panel_max_thickness_m: 0.35
+    column_min_height_m: 1.60
+    column_min_span_ratio: 0.65
+    column_max_thickness_m: 0.55
+    column_min_wall_support_count: 1
+    column_wall_support_distance_m: 0.55
   beam:
     max_ceiling_distance_m: 0.75
     min_length_m: 1.2

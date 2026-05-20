@@ -48,6 +48,20 @@ namespace PointCloudEngine.Classification
         public string? RoomBoundarySupport { get; init; }
         [JsonPropertyName("wall_line_support")]
         public string? WallLineSupport { get; init; }
+        [JsonPropertyName("orientation")]
+        public string? Orientation { get; init; }
+        [JsonPropertyName("coplanar_assembly_id")]
+        public string? CoplanarAssemblyId { get; init; }
+        [JsonPropertyName("coplanar_neighbor_ids")]
+        public IReadOnlyList<string> CoplanarNeighborIds { get; init; } = Array.Empty<string>();
+        [JsonPropertyName("assembly_area_m2")]
+        public float? AssemblyAreaM2 { get; init; }
+        [JsonPropertyName("assembly_support_count")]
+        public int? AssemblySupportCount { get; init; }
+        [JsonPropertyName("column_span_ratio")]
+        public float? ColumnSpanRatio { get; init; }
+        [JsonPropertyName("column_support_mode")]
+        public string? ColumnSupportMode { get; init; }
         [JsonPropertyName("review_subtype")]
         public string? ReviewSubtype { get; init; }
         public string RuleOutcome { get; init; } = string.Empty;

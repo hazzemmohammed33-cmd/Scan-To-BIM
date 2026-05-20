@@ -68,6 +68,16 @@ Validated office-scene smoke on 2026-05-20:
 - Result: `HvacCandidate` count is 0 for the no-HVAC office scene; near-wall elongated candidates are routed to `ReviewRequired` with wall-clearance `context_evidence`.
 - Result: recovered structural labels include `FloorCandidate`, `CeilingCandidate`, and `WallCandidate` records with `classify.structural_context_pass` evidence.
 
+Validated US2D office-scene smoke on 2026-05-21:
+
+- Input: `D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1 - Copy.xyz`
+- Command: runner with `--output-dir .\.tmp\005-geometric-rule-classifier --write-feature-csv --run-segment-classification` plus SOR, radius-outlier, and Z conditional filtering.
+- Result: active `CableTray` and `HvacCandidate` counts are 0 for the no-HVAC office scene.
+- Result: no vertical segment is emitted as `CeilingCandidate`; the dominant ceiling span remains the only ceiling candidate in this smoke.
+- Result: isolated small wall-like/table-like fragments are routed to `ReviewRequired` with `isolated_wall_fragment_rejected_by_assembly_support` and coplanar assembly evidence instead of surviving as trusted wall candidates.
+- Result: the narrow vertical door-panel-like segment is routed to `DoorOpeningReview` with `door_panel_opening_review` evidence instead of `CableTray`.
+- Result: column-like vertical strips are routed to `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest wall candidate evidence.
+
 ## 3. E57 Ingest Smoke
 
 When an E57 sample is available:
