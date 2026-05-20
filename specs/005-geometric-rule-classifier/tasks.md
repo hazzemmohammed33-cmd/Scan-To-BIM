@@ -129,22 +129,22 @@
 
 ## Phase 5B: User Story 2B - Wall-First Beam and Opening Correction (Priority: P1)
 
-**Goal**: Improve visual QA reliability by recovering fragmented wall patches before beam/opening rules, rejecting deep or low furniture-like beam false positives, and ensuring door/window candidates are vertical wall-associated regions.
+**Goal**: Improve visual QA reliability by recovering fragmented wall patches before beam/opening rules, rejecting deep or low furniture-like beam false positives, keeping beam/opening-like candidates review-only in US2B, and ensuring door/window candidates are vertical wall-associated regions.
 
-**Independent Test**: Run segmentation/classification on the representative office scan and verify grey coplanar wall patches move out of generic clutter where wall context supports them, no floor-to-ceiling/deep/furniture-height element is labeled `Beam`, true beam-like ceiling-side spans remain reviewable/promotable with depth/span evidence, and horizontal furniture-like planes are not labeled door/window/opening.
+**Independent Test**: Run segmentation/classification on the representative office scan and verify grey coplanar wall patches move out of generic clutter where wall context supports them, no floor-to-ceiling/deep/furniture-height element is labeled `Beam`, true beam-like ceiling-side spans remain `ReviewRequired` with depth/span evidence, door/window-like regions remain review-only with opening evidence, and horizontal furniture-like planes are not labeled door/window/opening.
 
 ### Implementation for User Story 2B
 
-- [ ] T064 [P] [US2] Add wall-fragment recovery, beam Z-depth/bottom-height/span-mode, and vertical opening association thresholds in `config/geometric_rules.yaml`
-- [ ] T065 [P] [US2] Extend structural context evidence with beam depth, beam bottom height, beam span mode, opening orientation, and wall-plane association in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [ ] T064 [P] [US2] Add wall-fragment recovery, beam Z-depth/bottom-height/span-mode, vertical opening association, and review-subtype color thresholds in `config/geometric_rules.yaml`
+- [ ] T065 [P] [US2] Extend structural context evidence with beam depth, beam bottom height, beam span mode, opening orientation, wall-plane association, and review subtype in `PointCloudEngine/Classification/SegmentClassification.cs`
 - [ ] T066 [US2] Recover coplanar fragmented wall patches below final wall area thresholds before secondary label checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [ ] T067 [US2] Reject floor-to-ceiling, overly deep, or furniture-height elongated segments from beam routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T068 [US2] Support beam span modes for wall-to-wall spans and ceiling-side wall-line runs in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T069 [US2] Require door/window/opening candidates to be vertical and wall-plane-associated, with plausible width/height/sill bands, in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T068 [US2] Support beam span modes for wall-to-wall spans and ceiling-side wall-line runs while routing passing beam-like candidates to `ReviewRequired` with evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T069 [US2] Require door/window/opening candidates to be vertical and wall-plane-associated, with plausible width/height/sill bands, while routing them to review-only labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [ ] T070 [US2] Route horizontal furniture-like opening candidates to clutter/review rather than door/window/opening labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T071 [US2] Validate new beam/opening context evidence fields and method IDs in `ml/validate_artifacts.py`
-- [ ] T072 [US2] Update semantic visual QA guidance or legend text so beam, review, door/opening, and wall-candidate colors are not confused in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
-- [ ] T073 [US2] Run office-scene smoke validation for wall recovery, beam depth rejection, ceiling-side beam review, and vertical-only opening review using `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T071 [US2] Validate new beam/opening/review-subtype context evidence fields and method IDs in `ml/validate_artifacts.py`
+- [ ] T072 [US2] Update semantic visual QA colors and legend so review subtypes can be distinguished without changing authoritative labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T073 [US2] Run office-scene smoke validation for wall recovery, beam depth rejection, review-only ceiling-side beam evidence, review-only vertical opening evidence, and subtype-colored review XYZ output using `specs/005-geometric-rule-classifier/quickstart.md`
 
 **Checkpoint**: Wall recovery is stable enough that beam, opening, and HVAC candidate rules consume structural context instead of clutter gaps.
 

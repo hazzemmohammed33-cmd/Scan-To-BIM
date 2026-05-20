@@ -1,4 +1,4 @@
-# Implementation Plan: Geometric Rule Segmenter and Classifier
+﻿# Implementation Plan: Geometric Rule Segmenter and Classifier
 
 **Branch**: `005-geometric-rule-classifier` | **Date**: 2026-05-20 | **Spec**: [spec.md](./spec.md)  
 **Input**: Feature specification from `specs/005-geometric-rule-classifier/spec.md`
@@ -11,7 +11,9 @@ The active delivery will extend the existing mixed C#/.NET pipeline and Python s
 
 The US2 classifier must be conservative about MEP/HVAC candidates: large horizontal/vertical architectural planes and isolated fixture-like blocks are routed to architectural candidate/review states before any HVAC rule can apply. A lightweight structural-context pass runs before secondary labels: it recovers/promotes obvious wall/floor/ceiling candidates first, then applies wall-clearance rules to HVAC candidates, ceiling/span/depth context to beam candidates, and wall-associated color/depth contrast to door/window review candidates. `HvacCandidate` requires duct/pipe-like extents, minimum support count, minimum run length, small cross-section, default horizontal-run bias, and later review-gated fitting.
 
-The next classifier refinement is wall-first. It must recover fragmented coplanar wall patches that are below final wall area/height thresholds before any beam/opening/MEP decision runs. Beam checks must reject floor-to-ceiling, deep, or low furniture-like segments; a beam can be promoted only when it is near the ceiling, has a bounded vertical depth, and either spans between recovered wall candidates or runs along a ceiling-side wall line. Door/window checks must require vertical wall-plane association or slight wall-plane offset and must reject horizontal furniture-like planes.
+The next classifier refinement is wall-first. It must recover fragmented coplanar wall patches that are below final wall area/height thresholds before any beam/opening/MEP decision runs. Beam checks must reject floor-to-ceiling, deep, or low furniture-like segments; in US2B beam-like segments remain review-only with beam context evidence even when ceiling/depth/span checks pass. Door/window checks must require vertical wall-plane association or slight wall-plane offset, reject horizontal furniture-like planes, and keep door/window-like segments review-only until layout opening detection validates them.
+
+Visual QA color changes do not create or remove semantic categories. JSON/CSV labels remain authoritative. The inspection-only `*_semantic_candidates.xyz` may use `context_evidence.rule_outcome` or an equivalent review subtype to color `ReviewRequired` segments differently for beam-like review, opening review, HVAC downgrades, and generic review.
 
 ## Technical Context
 
@@ -132,8 +134,10 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Deterministic cleaning includes statistical, radius, conditional/pass-through, and voxel-grid stages.
 - Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
 - Structural-context recovery is required before secondary labels: wall/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam span/depth, or opening color/depth rules run.
-- Beam routing must apply configurable max Z-depth, minimum bottom-height/ceiling-proximity, and span-mode checks before assigning `Beam`; deep floor-to-ceiling or furniture-height elements remain review/clutter.
-- Door/window routing must require vertical wall-plane association, expected width/height/sill bands, and color/gap/offset evidence; horizontal furniture-like planes cannot become door/window candidates.
+- Wall recovery must support fragmented coplanar wall patches aligned with existing or recovered wall planes, even when each patch is below the final wall area threshold; isolated vertical furniture-like patches remain review/clutter.
+- Beam routing must apply configurable max Z-depth, minimum bottom-height/ceiling-proximity, and span-mode checks, but US2B keeps passing beam-like segments review-only with evidence rather than assigning direct final `Beam`; deep floor-to-ceiling or furniture-height elements remain review/clutter.
+- Door/window routing must require vertical wall-plane association, expected width/height/sill bands, and color/gap/offset evidence, but US2B keeps passing opening-like segments review-only until layout opening detection; horizontal furniture-like planes cannot become door/window candidates.
+- Visual QA palette changes are inspection-only. They may use context evidence to color review subtypes differently while preserving unchanged authoritative JSON/CSV labels.
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
 - Early HVAC candidate routing must reject architectural planes and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.

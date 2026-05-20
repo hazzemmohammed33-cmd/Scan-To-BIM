@@ -49,8 +49,9 @@ For the structural-context refinement smoke, inspect the semantic XYZ and classi
 
 - Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
 - Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
-- Beam candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
-- Door/window review candidates include vertical wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence. Horizontal flat furniture-like surfaces must not become door/window candidates.
+- Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence, but remain `ReviewRequired` in US2B. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
+- Door/window-like review candidates include vertical wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` in US2B. Horizontal flat furniture-like surfaces must not become door/window candidates.
+- Review subtype colors in `*_semantic_candidates.xyz` are inspection-only. Confirm the paired JSON/CSV label remains authoritative and records the context evidence explaining subtype colors.
 
 Validated office-scene smoke on 2026-05-20:
 

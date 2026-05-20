@@ -161,8 +161,9 @@ Validation:
 - `HvacCandidate` requires duct/pipe-like extent checks, default horizontal-run bias, and must not be assigned to large architectural planes or isolated short fixture-like blocks.
 - Structural context must be computed before HVAC, beam, and opening refinements so recovered wall/floor/ceiling candidates can prevent false MEP/beam/window labels.
 - Flat wall/floor/ceiling fragments, including coplanar wall patches below final wall area thresholds, must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
-- Door/window candidates must be vertical and wall-plane-associated; horizontal furniture-like planes cannot be assigned door/window labels.
-- Palette color must be derived from the label/candidate type and must not be treated as the authoritative label.
+- Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
+- Door/window-like candidates must be vertical and wall-plane-associated, and remain review-only in US2B until layout opening detection validates final `Door` or `Window`; horizontal furniture-like planes cannot be assigned door/window labels.
+- Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label.
 
 ## Structural Context Record
 
@@ -186,6 +187,7 @@ Fields:
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`
 - `plane_offset_m`
+- `review_subtype`: optional inspection-only subtype such as `beam_like_review`, `opening_review`, `hvac_downgrade`, or `generic_review`.
 - `method_ids`
 
 Validation:
@@ -193,10 +195,11 @@ Validation:
 - Context records must be deterministic for identical input/configuration.
 - Wall/floor/ceiling recovery must run before HVAC wall-clearance, beam span, and opening review rules.
 - `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
-- `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when promoting or reviewing a beam candidate.
+- `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when reviewing a beam-like candidate.
 - Deep floor-to-ceiling, overly deep, or furniture-height elongated segments must remain review/clutter and must record why beam checks failed when reviewed.
-- `opening_orientation`, `color_contrast`, wall association, plausible width/height/sill bands, and optional `plane_offset_m` are required when promoting or reviewing a door/window candidate.
+- `opening_orientation`, `color_contrast`, wall association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing a door/window-like candidate.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
+- Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 
 ## Candidate-Type Colored Point Cloud
 

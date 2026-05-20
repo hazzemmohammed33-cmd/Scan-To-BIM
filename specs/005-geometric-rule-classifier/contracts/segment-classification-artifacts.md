@@ -42,10 +42,12 @@ Validation:
 - `HvacCandidate` records must represent duct/pipe-scale geometry with default horizontal-run bias, not broad floor/ceiling/wall planes or isolated short fixture-like blocks.
 - Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
-- `Beam` or beam-review labels must record ceiling distance, vertical Z-depth, bottom-height/upper-room relation, span mode, and span-wall or ceiling-side wall-line evidence in `context_evidence`.
-- `Door`, `Window`, or opening-review labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
+- US2B beam-like candidates must remain `ReviewRequired` with beam evidence; direct `Beam` labels are deferred until stronger layout/wall validation exists.
+- US2B door/window-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence; final `Door` and `Window` labels are deferred to layout opening detection.
+- Beam-like review labels must record ceiling distance, vertical Z-depth, bottom-height/upper-room relation, span mode, and span-wall or ceiling-side wall-line evidence in `context_evidence`.
+- Door/window-like review labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
-- `palette_color_rgb` must match `palette[label]`.
+- `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - Learned comparison records must not override geometric-primary labels.
 
 ## `context_evidence`
@@ -67,6 +69,7 @@ Supported fields:
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`: numeric distance/offset to the associated wall plane.
 - `plane_offset_m`: numeric wall-plane inset/outset distance when available.
+- `review_subtype`: optional inspection-only subtype such as `beam_like_review`, `opening_review`, `hvac_downgrade`, or `generic_review`.
 - `rule_outcome`: concise reason for promotion, rejection, downgrade, or review.
 
 ## `*_semantic_candidates.xyz`
@@ -81,5 +84,6 @@ Rules:
 
 - `R G B` encodes candidate type using the deterministic palette in `*_segment_classifications.json`.
 - The XYZ file is for visual inspection only; the JSON/CSV classification artifact is authoritative.
+- `ReviewRequired` points may use subtype-specific inspection colors derived from `context_evidence.review_subtype` or `context_evidence.rule_outcome`; this does not change the authoritative JSON/CSV label.
 - Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
-- Identical inputs and configuration must produce identical candidate colors for the same labels.
+- Identical inputs and configuration must produce identical candidate colors for the same labels and review subtypes.
