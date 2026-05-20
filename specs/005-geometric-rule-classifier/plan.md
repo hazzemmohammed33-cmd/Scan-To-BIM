@@ -1,0 +1,156 @@
+# Implementation Plan: Geometric Rule Segmenter and Classifier
+
+**Branch**: `005-geometric-rule-classifier` | **Date**: 2026-05-20 | **Spec**: [spec.md](./spec.md)  
+**Input**: Feature specification from `specs/005-geometric-rule-classifier/spec.md`
+
+## Summary
+
+Implement a deterministic, geometry-first scan-to-BIM pipeline phase that accepts E57 as the preferred open/vendor-neutral AEC scan-exchange input, normalizes data for existing C# processing, performs reproducible cleaning/downsampling, computes geometric/color features, reconstructs layout candidates from planes/lines/Cloud2BIM-style rules, fits review-gated MEP candidates, and emits versioned BIM/Revit handoff artifacts plus optional IFC4 export. Learned BIM-Net paths remain optional comparison inputs and must not own final handoff labels.
+
+The active delivery will extend the existing mixed C#/.NET pipeline and Python sidecars rather than introducing a new service. C# owns pipeline orchestration, ingest metadata, core point-cloud artifacts, deterministic segmentation/classification, layout artifacts, and handoff writers. Python remains appropriate for deterministic sidecars such as scan-quality preflight, MEP fitting, validation, and IFC export.
+
+## Technical Context
+
+**Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
+**Primary Dependencies**: Existing MathNet.Numerics and YamlDotNet; existing Python sidecar stack in `ml/requirements.txt`; planned deterministic E57 reader/converter wrapper, IFC export library/tool, and optional geometry libraries justified in tasks before use  
+**Storage**: Local filesystem artifacts only; `.tmp/` remains disposable; durable handoff artifacts are JSON/CSV/IFC in the configured output directory  
+**Testing**: `dotnet build PointCloudPipeline.slnx`; CLI smoke runs with `PipelineRunner`; Python sidecar smoke tests with local scripts; artifact schema/contract validation scripts as added  
+**Target Platform**: Local Windows workstation, offline capable, with Revit/ReCap available separately for downstream QA  
+**Project Type**: Local CLI/library pipeline with deterministic Python sidecars  
+**Performance Goals**: Floor/zone-scale processing up to 250M raw points; partitioned/bounded-memory preprocessing required above 50M raw points; no all-pairs point operations  
+**Constraints**: No new deep-learning training or required learned inference; E57 input must preserve provenance; Revit point-cloud linking uses ReCap `.rcp`/`.rcs`; final IFC/Revit elements are only validated high-confidence objects  
+**Scale/Scope**: Indoor terrestrial scan-to-BIM for rooms, zones, and floor/zone-scale runs; whole-building billion-point processing and native Revit add-in generation are deferred
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+- Deterministic execution boundaries: PASS. New behavior is implemented as C# pipeline stages/writers and deterministic Python sidecars. Required stage boundaries are ingest/normalization, cleaning/downsampling/partitioning, feature extraction, segmentation/classification, registration/layout, MEP fitting, BIM handoff, validation, and optional IFC export.
+- Versioned handoff contracts: PASS. Contracts are created under `contracts/` for ingest/cleaning reports, layout candidates, MEP fits, BIM handoff, IFC/Revit QA, and CLI/config behavior. Durable JSON artifacts require `schema_version`.
+- Fail-fast quality gates: PASS. Plan preserves preflight fail-fast behavior and adds required schema/config/input-quality/export-promotion gates before final BIM elements are emitted.
+- Canonical documentation: PASS. `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` was updated during specification/clarification and must remain updated in implementation tasks whenever stages, artifacts, defaults, or flags change.
+- Local/offline-safe operation: PASS. Core route is local/offline. External cloud services are not required. Revit/ReCap are downstream desktop tools and not required for core pipeline execution.
+
+No constitution violations are currently justified.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/005-geometric-rule-classifier/
+|-- plan.md
+|-- spec.md
+|-- research.md
+|-- data-model.md
+|-- quickstart.md
+|-- contracts/
+|   |-- pipeline-cli.md
+|   |-- ingest-cleaning-report.md
+|   |-- layout-artifacts.md
+|   |-- mep-fits.md
+|   |-- bim-handoff.md
+|   `-- ifc-revit-qa.md
+`-- checklists/
+    `-- requirements.md
+```
+
+### Source Code (repository root)
+
+```text
+PipelineRunner/
+|-- Program.cs                         # CLI orchestration and stage sequence
+`-- PipelineRunner.csproj
+
+PointCloudEngine/
+|-- Pipeline/
+|   |-- PipelineConfig.cs              # CLI/config additions and validation
+|   |-- PipelineContext.cs             # shared artifact paths and stage state
+|   `-- Stages/
+|       |-- ReadPointCloudStage.cs      # E57/fallback ingest entry point
+|       |-- DensityReductionStage.cs
+|       |-- ScanQualityPreflightStage.cs
+|       |-- NormalEstimationStage.cs
+|       |-- DbscanNoiseRemovalStage.cs
+|       |-- RegionGrowingStage.cs
+|       |-- PcaFeatureExtractionStage.cs
+|       |-- SegmentClassificationStage.cs
+|       |-- RegistrationStage.cs        # new
+|       |-- LayoutReconstructionStage.cs# new
+|       |-- MepCandidateStage.cs        # new or sidecar wrapper
+|       `-- BimExportStage.cs           # new
+|-- IO/
+|   |-- XyzFileHandler.cs
+|   |-- E57PointCloudReader.cs          # new reader/converter facade
+|   |-- IngestReportWriter.cs           # new
+|   |-- CleaningReportWriter.cs         # new
+|   |-- LayoutArtifactWriter.cs         # new
+|   |-- MepFitArtifactWriter.cs         # new
+|   `-- BimHandoffArtifactWriter.cs     # new
+|-- Classification/
+|-- Features/
+|-- Filters/
+|-- Fitting/
+|-- Models/
+|-- Normals/
+|-- Registration/                       # new
+|-- Layout/                             # new
+`-- Bim/                                # new
+
+ml/
+|-- scan_quality_preflight.py
+|-- hvac_fit.py                         # new deterministic MEP sidecar
+|-- ifc_export.py                       # new deterministic IFC exporter
+|-- validate_artifacts.py               # new or equivalent contract validator
+`-- requirements.txt
+
+config/
+|-- pipeline_runtime.yaml
+|-- scan_quality_thresholds.yaml
+|-- tier_b_thresholds.yaml
+|-- geometric_rules.yaml                # new
+|-- layout_rules.yaml                   # new
+`-- bim_export.yaml                     # new
+
+plans/
+`-- Scan-to-BIM_Pipeline_—_Master_Architecture.md
+```
+
+**Structure Decision**: Use the existing single-repo mixed C#/.NET plus Python sidecar structure. Add focused C# namespaces for IO, layout, registration, fitting, and BIM contracts while keeping deterministic Python where geometry libraries or IFC tooling are more practical. Do not create a web service or top-level documentation folder.
+
+## Phase 0: Research Decisions
+
+Research synthesis lives in [research.md](./research.md). The planning decisions are:
+
+- E57 is the preferred raw AEC scan-exchange input, with normalized internal artifacts for existing processing.
+- Existing `.xyz` support remains as fallback/internal format.
+- Deterministic cleaning includes statistical, radius, conditional/pass-through, and voxel-grid stages.
+- Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
+- Multi-scan registration is in scope; reference-model alignment is deferred.
+- MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
+- IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
+
+## Phase 1: Design and Contracts
+
+Design artifacts generated for this phase:
+
+- [data-model.md](./data-model.md)
+- [quickstart.md](./quickstart.md)
+- [contracts/pipeline-cli.md](./contracts/pipeline-cli.md)
+- [contracts/ingest-cleaning-report.md](./contracts/ingest-cleaning-report.md)
+- [contracts/layout-artifacts.md](./contracts/layout-artifacts.md)
+- [contracts/mep-fits.md](./contracts/mep-fits.md)
+- [contracts/bim-handoff.md](./contracts/bim-handoff.md)
+- [contracts/ifc-revit-qa.md](./contracts/ifc-revit-qa.md)
+
+## Post-Design Constitution Check
+
+- Deterministic execution boundaries: PASS. Each new artifact has a producing stage or sidecar and clear inputs/outputs.
+- Versioned handoff contracts: PASS. Contracts specify `schema_version`, required fields, status values, and promotion rules.
+- Fail-fast quality gates: PASS. Quickstart and contracts include invalid input/config/schema/quality and final-export blocking behavior.
+- Canonical documentation: PASS. Canonical architecture doc already reflects current stage order and must be kept in implementation tasks.
+- Local/offline-safe operation: PASS. Quickstart uses local commands and local artifacts only.
+
+## Complexity Tracking
+
+No constitution exceptions are required.

@@ -6,6 +6,24 @@ Newer 2024-2026 review/layout notes are treated as strongest guidance for stage 
 
 ## Active Decisions
 
+### Planning Decisions
+
+Decision: Use the existing mixed C#/.NET pipeline with deterministic Python sidecars.
+Rationale: The current repository already has `PipelineRunner`, `PointCloudEngine`, `ml/scan_quality_preflight.py`, and artifact writers. Extending these keeps execution deterministic and local.
+Alternatives considered: A new service or Revit-first add-in was rejected because it would add deployment complexity before stable handoff contracts exist.
+
+Decision: Treat E57 as preferred raw AEC scan-exchange input while preserving `.xyz` fallback/internal artifacts.
+Rationale: E57 is ASTM-standardized and widely supported by scan tooling, while existing pipeline code currently processes XYZ-style data. A reader/converter facade lets implementation move safely without breaking smoke tests.
+Alternatives considered: Make `.xyz` the only input, which conflicts with AEC practice; require ReCap `.rcp/.rcs` as input, which is Revit-specific rather than vendor-neutral.
+
+Decision: Keep IFC4 as the first standards-based BIM exchange output and keep native Revit add-in generation downstream.
+Rationale: IFC4 gives a testable open exchange path and avoids coupling this phase to Revit APIs before geometry and promotion rules are validated.
+Alternatives considered: Native RVT/family creation first, rejected because it would hide geometry-contract problems behind Revit-specific automation.
+
+Decision: Use versioned local JSON/CSV/IFC artifacts rather than a database.
+Rationale: Current pipeline behavior is file-oriented and local/offline. Versioned artifacts are easier to diff, validate, and hand off to Python/IFC/Revit QA tools.
+Alternatives considered: SQLite/PostgreSQL, rejected as unnecessary for the current CLI and sidecar workflow.
+
 ### Industry Input and Output Standards
 
 - Treat E57 as the preferred raw scan exchange input where available. The pipeline may convert E57 into normalized internal artifacts such as XYZ/PLY/LAZ for deterministic processing, but ingest reports must preserve source provenance, metric coordinates, RGB/intensity when present, scanner/source IDs, and method ID `io.e57_input`.

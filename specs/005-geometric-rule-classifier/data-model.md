@@ -1,0 +1,314 @@
+# Data Model: Geometric Rule Segmenter and Classifier
+
+## Artifact Conventions
+
+All durable JSON artifacts must include:
+
+- `schema_version`: semantic contract version string.
+- `run_id`: deterministic or generated run identifier.
+- `source_ids`: original scan/source identifiers.
+- `method_ids`: registry IDs from `spec.md`.
+- `units`: coordinate and length units, default `m`.
+- `status`: one of `final`, `candidate`, `review_required`, `skipped`, `failed`.
+
+Final IFC/Revit element export is allowed only for validated high-confidence objects. Review, unsupported, and low-confidence candidates remain in JSON/QA artifacts.
+
+## Raw Scan Input
+
+Fields:
+
+- `input_path`
+- `input_format`: `e57`, `xyz`, or other documented fallback.
+- `standard_reference`: ASTM E2807/E57 when E57.
+- `coordinate_system_label`
+- `units`
+- `scanner_source_ids`
+- `has_rgb`
+- `has_intensity`
+- `point_count_raw`
+- `bounds_source`
+- `metadata_preservation_status`
+
+Validation:
+
+- Input file must exist and be readable.
+- E57 ingest must preserve metric coordinates and available RGB/intensity/provenance.
+- Fallback/internal formats must be marked as normalized or fallback, not as the preferred AEC exchange input.
+
+## Ingest Report
+
+Fields:
+
+- `schema_version`
+- `run_id`
+- `raw_scan_input`
+- `normalized_artifacts`
+- `warnings`
+- `method_ids`: includes `io.e57_input` for E57.
+- `created_at_utc`
+
+Relationships:
+
+- One ingest report belongs to one run.
+- One report may reference multiple source scans for multi-scan registration.
+
+## Cleaning Report
+
+Fields:
+
+- `schema_version`
+- `run_id`
+- `input_point_count`
+- `output_point_count`
+- `filters`: ordered list of filter applications.
+- `partitioning`: null below 50M raw points, required above 50M.
+- `method_ids`
+- `timings_ms`
+- `bounded_memory_status`
+
+Filter application fields:
+
+- `method_id`
+- `enabled`
+- `parameters`
+- `removed_point_count`
+- `input_point_count`
+- `output_point_count`
+
+Validation:
+
+- Statistical, radius, conditional/pass-through, and voxel-grid stages must be represented when configured.
+- Runs above 50M raw points must record partition parameters.
+- Runs must fail before final handoff if preprocessing is incomplete or inconsistent.
+
+## Reduced Cloud
+
+Fields:
+
+- `artifact_path`
+- `point_count`
+- `fields`: at least XYZ; RGB/intensity when preserved.
+- `bounds`
+- `source_ingest_report`
+- `source_cleaning_report`
+
+Validation:
+
+- Point count must match cleaning report output.
+- RGB/intensity preservation status must match ingest report.
+
+## Segment
+
+Fields:
+
+- `segment_id`
+- `source_point_indices` or source range/provenance reference.
+- `point_count`
+- `bounds`
+- `source_ids`
+- `status`
+
+Identity:
+
+- `segment_id` is stable within one run and must be deterministic for identical input/configuration.
+
+## Segment Feature Record
+
+Fields:
+
+- `segment_id`
+- `centroid`
+- `normal`
+- `pca_eigenvalues`
+- `linearity`
+- `planarity`
+- `sphericity`
+- `verticality`
+- `extent`
+- `height`
+- `roughness`
+- `curvature`
+- `density`
+- `rgb_summary`
+- `intensity_summary`
+- `method_ids`
+
+Validation:
+
+- Feature rows must reference existing segment IDs.
+- PCA-derived fields are required when PCA extraction is enabled.
+
+## Segment Classification
+
+Fields:
+
+- `segment_id`
+- `label`
+- `confidence`
+- `decision_tier`
+- `source`: `geometric_rule`, `learned_comparison`, `review`, or `residual`.
+- `method_ids`
+- `residual_reason`
+- `promotion_status`
+
+Validation:
+
+- Geometric-primary mode must promote geometric labels for handoff.
+- Learned comparison output cannot override final geometric labels.
+- Unknown, clutter, review/deferred, and low-confidence states must be explicit.
+
+## Registration Transform
+
+Fields:
+
+- `registration_id`
+- `status`: `skipped`, `final`, `review_required`, or `failed`.
+- `source_scan_id`
+- `target_scan_id`
+- `transform_matrix_4x4`
+- `error_metrics`
+- `method_ids`
+- `source_imagery_ids`
+
+Validation:
+
+- Single-scan runs must emit `skipped`.
+- Active phase does not require an as-designed/reference BIM model.
+
+## Layout Candidate
+
+Fields:
+
+- `layout_candidate_id`
+- `candidate_type`: `slab`, `storey`, `wall`, `floor`, `ceiling`, `line`, `zone`, `opening`.
+- `geometry`
+- `support_count`
+- `fit_metrics`
+- `topology_warnings`
+- `source_segment_ids`
+- `source_ids`
+- `method_ids`
+- `status`
+
+Validation:
+
+- Plane/surface candidates must include fit metrics.
+- Line/topology candidates must preserve unresolved gaps.
+- Opening/zone candidates are review-gated unless validation rules promote them.
+
+## Storey Candidate
+
+Fields:
+
+- `storey_id`
+- `lower_slab_id`
+- `upper_slab_id`
+- `z_min`
+- `z_max`
+- `tolerance`
+- `source_cloud_index`
+- `method_ids`
+- `status`
+
+## Space Candidate
+
+Fields:
+
+- `space_id`
+- `storey_id`
+- `boundary_vertices`
+- `height`
+- `area`
+- `source_wall_ids`
+- `snapping_distance`
+- `status`
+
+## MEP Candidate
+
+Fields:
+
+- `mep_candidate_id`
+- `candidate_type`: `pipe`, `duct`, `elbow`, `tee`, `reducer`, `junction`, `unresolved_mep`.
+- `axis`
+- `radius`
+- `width`
+- `height`
+- `length`
+- `cross_section_metrics`
+- `support_count`
+- `inlier_ratio`
+- `residual`
+- `topology_hints`
+- `source_segment_ids`
+- `method_ids`
+- `status`
+
+Validation:
+
+- Candidate must remain `review_required` when support is insufficient.
+- Pipe/duct final promotion requires geometry fit metrics and high-confidence status.
+
+## Project/Local Transform
+
+Fields:
+
+- `transform_id`
+- `source_coordinate_system`
+- `project_coordinate_system`
+- `matrix_4x4`
+- `units`
+- `origin_policy`
+- `status`
+
+Validation:
+
+- Every BIM handoff object must reference a project/local transform.
+- Source coordinate traceability must be retained.
+
+## BIM Handoff Object
+
+Fields:
+
+- `bim_object_id`
+- `category`
+- `ifc_entity`
+- `revit_hint`
+- `placement`
+- `source_coordinates`
+- `project_local_transform_id`
+- `geometry`
+- `parameters`
+- `confidence`
+- `status`
+- `promotion_status`: `final_export`, `review_only`, or `blocked`.
+- `source_candidate_ids`
+- `source_provenance`
+- `method_ids`
+- `standard_references`
+
+Validation:
+
+- `final_export` requires validated high-confidence status.
+- `review_only` objects are included in JSON/QA but excluded from final IFC/Revit element export.
+- IFC output must declare schema/version.
+
+## IFC/Revit QA Report
+
+Fields:
+
+- `schema_version`
+- `run_id`
+- `ifc_schema`
+- `export_mode`
+- `final_object_count`
+- `review_only_count`
+- `blocked_count`
+- `warnings`
+- `errors`
+- `revit_point_cloud_link_status`
+- `recap_rcp_rcs_status`
+
+Validation:
+
+- QA report must explain every blocked or review-only candidate.
+- Revit point-cloud link status must distinguish E57 input from `.rcp`/`.rcs` Revit link artifacts.
