@@ -9,6 +9,8 @@ Implement a deterministic, geometry-first scan-to-BIM pipeline phase that accept
 
 The active delivery will extend the existing mixed C#/.NET pipeline and Python sidecars rather than introducing a new service. C# owns pipeline orchestration, ingest metadata, core point-cloud artifacts, deterministic segmentation/classification, layout artifacts, and handoff writers. Python remains appropriate for deterministic sidecars such as scan-quality preflight, MEP fitting, validation, and IFC export.
 
+The US2 classifier must be conservative about MEP/HVAC candidates: large horizontal/vertical architectural planes and isolated fixture-like blocks are routed to architectural candidate/review states before any HVAC rule can apply. A lightweight structural-context pass runs before secondary labels: it recovers/promotes obvious wall/floor/ceiling candidates first, then applies wall-clearance rules to HVAC candidates, ceiling/span context to beam candidates, and wall-associated color/depth contrast to door/window review candidates. `HvacCandidate` requires duct/pipe-like extents, minimum support count, minimum run length, small cross-section, default horizontal-run bias, and later review-gated fitting.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -50,7 +52,8 @@ specs/005-geometric-rule-classifier/
 |   |-- layout-artifacts.md
 |   |-- mep-fits.md
 |   |-- bim-handoff.md
-|   `-- ifc-revit-qa.md
+|   |-- ifc-revit-qa.md
+|   `-- segment-classification-artifacts.md
 `-- checklists/
     `-- requirements.md
 ```
@@ -101,16 +104,16 @@ ml/
 |-- scan_quality_preflight.py
 |-- hvac_fit.py                         # new deterministic MEP sidecar
 |-- ifc_export.py                       # new deterministic IFC exporter
-|-- validate_artifacts.py               # new or equivalent contract validator
+|-- validate_artifacts.py               # contract validator
 `-- requirements.txt
 
 config/
 |-- pipeline_runtime.yaml
 |-- scan_quality_thresholds.yaml
 |-- tier_b_thresholds.yaml
-|-- geometric_rules.yaml                # new
-|-- layout_rules.yaml                   # new
-`-- bim_export.yaml                     # new
+|-- geometric_rules.yaml
+|-- layout_rules.yaml
+`-- bim_export.yaml
 
 plans/
 `-- Scan-to-BIM_Pipeline_—_Master_Architecture.md
@@ -126,8 +129,10 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Existing `.xyz` support remains as fallback/internal format.
 - Deterministic cleaning includes statistical, radius, conditional/pass-through, and voxel-grid stages.
 - Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
+- Structural-context recovery is required before secondary labels: wall/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam span, or opening color/depth rules run.
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
+- Early HVAC candidate routing must reject architectural planes and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.
@@ -144,6 +149,7 @@ Design artifacts generated for this phase:
 - [contracts/mep-fits.md](./contracts/mep-fits.md)
 - [contracts/bim-handoff.md](./contracts/bim-handoff.md)
 - [contracts/ifc-revit-qa.md](./contracts/ifc-revit-qa.md)
+- [contracts/segment-classification-artifacts.md](./contracts/segment-classification-artifacts.md)
 
 ## Post-Design Constitution Check
 

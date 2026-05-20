@@ -1,3 +1,5 @@
+using System;
+
 namespace PointCloudEngine.Classification
 {
     /// <summary>
@@ -11,5 +13,9 @@ namespace PointCloudEngine.Classification
         public SegmentLabel Label { get; init; } = SegmentLabel.Unknown;
         public float Confidence { get; init; }
         public string Source { get; init; } = "unclassified";
+        public string DecisionTier { get; init; } = "unclassified";
+        public string ResidualReason { get; init; } = string.Empty;
+        public string PromotionStatus { get; init; } = "review_only";
+        public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
     }
 }

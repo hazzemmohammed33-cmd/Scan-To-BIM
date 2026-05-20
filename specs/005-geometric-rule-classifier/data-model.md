@@ -150,12 +150,62 @@ Fields:
 - `method_ids`
 - `residual_reason`
 - `promotion_status`
+- `palette_color_rgb`: deterministic visualization color for the assigned candidate type.
 
 Validation:
 
 - Geometric-primary mode must promote geometric labels for handoff.
 - Learned comparison output cannot override final geometric labels.
 - Unknown, clutter, review/deferred, and low-confidence states must be explicit.
+- `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` are valid review/candidate labels for fragmented architectural planes that should not be forced to final structural labels or misrouted to MEP/HVAC.
+- `HvacCandidate` requires duct/pipe-like extent checks, default horizontal-run bias, and must not be assigned to large architectural planes or isolated short fixture-like blocks.
+- Structural context must be computed before HVAC, beam, and opening refinements so recovered wall/floor/ceiling candidates can prevent false MEP/beam/window labels.
+- Large flat wall/floor/ceiling fragments must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
+- Palette color must be derived from the label/candidate type and must not be treated as the authoritative label.
+
+## Structural Context Record
+
+Fields:
+
+- `structural_context_id`
+- `source_segment_ids`
+- `recovered_wall_candidate_ids`
+- `recovered_floor_candidate_ids`
+- `recovered_ceiling_candidate_ids`
+- `plane_equations`
+- `z_band_relation`
+- `wall_clearance_m`
+- `nearest_wall_candidate_ids`
+- `ceiling_distance_m`
+- `span_wall_candidate_ids`
+- `color_contrast`
+- `plane_offset_m`
+- `method_ids`
+
+Validation:
+
+- Context records must be deterministic for identical input/configuration.
+- Wall/floor/ceiling recovery must run before HVAC wall-clearance, beam span, and opening review rules.
+- `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
+- `ceiling_distance_m` and `span_wall_candidate_ids` are required when promoting or reviewing a beam candidate.
+- `color_contrast`, wall association, and optional `plane_offset_m` are required when promoting or reviewing a door/window candidate.
+
+## Candidate-Type Colored Point Cloud
+
+Fields:
+
+- `artifact_path`
+- `format`: `xyzrgb`
+- `palette`: map from label/candidate type to RGB triplet.
+- `source_segment_classification_artifact`
+- `source_segment_ids`
+- `method_ids`
+
+Validation:
+
+- The artifact is inspection-only; JSON/CSV semantic label artifacts remain authoritative.
+- Identical input and configuration must produce identical point colors for the same labels.
+- Every color used in the XYZ output must exist in the paired palette mapping.
 
 ## Registration Transform
 

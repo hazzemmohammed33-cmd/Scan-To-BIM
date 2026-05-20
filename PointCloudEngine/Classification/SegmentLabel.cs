@@ -17,6 +17,15 @@ namespace PointCloudEngine.Classification
         Duct = 7,
         CableTray = 8,
         Clutter = 9,
-        HvacCandidate = 10
+        HvacCandidate = 10,
+        Door = 11,
+        Window = 12,
+        Stair = 13,
+        DoorOpeningReview = 14,
+        ReviewRequired = 15,
+        Deferred = 16,
+        WallCandidate = 17,
+        FloorCandidate = 18,
+        CeilingCandidate = 19
     }
 }

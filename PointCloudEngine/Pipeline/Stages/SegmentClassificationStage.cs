@@ -31,8 +31,13 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             string thresholdPath = ResolvePath(context.Config.FeatureExtraction.TierBThresholdsPath);
-            TierBThresholds thresholds = RuleBasedSegmentClassifier.LoadThresholds(thresholdPath);
-            context.Logger.Info($"  Tier-B thresholds: {thresholdPath}");
+            string geometricRulesPath = ResolvePath(Path.Combine("config", "geometric_rules.yaml"));
+            TierBThresholds thresholds = File.Exists(geometricRulesPath)
+                ? RuleBasedSegmentClassifier.LoadGeometricRuleThresholds(geometricRulesPath)
+                : RuleBasedSegmentClassifier.LoadThresholds(thresholdPath);
+            context.Logger.Info(File.Exists(geometricRulesPath)
+                ? $"  Geometric rules: {geometricRulesPath}"
+                : $"  Tier-B thresholds: {thresholdPath}");
             context.Logger.Info("  Placeholder classifier path is disabled.");
 
             ZBands zBands = ResolveZBands(context);
@@ -42,64 +47,9 @@ namespace PointCloudEngine.Pipeline.Stages
             if (context.Config.DenseBimNet.Enabled)
             {
                 RunDenseBlockClassification(context, tierBClassifier, thresholds);
-                FinalizeClassification(context);
-                return;
             }
 
-            var classifications = new List<SegmentClassification>(context.SegmentFeatures.Count);
-            var segmentsByIndex = BuildSegmentLookup(context.Segments);
-            var tierA = new BimNetSegmentClassifier(context.Config.BimNetEndpoint);
-
-            foreach (SegmentFeatures feature in context.SegmentFeatures)
-            {
-                SegmentClassification tierB = ClassifyWithTierB(tierBClassifier, feature);
-                if (!CanUseTierA(context, feature, thresholds, segmentsByIndex, out SegmentCluster? cluster, out string reason))
-                {
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B ({reason})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                if (!tierA.TryPredict(cluster!, timeoutSeconds: 5, out int classId, out float confidence, out string error))
-                {
-                    context.TierAConsecutiveFailures++;
-                    if (context.TierAConsecutiveFailures >= 3)
-                    {
-                        context.TierADisabledForRun = true;
-                    }
-
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (Tier-A unavailable: {error})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                if (!BimNetLabelMapper.TryMap(classId, out SegmentLabel mappedLabel))
-                {
-                    context.TierAConsecutiveFailures = 0;
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (unknown Tier-A class id {classId})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                if (confidence < context.Config.TierAConfidenceThreshold)
-                {
-                    context.TierAConsecutiveFailures = 0;
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (Tier-A confidence {confidence:F3} below {context.Config.TierAConfidenceThreshold:F3})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                context.TierAConsecutiveFailures = 0;
-                classifications.Add(new SegmentClassification
-                {
-                    SegmentIndex = feature.SegmentIndex,
-                    Label = mappedLabel,
-                    Confidence = confidence,
-                    Source = "tier_a"
-                });
-            }
-
-            context.SegmentClassifications = classifications;
+            context.SegmentClassifications = tierBClassifier.Classify(context.SegmentFeatures);
             FinalizeClassification(context);
         }
 
@@ -402,21 +352,16 @@ namespace PointCloudEngine.Pipeline.Stages
         private static void LogCounts(PipelineContext context)
         {
             var counts = new Dictionary<SegmentLabel, int>();
-            int tierACount = 0;
-            int tierBCount = 0;
+            int geometricRuleCount = 0;
             int denseCount = 0;
             foreach (SegmentClassification classification in context.SegmentClassifications!)
             {
                 counts.TryGetValue(classification.Label, out int count);
                 counts[classification.Label] = count + 1;
 
-                if (string.Equals(classification.Source, "tier_a", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(classification.Source, "geometric_rule", StringComparison.OrdinalIgnoreCase))
                 {
-                    tierACount++;
-                }
-                else if (string.Equals(classification.Source, "tier_b", StringComparison.OrdinalIgnoreCase))
-                {
-                    tierBCount++;
+                    geometricRuleCount++;
                 }
                 else if (string.Equals(classification.Source, "dense_bimnet", StringComparison.OrdinalIgnoreCase))
                 {
@@ -429,9 +374,8 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.Logger.Info($"  {pair.Key}: {pair.Value:N0}");
             }
 
-            context.Logger.Info($"  provenance tier_a: {tierACount:N0}");
-            context.Logger.Info($"  provenance tier_b: {tierBCount:N0}");
-            context.Logger.Info($"  provenance dense_bimnet: {denseCount:N0}");
+            context.Logger.Info($"  provenance geometric_rule: {geometricRuleCount:N0}");
+            context.Logger.Info($"  provenance dense_bimnet_comparison: {denseCount:N0}");
         }
 
         private static void EnsureNoUnknown(PipelineContext context)
@@ -454,15 +398,21 @@ namespace PointCloudEngine.Pipeline.Stages
             SegmentClassificationArtifactWriter.WriteCsv(csvPath, classifications);
             context.Logger.Info($"  Saved segment classifications: {csvPath}");
 
+            string? semanticXyzPath = null;
             if (context.Segments == null || context.Segments.Count == 0)
             {
                 context.Logger.Info("  Semantic colored XYZ skipped: no segment points available.");
-                return;
+            }
+            else
+            {
+                semanticXyzPath = context.ResolveArtifactPath("semantic_candidates.xyz");
+                SemanticFieldArtifactWriter.WriteCandidateColoredXyz(semanticXyzPath, context.Segments, classifications);
+                context.Logger.Info($"  Saved semantic candidate colors: {semanticXyzPath}");
             }
 
-            string xyzPath = context.ResolveArtifactPath("semantic_labels.xyz");
-            SegmentClassificationArtifactWriter.WriteSemanticColoredXyz(xyzPath, context.Segments, classifications);
-            context.Logger.Info($"  Saved semantic labels: {xyzPath}");
+            string jsonPath = context.ResolveArtifactPath("segment_classifications.json");
+            SegmentClassificationArtifactWriter.WriteJson(jsonPath, classifications, semanticXyzPath);
+            context.Logger.Info($"  Saved segment classification JSON: {jsonPath}");
         }
 
         private static void WriteDenseArtifacts(PipelineContext context)

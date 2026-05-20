@@ -128,8 +128,8 @@ namespace PipelineRunner
             logger.Info($"  Project transform: {(string.IsNullOrWhiteSpace(config.BimExport.ProjectTransformPath) ? "<identity/default>" : config.BimExport.ProjectTransformPath)}");
             logger.Info($"  Final export minimum confidence: {config.BimExport.FinalExportMinConfidence:F2}");
             logger.Info(config.DenseBimNet.Enabled
-                ? "  Active classifier path: dense BIM-Net blocks + deterministic fallback (Placeholder disabled)"
-                : "  Active classifier path: Tier-A sidecar + Tier-B deterministic fallback (Placeholder disabled)");
+                ? "  Active classifier path: geometric rules authoritative; dense BIM-Net comparison artifacts only"
+                : "  Active classifier path: geometric rules authoritative; learned sidecars do not override labels");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
                 logger.Info("  Phase-2 stub, skipping.");

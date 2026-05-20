@@ -38,7 +38,19 @@ Expected artifacts:
 - scan-quality preflight report when classification is enabled.
 - segment feature CSV.
 - segment classification artifact.
+- `*_semantic_candidates.xyz` candidate-type-colored point cloud for visual inspection.
 - structured run summary.
+
+The semantic candidate XYZ uses `X Y Z R G B` where RGB encodes candidate type from the deterministic palette recorded in the segment classification artifact. The JSON/CSV classification artifact remains the authoritative label source.
+
+Visual QA should confirm that broad horizontal/vertical planes are not colored as `HvacCandidate`. Fragmented architectural surfaces should appear as final structural labels when enough support exists, or as `FloorCandidate`, `CeilingCandidate`, `WallCandidate`, `ReviewRequired`, or `Clutter` when they are not yet safe to promote.
+
+After the structural-context refinement is implemented, inspect the semantic XYZ and classification JSON for these checks:
+
+- Obvious large flat wall/floor fragments are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
+- Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
+- Beam candidates include ceiling-distance and wall-span evidence.
+- Door/window review candidates include wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence.
 
 ## 3. E57 Ingest Smoke
 

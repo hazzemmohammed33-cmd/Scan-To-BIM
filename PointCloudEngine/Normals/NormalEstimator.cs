@@ -46,7 +46,18 @@ namespace PointCloudEngine.Normals
                 (float nx, float ny, float nz, float curvature) = ComputeNormal(points, neighborIndices);
                 (nx, ny, nz) = FlipTowardViewpoint(point, nx, ny, nz, vp);
 
-                result.Add(new PointWithNormal(point.X, point.Y, point.Z, nx, ny, nz, curvature));
+                result.Add(new PointWithNormal(
+                    point.X,
+                    point.Y,
+                    point.Z,
+                    nx,
+                    ny,
+                    nz,
+                    curvature,
+                    point.R,
+                    point.G,
+                    point.B,
+                    point.Intensity));
 
                 if (count > 1000 && i % reportInterval == 0)
                 {

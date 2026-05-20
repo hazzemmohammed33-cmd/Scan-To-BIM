@@ -34,6 +34,9 @@
 - Q: Which candidates become final IFC/Revit elements? -> A: Export only validated high-confidence objects as final IFC/Revit elements; include low-confidence candidates in JSON/QA as review-only.
 - Q: How should smoke-test output directories be handled? -> A: Smoke-test directories under `.tmp/` are created at runtime only and must remain untracked; do not commit `.gitkeep` or generated artifacts there.
 - Q: What is the default final-export confidence gate? -> A: Use configurable BIM export gates, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.
+- Q: Should US2 include an inspection-friendly colorized semantic XYZ output? -> A: Yes. US2 must emit a deterministic candidate-type-colored XYZ artifact for visual inspection, paired with JSON/CSV labels as the authoritative source.
+- Q: How should HVAC candidates avoid taking over walls, floors, ceilings, and small fixtures? -> A: Early HVAC routing must be conservative: reject architectural planes and isolated short fixture-like blocks before HVAC labeling, and require duct/pipe-like extents with minimum run length, small cross-section, sufficient point support, and horizontal-run bias unless vertical runs are explicitly enabled.
+- Q: How should wall/floor recovery, HVAC clearance, beam detection, and window/door review be ordered? -> A: Add a lightweight structural-context pass before secondary labels: recover/promote obvious wall/floor/ceiling candidates first, then apply wall-clearance to HVAC candidates, ceiling/span context to beam candidates, and color/depth contrast to window/door review candidates.
 
 ## Research-Informed Workflow (Target Behavior)
 
@@ -46,7 +49,7 @@ The workflow below synthesizes the newer 2024-2026 review/layout notes with olde
 | 3. Feature preservation | Keep geometry and appearance evidence | PCA normals/eigenfeatures; color-aware door detection | XYZ, normals, PCA features, roughness/curvature, RGB/intensity available to rules |
 | 4. Part and instance segmentation | Group points into candidate elements | Adaptive region growing, RANSAC shape fitting, coplanar merge | Segments/candidates with stable IDs and source provenance |
 | 5. Layout and registration | Align multiple source scans when present and reconstruct architectural structure | ICP refinement, optional image-feature matching for multi-scan imagery, Cloud2BIM slab/storey/wall/zone/opening flow, plane detection, surface fitting, wall extraction, iterative RANSAC line segmentation | Multi-scan registration transforms when needed, wall/floor/ceiling candidates, storey/zone/opening candidates, vector layout/topology artifacts |
-| 6. Rule-based classification | Assign BIM-oriented labels from geometry, context, and color evidence | Z-bands, normal/extent rules, color/topology review rules | Segment/candidate labels with confidence, rule provenance, and residual status |
+| 6. Rule-based classification | Assign BIM-oriented labels from geometry, structural context, and color evidence | Z-bands, normal/extent rules, structural-context recovery, wall-clearance rules, beam ceiling/span context, color/topology review rules | Segment/candidate labels with confidence, context evidence, rule provenance, and residual status |
 | 7. Rule-based MEP candidates | Extract visible pipe/duct candidates without learning | Plumbing pipeline rules, cylinder fitting, endpoint/elbow inference | Pipe/duct/elbow candidates with fit metrics or `review_required` status |
 | 8. Revit/BIM handoff | Prepare candidates for BIM tools | Rule-based geometry-to-BIM mapping; IFC4 open exchange; Revit/ReCap point-cloud linking constraints | `segments.json`, `layout_graph.json`, `bim_handoff.json`, optional IFC4 export, Revit/IFC QA |
 | 9. Reviewer artifacts | Make failures and uncertainty visible | Semi-automatic scan-to-BIM verification | Semantic point cloud, classification table, residual summaries, topology warnings |
@@ -69,6 +72,10 @@ Every implemented method in this feature must emit a method/reference ID that re
 | `features.pca_normals` | PCA normal estimation and eigenfeature descriptors | Dimitrov and Golparvar-Fard 2015, DOI `10.1016/j.autcon.2014.12.015`; Thomson and Boehm 2015, DOI `10.3390/rs70911753` |
 | `features.color_rgb_intensity` | RGB/intensity preservation and color-aware review/classification | Quintana et al. 2018, DOI `10.1016/j.autcon.2017.10.016` |
 | `features.multiscale_curvature_roughness` | Multi-scale roughness/curvature descriptors for detailed architectural/structural and MEP-rich scenes | Dimitrov and Golparvar-Fard 2015, DOI `10.1016/j.autcon.2014.12.015` |
+| `classify.structural_context_pass` | Lightweight post-segmentation structural context pass that recovers/promotes wall, floor, and ceiling candidates before secondary HVAC/beam/opening labels | Schnabel et al. 2007, DOI `10.1111/j.1467-8659.2007.01016.x`; Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303` |
+| `classify.hvac_wall_clearance` | Reject early HVAC candidates that are too close to recovered wall candidates unless later MEP fitting proves a valid routed service element | Kang et al. 2020, DOI `10.3390/app10217422`; Wang et al. 2021, DOI `10.1016/j.autcon.2021.103615` |
+| `classify.beam_span_ceiling_context` | Beam candidate review using ceiling proximity, horizontal elongation, and wall-to-wall span context | Kang et al. 2020 review, DOI `10.3390/ijgi9050330`; Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238` |
+| `classify.opening_color_depth_review` | Door/window review using wall-plane association, RGB/intensity contrast, gap or inset/outset evidence, and height/width thresholds | Quintana et al. 2018, DOI `10.1016/j.autcon.2017.10.016`; Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `identify_openings_flowchart.mmd` |
 | `layout.z_band_quality` | Floor/ceiling/storey inference by vertical distribution or voxelized cuts | Gao et al. 2024, DOI `10.1016/j.jobe.2024.109238`; VOX2BIM+ 2023 local notes, DOI not recorded |
 | `layout.cloud2bim_slab_detection` | Slab detection using Z histogram peaks, horizontal-surface candidates, slab top/bottom/thickness, and polygon hull extraction | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `slab_detection_flowchart.mmd` |
 | `layout.cloud2bim_storey_split` | Storey segmentation between detected slab bounds with tolerance offsets | Nezerka and Zbirovsky 2025 Cloud2BIM, DOI `10.1016/j.autcon.2025.106303`; local Cloud2BIM `point_cloud_story_segmentation_flowchart.mmd` |
@@ -127,6 +134,12 @@ As a scan-to-BIM operator, I want to segment and classify indoor scan regions us
 2. **Given** floor and ceiling height bands, **When** a horizontal segment lies near the floor band with floor-like geometry, **Then** it is labeled floor with documented confidence and method references.
 3. **Given** a vertical planar segment with wall-like normal and extent, **When** rules are applied, **Then** it is labeled wall unless residual conditions apply.
 4. **Given** colored points, **When** adjacent regions have similar geometry but different RGB/intensity distributions, **Then** color evidence is preserved for rule evaluation or review flags.
+5. **Given** large flat floors, ceilings, walls, fragmented architectural planes, or isolated small fixture-like blocks, **When** early classification runs, **Then** those regions are routed to structural candidate/review/clutter states rather than `HvacCandidate`.
+6. **Given** a large flat vertical segment currently below final wall thresholds, **When** the structural-context pass finds wall-like continuity or alignment with other wall candidates, **Then** it is promoted to `WallCandidate` or `Wall` rather than left as generic `Clutter`.
+7. **Given** a flat horizontal segment at the lowest reliable Z band, **When** it has floor-like support but is fragmented or below final area thresholds, **Then** it is promoted to `FloorCandidate` rather than left as generic `Clutter`.
+8. **Given** an elongated early HVAC candidate near recovered wall candidates, **When** its distance to wall surfaces is below the configured clearance threshold, **Then** it is rejected or downgraded before MEP/HVAC fitting.
+9. **Given** an elongated horizontal element near the ceiling that spans between recovered wall candidates, **When** beam context checks pass, **Then** it is labeled `Beam` or a beam-review state; otherwise it remains review/clutter and must not become HVAC.
+10. **Given** a wall-associated region with RGB/intensity contrast, expected opening dimensions, or slight inset/outset from the wall plane, **When** color/depth opening review runs, **Then** it is marked as `DoorOpeningReview`, `Window`, or `Door` only when evidence supports that label.
 
 ---
 
@@ -206,6 +219,11 @@ As a researcher evaluating methods, I want geometric classification to remain au
 
 - Scans with missing or unreliable floor/ceiling structure must not invent false horizontal labels.
 - Thin objects, furniture, temporary clutter, and low-support patches must not be promoted to structural classes without rule support.
+- Large flat architectural planes and isolated short fixture-like blocks must not be labeled `HvacCandidate`; HVAC candidates must show duct/pipe-like proportions, continuity/run length, support count, and horizontal-run bias before later MEP fitting unless vertical runs are explicitly enabled.
+- Structural candidate recovery must run before HVAC, beam, and opening refinements so wall/floor/ceiling context is available to downstream rules.
+- Wall-adjacent elongated objects must not remain `HvacCandidate` when they are within the configured wall-clearance threshold and lack independent pipe/duct fit evidence.
+- Beam candidates must be near the ceiling and span between wall candidates; elongated objects that fail ceiling/span context must remain review/clutter rather than being forced to `Beam`.
+- Window/door candidates may use color contrast, wall-plane gap evidence, and slight wall-plane offset, but absence of offset alone must not block review because not all windows protrude from the wall plane.
 - Coplanar wall patches split by segmentation may remain separate candidates, but layout artifacts must make fragmentation visible.
 - Door, window, and stair labels must not be fabricated when geometry/color/topology evidence is insufficient; deferred or unknown is acceptable.
 - MEP/plumbing regions are candidate/review outputs unless fit support is strong enough for BIM handoff.
@@ -232,9 +250,9 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-010**: The system MUST reconstruct layout candidates using plane detection/surface fitting, projected line segment detection, and Cloud2BIM-style slab/storey/wall/zone/opening extraction where the scan provides enough support.
 - **FR-011**: The system MUST emit layout artifacts containing candidate geometry, fit metrics, support counts, topology warnings, source IDs, configurable parameters, and method references.
 - **FR-012**: When multiple scans or multi-scan source imagery are provided, the system MUST emit deterministic registration artifacts with transforms, error metrics, source IDs, and method references; registration MUST be skipped explicitly for single-scan inputs or when no registration input exists.
-- **FR-013**: The system MUST support rule-based MEP/HVAC candidate outputs for pipe, duct, and elbow/connection candidates where geometric support exists.
+- **FR-013**: The system MUST support rule-based MEP/HVAC candidate outputs for pipe, duct, and elbow/connection candidates where geometric support exists; early HVAC candidate routing MUST reject floor/ceiling/wall planes and isolated short fixture-like blocks by requiring duct/pipe-like extents, minimum run length, small cross-section, sufficient point support, and horizontal-run bias unless vertical runs are explicitly enabled.
 - **FR-014**: The system MUST route low-confidence, unsupported, or out-of-scope regions to explicit residual or `review_required` categories rather than forcing labels.
-- **FR-015**: The system MUST propagate segment/candidate labels to point-level semantic artifacts for visualization and downstream consumption.
+- **FR-015**: The system MUST propagate segment/candidate labels to point-level semantic artifacts for visualization and downstream consumption, including a deterministic candidate-type-colored XYZ artifact for visual inspection.
 - **FR-016**: The system MUST emit a segment classification table that lists segment identifier, assigned class, confidence or decision tier, residual reason when applicable, and method/reference IDs.
 - **FR-017**: The system MUST export BIM/Revit-ready handoff artifacts containing category, placement, units, geometry, parameters, status, source provenance, and method/reference IDs.
 - **FR-018**: When geometric-primary mode is enabled, learned prediction MUST NOT override geometric labels for handoff without an explicit separate feature.
@@ -248,6 +266,11 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-026**: BIM handoff artifacts MUST preserve source scan coordinate metadata and emit an explicit project/local transform for Revit/IFC placement; transformed coordinates MUST remain traceable to the original scan coordinates.
 - **FR-027**: IFC/Revit final-element export MUST include only validated high-confidence objects; low-confidence, unsupported, or review-required candidates MUST remain available in JSON/QA artifacts without being promoted to final BIM elements.
 - **FR-028**: Final BIM export promotion gates MUST be configurable in `config/bim_export.yaml`, default to minimum confidence `0.85`, require object-type fit/support metrics, and reject candidates with `review_required`, `blocked`, unsupported geometry, or failed quality/schema status.
+- **FR-029**: The system MUST run a structural-context pass before secondary HVAC/beam/opening refinements, using recovered floor, ceiling, and wall candidates as context.
+- **FR-030**: The system MUST recover large flat vertical or horizontal architectural segments from generic clutter into `WallCandidate`, `FloorCandidate`, or `CeilingCandidate` when their geometry and scene context support architectural interpretation but final promotion is not yet safe.
+- **FR-031**: The system MUST reject or downgrade early HVAC candidates that fall within a configurable clearance distance from wall candidates unless a later MEP fitting stage supplies independent pipe/duct support.
+- **FR-032**: The system MUST classify beam candidates using ceiling proximity, horizontal elongation, and wall-to-wall span context; segments failing those checks MUST remain review/clutter rather than being forced to `Beam`.
+- **FR-033**: The system MUST flag wall-associated door/window review candidates using color/intensity contrast, opening-size heuristics, wall-plane gap evidence, and optional inset/outset distance without requiring protrusion for every window.
 
 ### Key Entities
 
@@ -264,8 +287,10 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **Project/Local Transform**: Coordinate transform used for BIM/Revit placement, linking source scan coordinates to the project/local working origin while preserving traceability.
 - **MEP Candidate**: Pipe, duct, elbow, or unresolved MEP-like cluster produced by geometric rules.
 - **Segment Classification**: Final or residual label, confidence tier, method IDs, and audit metadata for one segment/candidate.
-- **Semantic Point Label Set**: Point-level class assignment derived from segment/candidate decisions.
+- **Semantic Point Label Set**: Point-level class assignment derived from segment/candidate decisions; JSON/CSV label records are authoritative.
+- **Candidate-Type Colored Point Cloud**: Inspection-only XYZ/RGB artifact where RGB encodes candidate type using a deterministic palette; color is a visualization aid, not the authoritative label contract.
 - **Residual Routing Summary**: Aggregated view of unknown, clutter, low-confidence, review-required, and out-of-scope regions.
+- **Structural Context Record**: Lightweight per-run or per-segment context linking recovered wall, floor, ceiling, beam, and opening candidates to source segments, nearby support surfaces, clearance distances, and rule evidence used before secondary labels are assigned.
 - **BIM Handoff Object**: Revit/IFC-ready object with category, placement, geometry, parameters, provenance, and method IDs.
 - **Industry Standard Reference**: Standards citation or documentation link attached to input/output artifacts, including ASTM E57/E2807 for raw scan exchange, buildingSMART/ISO IFC for BIM exchange, and Autodesk ReCap/Revit documentation for Revit point-cloud links.
 
@@ -292,6 +317,11 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-017**: BIM handoff exports include source coordinate metadata, project/local transform matrix, units, and placement status for every exported object.
 - **SC-018**: 100% of low-confidence, unsupported, and `review_required` candidates are excluded from final IFC/Revit element export while remaining visible in JSON/QA review artifacts.
 - **SC-019**: BIM export QA reports record the configured final-export gate values, including confidence threshold, required fit/support checks, and each excluded candidate's gate failure reason.
+- **SC-020**: US2 smoke runs produce a deterministic candidate-type-colored XYZ artifact whose palette mapping is documented in the paired semantic label artifact and remains stable across identical reruns.
+- **SC-021**: In a representative room smoke run, obvious large flat wall and floor fragments are not left as generic clutter when they satisfy structural-context candidate rules.
+- **SC-022**: In a representative room with no visible HVAC, wall-adjacent elongated beam/trim-like elements are rejected or downgraded from `HvacCandidate` by the wall-clearance rule.
+- **SC-023**: Beam candidates include ceiling-distance and wall-span evidence, and candidates failing those checks are not promoted to final `Beam`.
+- **SC-024**: Door/window review candidates include wall association plus color/intensity contrast, gap evidence, or plane-offset evidence; the absence of plane offset alone does not prevent review.
 
 ## Constitution Alignment *(mandatory)*
 

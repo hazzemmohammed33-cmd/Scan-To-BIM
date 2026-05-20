@@ -75,7 +75,7 @@ Reference anchors: Dimitrov and Golparvar-Fard 2015 `10.1016/j.autcon.2014.12.01
 
 **Existing file:** `ml/scan_quality_preflight.py`
 
-Runs when classification, layout reconstruction, or BIM export requires floor/ceiling context. It derives floor and ceiling bands from vertical point distribution and writes `*_preflight.json` with quality metrics such as point density and local-subvolume degree of completeness.
+Runs when classification, layout reconstruction, or BIM export requires floor/ceiling context. It derives floor and ceiling bands from vertical point distribution and writes `*_preflight.json` with quality metrics such as point density and local-subvolume degree of completeness. When `--preflight-artifact` is supplied, the runner uses that validated artifact directly instead of rerunning the Python preflight gate.
 
 The preflight must fail clearly when the scan does not support reliable floor/ceiling inference. It must not silently invent Z-bands.
 
@@ -92,7 +92,13 @@ Core labels:
 - `Floor`
 - `Ceiling`
 - `Wall`
+- `Beam`
+- `Door`
+- `Window`
 - `HvacCandidate`
+- `FloorCandidate`
+- `CeilingCandidate`
+- `WallCandidate`
 - `Clutter`
 - review/deferred candidate states for doors, openings, and unresolved MEP where supported by artifacts
 
@@ -102,12 +108,22 @@ Example rule cascade:
 | --- | --- | --- |
 | 1 | centroid in floor band, horizontal normal, planar, sufficient area | Floor |
 | 2 | centroid in ceiling band, horizontal normal, planar, sufficient area | Ceiling |
-| 3 | vertical planar region with sufficient height/support | Wall |
-| 4 | cylindrical or elongated MEP-like geometry | HvacCandidate |
-| 5 | color/topology suggests door/opening but geometry is not final | Review candidate |
-| 6 | otherwise | Clutter |
+| 3 | horizontal floor/ceiling-like fragment near a Z-band but below final area threshold | FloorCandidate or CeilingCandidate |
+| 4 | vertical planar region with sufficient height/support | Wall |
+| 5 | vertical planar wall-like fragment below final height threshold | WallCandidate |
+| 6 | structural-context pass recovers wall/floor/ceiling candidates from clutter-like planar fragments | Structural candidate or review |
+| 7 | duct/pipe-scale MEP geometry with minimum support count, minimum run length, small cross-section, elongated aspect ratio, and wall-clearance context | HvacCandidate |
+| 8 | near-ceiling elongated element spanning between wall candidates | Beam or review |
+| 9 | wall-associated color/depth contrast or opening evidence | Door, Window, or opening review |
+| 10 | otherwise | Clutter |
 
-RGB/intensity are not mandatory for every scan, but when present they must be available to the classifier and review artifacts. Door/wall separation is the first target use case.
+The structural-context pass is the priority step for this stage. It runs after per-segment features are available and before HVAC, beam, and opening refinements. It recovers obvious wall/floor/ceiling fragments from generic clutter when geometry and Z-band/wall alignment support an architectural interpretation, while still keeping uncertain fragments review-only.
+
+HVAC candidates are intentionally conservative. Large flat architectural planes such as floors, ceilings, and walls must not be promoted to `HvacCandidate` only because they are planar or elongated. The classifier requires duct/pipe-like extents: a long dominant axis, both cross-section axes under the configured maximum, default horizontal-run bias, enough point support, and clearance from recovered wall candidates unless later MEP fitting supplies independent pipe/duct support.
+
+Beam candidates are checked with ceiling proximity and wall-to-wall span context before promotion. Door/window review uses wall association plus color/intensity contrast, opening-size evidence, gap evidence, or optional inset/outset distance; protrusion from the wall plane is helpful but not required for every window.
+
+RGB/intensity are not mandatory for every scan, but when present they must be available to the classifier and review artifacts. Door/wall separation is the first target use case. The classification stage must also write `*_semantic_candidates.xyz`, an inspection-only XYZ/RGB artifact colored by candidate type with a deterministic palette recorded in the authoritative segment classification artifact.
 
 ### Stage 5 - Registration and Layout Reconstruction
 
@@ -154,6 +170,8 @@ Reads segment/layout candidates and fits visible MEP candidates with determinist
 5. Optionally map precomputed RGB/depth semantic labels to LiDAR points as rough MEP location hints; do not train or run learned semantic models in this active phase.
 6. Mark weak or unsupported candidates as `review_required`.
 
+This stage consumes only the conservative `HvacCandidate` set from Stage 4. Candidate extraction must reject floor/ceiling/wall planes, wall-adjacent beam/trim-like elements, and isolated short fixture-like blocks before pipe/duct fitting is attempted.
+
 The stage writes `*_hvac_fits.json` with axis, radius/width/height, length, support count, residual, inlier ratio, slice/cross-section metrics when available, topology hints, source IDs, status, and method IDs.
 
 Reference anchors: Kang et al. 2020 plumbing pipeline `10.3390/app10217422`; Son and Kim 2016 `10.1016/j.autcon.2016.05.010`; Wang et al. 2021 `10.1016/j.autcon.2021.103615`; Wang, Wang, Cheng, Song, and Yin 2022 `10.1016/j.autcon.2021.103997`; Kawashima, Kanai, and Date 2014 `10.7315/jcde.2014.002`; Qiu, Zhou, and Neumann 2014 `10.1007/978-3-319-10578-9_2`; Schnabel et al. 2007 `10.1111/j.1467-8659.2007.01016.x`.
@@ -165,6 +183,8 @@ Reference anchors: Kang et al. 2020 plumbing pipeline `10.3390/app10217422`; Son
 Exports layout and MEP candidates into a stable BIM handoff contract. IFC4 is the primary open BIM exchange output; native Revit family/add-in creation remains downstream. If the original point cloud must be linked into Revit for visual QA, the QA path must record whether ReCap-indexed `.rcp`/`.rcs` files exist or must be generated from E57. Final IFC/Revit element export includes only validated high-confidence objects; low-confidence, unsupported, and `review_required` candidates remain in JSON/QA artifacts for reviewer inspection.
 
 - `segments.json`
+- `*_segment_classifications.json`
+- `*_semantic_candidates.xyz`
 - `*_registration_report.json`
 - `*_slab_candidates.json`
 - `*_storey_cloud_index.json`

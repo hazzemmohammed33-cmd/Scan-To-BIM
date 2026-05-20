@@ -17,6 +17,7 @@ from typing import Any
 REQUIRED_SCHEMA_FILES = {
     "*_ingest_report.json",
     "*_cleaning_report.json",
+    "*_segment_classifications.json",
     "*_registration_report.json",
     "*_layout_candidates.json",
     "*_hvac_fits.json",
@@ -44,13 +45,14 @@ def validate_method_ids(path: Path, data: dict[str, Any]) -> None:
     method_ids = data.get("method_ids")
     candidates = data.get("candidates")
     objects = data.get("objects")
-    if method_ids is None and candidates is None and objects is None:
+    classifications = data.get("classifications")
+    if method_ids is None and candidates is None and objects is None and classifications is None:
         return
 
     if method_ids is not None and not isinstance(method_ids, list):
         raise ValueError(f"{path}: method_ids must be a list")
 
-    for collection_name, collection in (("candidates", candidates), ("objects", objects)):
+    for collection_name, collection in (("candidates", candidates), ("objects", objects), ("classifications", classifications)):
         if collection is None:
             continue
         if not isinstance(collection, list):
@@ -61,6 +63,31 @@ def validate_method_ids(path: Path, data: dict[str, Any]) -> None:
             ids = item.get("method_ids")
             if ids is not None and not isinstance(ids, list):
                 raise ValueError(f"{path}: {collection_name}[{index}].method_ids must be a list")
+
+
+def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
+    classifications = data.get("classifications")
+    palette = data.get("palette")
+    if not isinstance(classifications, list):
+        raise ValueError(f"{path}: classifications must be a list")
+    if not isinstance(palette, dict):
+        raise ValueError(f"{path}: palette must be an object")
+    semantic_xyz = data.get("semantic_xyz_path")
+    if semantic_xyz is not None and not isinstance(semantic_xyz, str):
+        raise ValueError(f"{path}: semantic_xyz_path must be a string")
+    for index, item in enumerate(classifications):
+        if not isinstance(item, dict):
+            raise ValueError(f"{path}: classifications[{index}] must be an object")
+        label = item.get("label")
+        color = item.get("palette_color_rgb")
+        if not isinstance(label, str) or not label:
+            raise ValueError(f"{path}: classifications[{index}].label must be a non-empty string")
+        if label not in palette:
+            raise ValueError(f"{path}: classifications[{index}] label '{label}' missing from palette")
+        if not isinstance(color, list) or len(color) != 3 or not all(isinstance(v, int) for v in color):
+            raise ValueError(f"{path}: classifications[{index}].palette_color_rgb must be three integers")
+        if color != palette[label]:
+            raise ValueError(f"{path}: classifications[{index}].palette_color_rgb must match palette[{label!r}]")
 
 
 def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:
@@ -102,6 +129,8 @@ def validate_input_dir(input_dir: Path) -> list[str]:
             data = load_json(path)
             validate_schema_version(path, data)
             validate_method_ids(path, data)
+            if path.name.endswith("_segment_classifications.json"):
+                validate_segment_classifications(path, data)
             if path.name.endswith("_bim_handoff.json"):
                 validate_bim_handoff(path, data)
             if path.name.endswith("_revit_bim_qa.json"):

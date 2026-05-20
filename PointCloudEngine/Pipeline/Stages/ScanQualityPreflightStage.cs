@@ -25,6 +25,19 @@ namespace PointCloudEngine.Pipeline.Stages
             PointCloud reduced = context.ReducedCloud
                 ?? throw new InvalidOperationException("ReducedCloud is required before scan-quality preflight.");
 
+            if (!string.IsNullOrWhiteSpace(context.Config.FeatureExtraction.PreflightArtifactPath))
+            {
+                string configuredPath = ResolvePath(ResolveRepoRoot(), context.Config.FeatureExtraction.PreflightArtifactPath);
+                if (!File.Exists(configuredPath))
+                {
+                    throw new FileNotFoundException($"Configured preflight artifact not found: {configuredPath}", configuredPath);
+                }
+
+                context.PreflightReportPath = configuredPath;
+                context.Logger.Info($"  Using configured preflight artifact: {configuredPath}");
+                return;
+            }
+
             string repoRoot = ResolveRepoRoot();
             string scriptPath = Path.Combine(repoRoot, "ml", "scan_quality_preflight.py");
             if (!File.Exists(scriptPath))

@@ -61,6 +61,13 @@ namespace PointCloudEngine.Features
                     NormalZ = 0f,
                     AreaM2 = ComputeFallbackArea(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
                     AABBAspectRatio = ComputeAabbAspectRatio(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
+                    DensityPointsPerM3 = ComputeDensity(segment),
+                    AverageRed = ComputeAverageRed(segment.Points),
+                    AverageGreen = ComputeAverageGreen(segment.Points),
+                    AverageBlue = ComputeAverageBlue(segment.Points),
+                    AverageIntensity = ComputeAverageIntensity(segment.Points),
+                    HasRgb = HasRgb(segment.Points),
+                    HasIntensity = HasIntensity(segment.Points),
                     SizeX = segment.BoundingBox.SizeX,
                     SizeY = segment.BoundingBox.SizeY,
                     SizeZ = segment.BoundingBox.SizeZ
@@ -145,6 +152,13 @@ namespace PointCloudEngine.Features
                 NormalZ = (float)normalDirection[2],
                 AreaM2 = (float)projectedArea,
                 AABBAspectRatio = ComputeAabbAspectRatio(segment.BoundingBox.SizeX, segment.BoundingBox.SizeY, segment.BoundingBox.SizeZ),
+                DensityPointsPerM3 = ComputeDensity(segment),
+                AverageRed = ComputeAverageRed(segment.Points),
+                AverageGreen = ComputeAverageGreen(segment.Points),
+                AverageBlue = ComputeAverageBlue(segment.Points),
+                AverageIntensity = ComputeAverageIntensity(segment.Points),
+                HasRgb = HasRgb(segment.Points),
+                HasIntensity = HasIntensity(segment.Points),
                 SizeX = segment.BoundingBox.SizeX,
                 SizeY = segment.BoundingBox.SizeY,
                 SizeZ = segment.BoundingBox.SizeZ
@@ -219,6 +233,88 @@ namespace PointCloudEngine.Features
             }
 
             return (float)(sum / points.Count);
+        }
+
+        private static float ComputeDensity(SegmentCluster segment)
+        {
+            float volume = Math.Max(0f, segment.BoundingBox.SizeX) *
+                           Math.Max(0f, segment.BoundingBox.SizeY) *
+                           Math.Max(0f, segment.BoundingBox.SizeZ);
+            if (!float.IsFinite(volume) || volume <= 1e-6f)
+            {
+                return 0f;
+            }
+
+            return segment.Count / volume;
+        }
+
+        private static bool HasRgb(IReadOnlyList<PointWithNormal> points)
+        {
+            foreach (PointWithNormal point in points)
+            {
+                if (point.HasRgb)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasIntensity(IReadOnlyList<PointWithNormal> points)
+        {
+            foreach (PointWithNormal point in points)
+            {
+                if (point.HasIntensity)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static float ComputeAverageRed(IReadOnlyList<PointWithNormal> points) => ComputeAverageColor(points, 0);
+        private static float ComputeAverageGreen(IReadOnlyList<PointWithNormal> points) => ComputeAverageColor(points, 1);
+        private static float ComputeAverageBlue(IReadOnlyList<PointWithNormal> points) => ComputeAverageColor(points, 2);
+
+        private static float ComputeAverageColor(IReadOnlyList<PointWithNormal> points, int channel)
+        {
+            double sum = 0.0;
+            int count = 0;
+            foreach (PointWithNormal point in points)
+            {
+                if (!point.HasRgb)
+                {
+                    continue;
+                }
+
+                sum += channel switch
+                {
+                    0 => point.R!.Value,
+                    1 => point.G!.Value,
+                    _ => point.B!.Value
+                };
+                count++;
+            }
+
+            return count == 0 ? 0f : (float)(sum / count);
+        }
+
+        private static float ComputeAverageIntensity(IReadOnlyList<PointWithNormal> points)
+        {
+            double sum = 0.0;
+            int count = 0;
+            foreach (PointWithNormal point in points)
+            {
+                if (point.Intensity is float intensity)
+                {
+                    sum += intensity;
+                    count++;
+                }
+            }
+
+            return count == 0 ? 0f : (float)(sum / count);
         }
     }
 }

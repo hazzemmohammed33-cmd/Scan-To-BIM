@@ -37,7 +37,7 @@ namespace PointCloudEngine.Filters
             int n = pts.Count;
             if (n == 0)
             {
-                return (new PointCloud(), new List<PointWithNormal>());
+                return (new PointCloud(reduced.Metadata), new List<PointWithNormal>());
             }
 
             float epsSq = eps * eps;
@@ -80,7 +80,7 @@ namespace PointCloudEngine.Filters
                 }
             }
 
-            return (new PointCloud(newPts), newNormals);
+            return (new PointCloud(newPts, reduced.Metadata), newNormals);
         }
 
         private static void ExpandCluster(

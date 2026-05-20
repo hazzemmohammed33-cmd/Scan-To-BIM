@@ -1,0 +1,79 @@
+# Contract: Segment Classification and Semantic Visualization Artifacts
+
+## Purpose
+
+Define the US2 artifacts that make deterministic segment labels auditable and visually inspectable.
+
+## Produced Artifacts
+
+- `*_segment_classifications.json`: authoritative segment/candidate classification records.
+- `*_segment_classifications.csv`: optional tabular view of the same authoritative records.
+- `*_semantic_candidates.xyz`: inspection-only point cloud colored by candidate type.
+
+## `*_segment_classifications.json`
+
+Required top-level fields:
+
+- `schema_version`
+- `run_id`
+- `source_ids`
+- `method_ids`
+- `palette`: object mapping candidate label to `[r, g, b]`.
+- `classifications`: array of segment/candidate classification records.
+
+Required classification fields:
+
+- `segment_id`
+- `label`
+- `confidence`
+- `decision_tier`
+- `source`
+- `method_ids`
+- `residual_reason`
+- `promotion_status`
+- `palette_color_rgb`
+- `context_evidence` when structural context affects the label
+
+Validation:
+
+- `method_ids` must resolve to the Method Reference Registry in `spec.md`.
+- `label` must use the configured semantic vocabulary.
+- Architectural fragment labels such as `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` must remain distinct from `HvacCandidate` for visual QA.
+- `HvacCandidate` records must represent duct/pipe-scale geometry with default horizontal-run bias, not broad floor/ceiling/wall planes or isolated short fixture-like blocks.
+- Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
+- `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
+- `Beam` or beam-review labels must record ceiling distance and span-wall candidate evidence in `context_evidence`.
+- `Door`, `Window`, or opening-review labels must record wall association and color/depth evidence in `context_evidence`.
+- `palette_color_rgb` must match `palette[label]`.
+- Learned comparison records must not override geometric-primary labels.
+
+## `context_evidence`
+
+Optional object attached to a classification record when structural context changes or supports the label.
+
+Supported fields:
+
+- `structural_context_stage`: string identifier, for example `classify.structural_context_pass`.
+- `nearest_wall_candidate_ids`: array of segment IDs.
+- `wall_clearance_m`: numeric distance to nearest wall candidate when used.
+- `z_band_relation`: `floor`, `ceiling`, `between`, or `unknown`.
+- `ceiling_distance_m`: numeric distance used for beam candidates.
+- `span_wall_candidate_ids`: array of wall candidate IDs used for span evidence.
+- `color_contrast`: numeric RGB/intensity contrast when used for door/window review.
+- `plane_offset_m`: numeric wall-plane inset/outset distance when available.
+- `rule_outcome`: concise reason for promotion, rejection, downgrade, or review.
+
+## `*_semantic_candidates.xyz`
+
+Format:
+
+```text
+X Y Z R G B
+```
+
+Rules:
+
+- `R G B` encodes candidate type using the deterministic palette in `*_segment_classifications.json`.
+- The XYZ file is for visual inspection only; the JSON/CSV classification artifact is authoritative.
+- Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
+- Identical inputs and configuration must produce identical candidate colors for the same labels.

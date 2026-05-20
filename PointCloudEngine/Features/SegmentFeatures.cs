@@ -24,6 +24,13 @@ namespace PointCloudEngine.Features
         public float NormalZ { get; init; }
         public float AreaM2 { get; init; }
         public float AABBAspectRatio { get; init; }
+        public float DensityPointsPerM3 { get; init; }
+        public float AverageRed { get; init; }
+        public float AverageGreen { get; init; }
+        public float AverageBlue { get; init; }
+        public float AverageIntensity { get; init; }
+        public bool HasRgb { get; init; }
+        public bool HasIntensity { get; init; }
 
         public float SizeX { get; init; }
         public float SizeY { get; init; }
