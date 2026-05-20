@@ -160,6 +160,8 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "beam_span_mode",
         "opening_orientation",
         "wall_plane_association",
+        "room_boundary_support",
+        "wall_line_support",
         "review_subtype",
     ):
         value = evidence.get(key)
@@ -180,6 +182,7 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "beam_bottom_height_m",
         "color_contrast",
         "plane_offset_m",
+        "footprint_coverage_ratio",
     ):
         value = evidence.get(key)
         if value is not None and not isinstance(value, (int, float)):
@@ -202,6 +205,23 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
             raise ValueError(f"{path}: classifications[{index}] horizontal surface cannot be an opening review")
         if label in {"Door", "Window"}:
             raise ValueError(f"{path}: classifications[{index}] must not emit final {label} in US2B review mode")
+
+    if outcome == "ceiling_recovered_by_boundary_support":
+        for key in ("footprint_coverage_ratio", "room_boundary_support"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for boundary-supported ceiling")
+        if label not in {"Ceiling", "CeilingCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] boundary-supported ceiling must emit Ceiling/CeilingCandidate")
+
+    if outcome == "wall_fragment_recovered_by_wall_line_support":
+        for key in ("room_boundary_support", "wall_line_support"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for wall-line recovery")
+        if label not in {"Wall", "WallCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] wall-line recovery must emit Wall/WallCandidate")
+
+    if outcome == "low_horizontal_furniture_like_rejected_from_hvac" and label == "HvacCandidate":
+        raise ValueError(f"{path}: classifications[{index}] low-horizontal rejection must not emit HvacCandidate")
 
 
 def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:

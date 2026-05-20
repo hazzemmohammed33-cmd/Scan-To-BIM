@@ -42,6 +42,12 @@ namespace PointCloudEngine.Classification
         public string? OpeningOrientation { get; init; }
         [JsonPropertyName("wall_plane_association")]
         public string? WallPlaneAssociation { get; init; }
+        [JsonPropertyName("footprint_coverage_ratio")]
+        public float? FootprintCoverageRatio { get; init; }
+        [JsonPropertyName("room_boundary_support")]
+        public string? RoomBoundarySupport { get; init; }
+        [JsonPropertyName("wall_line_support")]
+        public string? WallLineSupport { get; init; }
         [JsonPropertyName("review_subtype")]
         public string? ReviewSubtype { get; init; }
         public string RuleOutcome { get; init; } = string.Empty;

@@ -50,6 +50,11 @@ For the structural-context refinement smoke, inspect the semantic XYZ and classi
 - Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
 - Dominant ceiling spans are recovered using ceiling Z-band plus room-boundary/footprint support; small lamp/fixture segments are not promoted to `CeilingCandidate` by height alone.
 - Major wall fragments around windows, beams, boards, and furniture occlusions are recovered using wall-line/thin-depth support even when per-segment planarity is weak.
+- No vertical or near-vertical segment is promoted to `CeilingCandidate`; vertical top-side fragments must route to wall, column, opening review, or clutter/review.
+- Coplanar neighboring wall fragments are grouped into wall assemblies before final wall trust checks; isolated small table/furniture fragments must not survive as wall candidates without assembly support.
+- Wall fragments above beams are recovered when they are coplanar with the lower wall and share approximate wall boundaries or wall-line support.
+- Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when wall-associated; `CableTray` should remain absent in the office-scene US2 smoke unless a dedicated cable-tray MEP phase is enabled.
+- Slender floor-to-ceiling vertical strips between or adjacent to wall candidates are routed to `Column` or column review with context evidence; unsupported furniture-like verticals remain clutter/review.
 - Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
 - Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
 - Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence, but remain `ReviewRequired` in US2B. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.

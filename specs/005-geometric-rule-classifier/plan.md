@@ -15,6 +15,8 @@ The next classifier refinement is wall-first. It must recover fragmented coplana
 
 The follow-up classifier refinement is boundary-first for rooms. It must recover large ceiling spans using ceiling Z-band plus room-footprint support even when overmerged edge/noise points reduce planarity, and it must keep tiny overhead fixtures out of `CeilingCandidate`. It must also recover wall-line fragments around windows, beams, boards, and furniture occlusions using thin-depth vertical extents and boundary support before clutter/HVAC/beam/opening rules consume them. Low horizontal furniture/floor-like patches are rejected from `HvacCandidate` unless a later MEP fitting stage supplies independent pipe/duct evidence.
 
+The next visual-QA correction is assembly-first for structural fragments. The classifier must stop treating each segment as the final evidence unit: coplanar neighboring wall/floor/ceiling candidates are grouped into assemblies, and final area/support gates are checked on the assembly so true oversegmented walls are recovered while isolated furniture/table fragments are rejected. This pass also blocks vertical `CeilingCandidate` labels, recovers wall fragments above beams when they share the same wall plane/boundaries as the wall below, adds column evidence for slender floor-to-ceiling vertical elements between or adjacent to walls, and keeps `CableTray` out of active US2 office-scene outputs by reusing cable-tray-like narrow vertical evidence for door/opening review instead.
+
 Visual QA color changes do not create or remove semantic categories. JSON/CSV labels remain authoritative. The inspection-only `*_semantic_candidates.xyz` may use `context_evidence.rule_outcome` or an equivalent review subtype to color `ReviewRequired` segments differently for beam-like review, opening review, HVAC downgrades, and generic review.
 
 ## Technical Context
@@ -145,6 +147,10 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
 - Early HVAC candidate routing must reject architectural planes, low horizontal furniture/floor-like patches, and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.
+- Coplanar structural assembly is required before final wall/floor/ceiling trust decisions: individual fragments may be small, but assemblies must satisfy configured aggregate area/support; isolated furniture-like fragments remain clutter/review.
+- Vertical ceiling prevention is explicit: a segment near ceiling height cannot be a `CeilingCandidate` unless it is horizontally oriented and has ceiling footprint/boundary support.
+- Door/opening review reuses narrow vertical panel evidence that previously looked cable-tray-like; active `CableTray` output is deferred until a dedicated MEP/cable-tray rule pack exists.
+- Column evidence uses slender vertical geometry, floor-to-ceiling span ratio, and between-wall/adjacent-wall support, with occlusion-tolerant review status.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

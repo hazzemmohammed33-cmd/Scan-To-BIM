@@ -267,17 +267,41 @@
 
 ### Implementation for User Story 2C
 
-- [ ] T124 [P] [US2] Add ceiling footprint/boundary support, wall-line grouping, and low-horizontal-HVAC rejection thresholds in `config/geometric_rules.yaml`
-- [ ] T125 [P] [US2] Extend structural context evidence with footprint coverage, room-boundary support, and wall-line support fields in `PointCloudEngine/Classification/SegmentClassification.cs`
-- [ ] T126 [US2] Build room boundary context from recovered floor/ceiling/wall candidates for classification rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T127 [US2] Recover large ceiling spans from clutter using ceiling Z-band plus footprint/boundary support before wall/beam/HVAC routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T128 [US2] Prevent tiny overhead lamp/fixture segments from becoming `CeilingCandidate` unless attached to dominant ceiling support in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T129 [US2] Recover low-planarity thin vertical wall-line fragments around windows/beams/occlusions into `WallCandidate` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T130 [US2] Reject low, flat, short, furniture/floor-like horizontal patches from `HvacCandidate` before MEP fitting in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T131 [US2] Validate ceiling footprint, wall-line, and low-horizontal-HVAC evidence in `ml/validate_artifacts.py`
-- [ ] T132 [US2] Run office-scene smoke validation for ceiling recovery, lamp rejection, wall-fragment recovery, and no low-horizontal `HvacCandidate` using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T124 [P] [US2] Add ceiling footprint/boundary support, wall-line grouping, and low-horizontal-HVAC rejection thresholds in `config/geometric_rules.yaml`
+- [x] T125 [P] [US2] Extend structural context evidence with footprint coverage, room-boundary support, and wall-line support fields in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [x] T126 [US2] Build room boundary context from recovered floor/ceiling/wall candidates for classification rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T127 [US2] Recover large ceiling spans from clutter using ceiling Z-band plus footprint/boundary support before wall/beam/HVAC routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T128 [US2] Prevent tiny overhead lamp/fixture segments from becoming `CeilingCandidate` unless attached to dominant ceiling support in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T129 [US2] Recover low-planarity thin vertical wall-line fragments around windows/beams/occlusions into `WallCandidate` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T130 [US2] Reject low, flat, short, furniture/floor-like horizontal patches from `HvacCandidate` before MEP fitting in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T131 [US2] Validate ceiling footprint, wall-line, and low-horizontal-HVAC evidence in `ml/validate_artifacts.py`
+- [x] T132 [US2] Run office-scene smoke validation for ceiling recovery, lamp rejection, wall-fragment recovery, and no low-horizontal `HvacCandidate` using `specs/005-geometric-rule-classifier/quickstart.md`
 
 **Checkpoint**: Boundary-supported ceiling/wall candidates are reliable enough for later layout extraction to consume them instead of generic clutter.
+
+---
+
+## Phase 11: User Story 2D - Structural Assemblies, Columns, and Door-Panel Review (Priority: P1)
+
+**Goal**: Use grouped structural assemblies and orientation gates to fix remaining wall/ceiling/door/column visual QA issues without reintroducing furniture false positives.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify vertical segments are never `CeilingCandidate`, coplanar wall fragments above/below beams assemble into wall candidates, isolated table fragments do not remain wall candidates, door-panel-like yellow/cable-tray-shaped segments route to opening review instead of `CableTray`, and slender floor-to-ceiling strips between wall candidates route to `Column` or column review with evidence.
+
+### Implementation for User Story 2D
+
+- [ ] T133 [P] [US2] Add coplanar assembly, vertical-ceiling rejection, column context, and active-cabletray-disable thresholds in `config/geometric_rules.yaml`
+- [ ] T134 [P] [US2] Extend structural context evidence with orientation, coplanar assembly ID, coplanar neighbor IDs, assembly area/support, column span ratio, and column support mode in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [ ] T135 [US2] Build deterministic coplanar structural assemblies from neighboring wall/floor/ceiling candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T136 [US2] Apply final wall/floor/ceiling area/support thresholds to assemblies and demote isolated furniture/table-like structural fragments in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T137 [US2] Recover wall-above-beam fragments when coplanar with lower wall assemblies and supported by matching wall boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T138 [US2] Add explicit vertical-orientation rejection before any `CeilingCandidate` routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to `DoorOpeningReview`/opening review in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T140 [US2] Add column context routing for slender vertical floor-to-ceiling candidates between or adjacent to wall candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T141 [US2] Validate assembly, orientation, cabletray-disable, and column evidence in `ml/validate_artifacts.py`
+- [ ] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, wall-above-beam recovery, no isolated table wall candidates, zero active `CableTray`, and column evidence using `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T143 [US2] Update canonical architecture implementation status and visual QA notes after US2D implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+
+**Checkpoint**: Structural labels are assembly-aware and orientation-safe enough for layout extraction to consume them without obvious vertical ceiling, table-as-wall, or door-as-cabletray errors.
 
 ---
 
@@ -292,7 +316,8 @@
 - **US2A Structural Context Refinement (Phase 5)**: depends on US2 outputs and blocks reliable HVAC/beam/opening refinement.
 - **US2B Wall-First Beam and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable wall/beam/opening candidates.
 - **US2C Boundary-Supported Ceiling and Wall Recovery (Phase 10)**: depends on US2B outputs and blocks US3/US4 from consuming unreliable ceiling/wall/HVAC candidates.
-- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C outputs for cleaned clouds, segments, features, and recovered structural context.
+- **US2D Structural Assemblies, Columns, and Door-Panel Review (Phase 11)**: depends on US2C outputs and blocks US3/US4 from consuming vertical ceiling false positives, isolated furniture wall candidates, and door/cabletray confusion.
+- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
 - **US6 Learned Comparison (Phase 9)**: depends on US2 classification artifacts.
@@ -305,6 +330,7 @@
 - **US2A (P1)**: required before US3/US4 so structural candidates are recovered before HVAC, beam, and opening refinement.
 - **US2B (P1)**: required before US3/US4 so fragmented wall recovery, beam depth/span rules, and vertical opening association are corrected before layout and MEP fitting consume labels.
 - **US2C (P1)**: required before US3/US4 so dominant ceiling spans, wall-line fragments, and low-horizontal false HVAC candidates are corrected before layout and MEP fitting consume labels.
+- **US2D (P1)**: required before US3/US4 so structural assemblies, vertical ceiling rejection, column evidence, and door-panel review are corrected before layout and MEP fitting consume labels.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -345,6 +371,13 @@ Task: "T089 Add BIM handoff object DTOs in PointCloudEngine/Bim/BimHandoffObject
 Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 ```
 
+### User Story 2D
+
+```text
+Task: "T133 [P] [US2] Add coplanar assembly, vertical-ceiling rejection, column context, and active-cabletray-disable thresholds in config/geometric_rules.yaml"
+Task: "T134 [P] [US2] Extend structural context evidence with assembly and column fields in PointCloudEngine/Classification/SegmentClassification.cs"
+```
+
 ---
 
 ## Implementation Strategy
@@ -361,10 +394,11 @@ Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 2. Add US2A structural context refinement for wall/floor recovery, HVAC clearance, beam context, and opening review.
 3. Add US2B wall-first beam/opening correction before consuming classifier output downstream.
 4. Add US2C boundary-supported ceiling/wall recovery and low-horizontal HVAC rejection before layout/MEP consumption.
-5. Add US3 layout reconstruction from geometry.
-6. Add US5 BIM handoff and final-export gating.
-7. Add US4 MEP/HVAC candidates.
-8. Add US6 optional learned comparison safeguards.
+5. Add US2D structural assembly validation, vertical ceiling rejection, column evidence, and door-panel review.
+6. Add US3 layout reconstruction from geometry.
+7. Add US5 BIM handoff and final-export gating.
+8. Add US4 MEP/HVAC candidates.
+9. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -375,12 +409,13 @@ Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 
 ## Summary
 
-- Total tasks: 132
+- Total tasks: 143
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
 - US2B tasks: 10
 - US2C tasks: 9
+- US2D tasks: 11
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

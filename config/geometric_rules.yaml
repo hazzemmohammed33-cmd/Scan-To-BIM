@@ -62,6 +62,22 @@ classification:
     ceiling_recovery_min_planarity: 0.20
     ceiling_recovery_min_area_m2: 1.0
     z_band_recovery_tolerance_m: 0.35
+    ceiling_span_min_area_m2: 4.0
+    ceiling_span_min_footprint_coverage: 0.45
+    ceiling_span_boundary_tolerance_m: 0.45
+    ceiling_fixture_max_area_m2: 0.40
+    ceiling_fixture_max_footprint_coverage: 0.08
+    wall_line_fragment_min_height_m: 0.75
+    wall_line_fragment_min_area_m2: 0.50
+    wall_line_fragment_max_abs_normal_z: 0.35
+    wall_line_fragment_max_thickness_m: 0.35
+    wall_line_fragment_min_long_extent_m: 0.90
+    wall_line_boundary_tolerance_m: 0.45
+    low_horizontal_hvac_max_centroid_height_m: 1.20
+    low_horizontal_hvac_max_thickness_m: 0.18
+    low_horizontal_hvac_min_normal_z: 0.65
+    low_horizontal_hvac_max_length_m: 2.50
+    low_horizontal_hvac_max_area_m2: 2.00
   beam:
     max_ceiling_distance_m: 0.75
     min_length_m: 1.2

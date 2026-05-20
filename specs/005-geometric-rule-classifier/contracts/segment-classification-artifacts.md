@@ -43,6 +43,11 @@ Validation:
 - Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
 - Dominant ceiling spans may be recovered to `CeilingCandidate` using ceiling Z-band plus room-boundary/footprint support, but small overhead fixture segments must remain review/clutter.
 - Wall fragments around windows, beams, boards, and occlusions may be recovered to `WallCandidate` using thin-depth vertical extents plus wall-line/room-boundary support even when per-segment planarity is weak.
+- Vertical or near-vertical segments must not be emitted as `CeilingCandidate`; ceiling labels require horizontal orientation plus ceiling Z-band and footprint/boundary support.
+- Coplanar neighboring structural fragments may be grouped into assemblies; final wall/floor/ceiling support gates apply to the assembly and isolated furniture/table fragments that cannot join an assembly remain clutter/review.
+- Wall-above-beam fragments may be recovered as wall candidates when they are coplanar with lower wall fragments and share approximate wall-line/boundary support.
+- `CableTray` must not be emitted by the active US2 office-scene classifier unless an explicit cable-tray MEP phase is enabled; cable-tray-like narrow vertical evidence can only support door/opening review.
+- Column-like candidates must include slender vertical geometry, floor-to-ceiling span evidence, and between-wall/adjacent-wall support before emitting `Column`; otherwise they remain `ReviewRequired` or `Clutter`.
 - Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
 - US2B beam-like candidates must remain `ReviewRequired` with beam evidence; direct `Beam` labels are deferred until stronger layout/wall validation exists.
@@ -66,6 +71,13 @@ Supported fields:
 - `footprint_coverage_ratio`: numeric footprint support ratio used for room-span ceiling/floor recovery.
 - `room_boundary_support`: string or boolean-compatible evidence describing room-boundary support.
 - `wall_line_support`: string evidence describing wall-line support for fragmented wall recovery.
+- `orientation`: `horizontal`, `vertical`, or `unknown`.
+- `coplanar_assembly_id`: stable identifier for the structural assembly that justified a candidate.
+- `coplanar_neighbor_ids`: array of segment IDs grouped into the same structural assembly.
+- `assembly_area_m2`: aggregate area used for assembly-level support checks.
+- `assembly_support_count`: aggregate point or segment support used for assembly checks.
+- `column_span_ratio`: numeric ratio of candidate vertical span to floor-to-ceiling height.
+- `column_support_mode`: `between_walls`, `adjacent_walls`, `partial_occlusion`, or `unsupported`.
 - `ceiling_distance_m`: numeric distance used for beam candidates.
 - `beam_depth_z_m`: numeric vertical thickness/depth used to reject floor-to-ceiling or overly deep beam false positives.
 - `beam_bottom_height_m`: numeric elevation of the beam candidate bottom, used to reject furniture-height candidates.
