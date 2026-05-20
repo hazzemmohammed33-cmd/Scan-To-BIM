@@ -13,6 +13,8 @@ The US2 classifier must be conservative about MEP/HVAC candidates: large horizon
 
 The next classifier refinement is wall-first. It must recover fragmented coplanar wall patches that are below final wall area/height thresholds before any beam/opening/MEP decision runs. Beam checks must reject floor-to-ceiling, deep, or low furniture-like segments; in US2B beam-like segments remain review-only with beam context evidence even when ceiling/depth/span checks pass. Door/window checks must require vertical wall-plane association or slight wall-plane offset, reject horizontal furniture-like planes, and keep door/window-like segments review-only until layout opening detection validates them.
 
+The follow-up classifier refinement is boundary-first for rooms. It must recover large ceiling spans using ceiling Z-band plus room-footprint support even when overmerged edge/noise points reduce planarity, and it must keep tiny overhead fixtures out of `CeilingCandidate`. It must also recover wall-line fragments around windows, beams, boards, and furniture occlusions using thin-depth vertical extents and boundary support before clutter/HVAC/beam/opening rules consume them. Low horizontal furniture/floor-like patches are rejected from `HvacCandidate` unless a later MEP fitting stage supplies independent pipe/duct evidence.
+
 Visual QA color changes do not create or remove semantic categories. JSON/CSV labels remain authoritative. The inspection-only `*_semantic_candidates.xyz` may use `context_evidence.rule_outcome` or an equivalent review subtype to color `ReviewRequired` segments differently for beam-like review, opening review, HVAC downgrades, and generic review.
 
 ## Technical Context
@@ -135,12 +137,14 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
 - Structural-context recovery is required before secondary labels: wall/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam span/depth, or opening color/depth rules run.
 - Wall recovery must support fragmented coplanar wall patches aligned with existing or recovered wall planes, even when each patch is below the final wall area threshold; isolated vertical furniture-like patches remain review/clutter.
+- Ceiling recovery must use room-footprint/room-boundary support so dominant overhead slabs recover to `CeilingCandidate` even when planarity is weakened by merged edges; tiny overhead fixture/lamp segments remain review/clutter unless supported by a larger ceiling span.
+- Wall recovery must include wall-line grouping for low-planarity but thin vertical spans around windows/openings/beams/boards/furniture; these fragments become `WallCandidate` before secondary labels.
 - Beam routing must apply configurable max Z-depth, minimum bottom-height/ceiling-proximity, and span-mode checks, but US2B keeps passing beam-like segments review-only with evidence rather than assigning direct final `Beam`; deep floor-to-ceiling or furniture-height elements remain review/clutter.
 - Door/window routing must require vertical wall-plane association, expected width/height/sill bands, and color/gap/offset evidence, but US2B keeps passing opening-like segments review-only until layout opening detection; horizontal furniture-like planes cannot become door/window candidates.
 - Visual QA palette changes are inspection-only. They may use context evidence to color review subtypes differently while preserving unchanged authoritative JSON/CSV labels.
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
-- Early HVAC candidate routing must reject architectural planes and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.
+- Early HVAC candidate routing must reject architectural planes, low horizontal furniture/floor-like patches, and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

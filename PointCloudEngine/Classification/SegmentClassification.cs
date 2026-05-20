@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace PointCloudEngine.Classification
 {
@@ -28,9 +29,21 @@ namespace PointCloudEngine.Classification
         public float? WallClearanceM { get; init; }
         public string? ZBandRelation { get; init; }
         public float? CeilingDistanceM { get; init; }
+        [JsonPropertyName("beam_depth_z_m")]
+        public float? BeamDepthZM { get; init; }
+        [JsonPropertyName("beam_bottom_height_m")]
+        public float? BeamBottomHeightM { get; init; }
+        [JsonPropertyName("beam_span_mode")]
+        public string? BeamSpanMode { get; init; }
         public IReadOnlyList<string> SpanWallCandidateIds { get; init; } = Array.Empty<string>();
         public float? ColorContrast { get; init; }
         public float? PlaneOffsetM { get; init; }
+        [JsonPropertyName("opening_orientation")]
+        public string? OpeningOrientation { get; init; }
+        [JsonPropertyName("wall_plane_association")]
+        public string? WallPlaneAssociation { get; init; }
+        [JsonPropertyName("review_subtype")]
+        public string? ReviewSubtype { get; init; }
         public string RuleOutcome { get; init; } = string.Empty;
     }
 }

@@ -41,6 +41,9 @@ Validation:
 - Architectural fragment labels such as `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` must remain distinct from `HvacCandidate` for visual QA.
 - `HvacCandidate` records must represent duct/pipe-scale geometry with default horizontal-run bias, not broad floor/ceiling/wall planes or isolated short fixture-like blocks.
 - Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
+- Dominant ceiling spans may be recovered to `CeilingCandidate` using ceiling Z-band plus room-boundary/footprint support, but small overhead fixture segments must remain review/clutter.
+- Wall fragments around windows, beams, boards, and occlusions may be recovered to `WallCandidate` using thin-depth vertical extents plus wall-line/room-boundary support even when per-segment planarity is weak.
+- Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
 - US2B beam-like candidates must remain `ReviewRequired` with beam evidence; direct `Beam` labels are deferred until stronger layout/wall validation exists.
 - US2B door/window-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence; final `Door` and `Window` labels are deferred to layout opening detection.
@@ -60,6 +63,9 @@ Supported fields:
 - `nearest_wall_candidate_ids`: array of segment IDs.
 - `wall_clearance_m`: numeric distance to nearest wall candidate when used.
 - `z_band_relation`: `floor_band`, `ceiling_band`, `near_floor_band`, `above_floor_band`, `between`, or `unknown`.
+- `footprint_coverage_ratio`: numeric footprint support ratio used for room-span ceiling/floor recovery.
+- `room_boundary_support`: string or boolean-compatible evidence describing room-boundary support.
+- `wall_line_support`: string evidence describing wall-line support for fragmented wall recovery.
 - `ceiling_distance_m`: numeric distance used for beam candidates.
 - `beam_depth_z_m`: numeric vertical thickness/depth used to reject floor-to-ceiling or overly deep beam false positives.
 - `beam_bottom_height_m`: numeric elevation of the beam candidate bottom, used to reject furniture-height candidates.

@@ -45,6 +45,9 @@
 - Q: Should US2B directly label door/window candidates when color, size, and wall-plane checks pass? -> A: No, for now. US2B must route door/window-like regions to `DoorOpeningReview` or `ReviewRequired` with opening evidence only; final `Door` and `Window` labels are deferred to layout opening detection.
 - Q: Should visual QA colors change the semantic categories? -> A: No. Keep the existing label categories unchanged and update only the inspection RGB palette so candidate/review labels are easier to distinguish visually.
 - Q: Can the inspection XYZ use different colors for review subtypes while the authoritative label remains `ReviewRequired`? -> A: Yes. The inspection-only XYZ may color `ReviewRequired` points by `context_evidence.rule_outcome` or equivalent review subtype, while JSON/CSV labels remain authoritative and unchanged.
+- Q: How should ceiling recovery avoid labeling lamps as ceiling candidates? -> A: Ceiling recovery must require room-boundary or large-footprint support before small overhead fixture segments can become `CeilingCandidate`; tiny overhead segments remain review/clutter.
+- Q: How should missed walls around windows, beams, and openings be recovered? -> A: Wall recovery must group thin vertical wall-line fragments across openings/objects, using extent/thickness/boundary support even when per-segment planarity is weak.
+- Q: How should HVAC avoid low horizontal furniture or floor-like false positives? -> A: HVAC routing must run after architectural recovery and reject low, flat, short, or furniture-like horizontal patches unless later MEP fitting supplies pipe/duct support.
 
 ## Research-Informed Workflow (Target Behavior)
 
@@ -148,6 +151,8 @@ As a scan-to-BIM operator, I want to segment and classify indoor scan regions us
 8. **Given** an elongated early HVAC candidate near recovered wall candidates, **When** its distance to wall surfaces is below the configured clearance threshold, **Then** it is rejected or downgraded before MEP/HVAC fitting.
 9. **Given** an elongated horizontal element near the ceiling, **When** beam context checks show bounded Z-depth, upper-room bottom elevation, and either wall-to-wall span or ceiling-side wall-line context, **Then** US2B routes it to review with beam evidence rather than directly labeling it `Beam`; otherwise it remains review/clutter and must not become HVAC.
 10. **Given** a wall-associated vertical region with RGB/intensity contrast, expected opening dimensions, or slight inset/outset from the wall plane, **When** color/depth opening review runs, **Then** US2B marks it as `DoorOpeningReview` or `ReviewRequired` with opening evidence only; final `Door` and `Window` labels are deferred to layout opening detection, and horizontal furniture-like surfaces remain clutter/review.
+11. **Given** a large overhead horizontal segment that spans most room boundaries even when edge/noise points reduce planarity, **When** structural-context recovery runs, **Then** it is promoted to `CeilingCandidate` before clutter/HVAC/beam routing; small overhead fixture segments without room-boundary support remain review/clutter.
+12. **Given** a wall split by a window, door, beam, board, or occluding furniture, **When** vertical fragments share a wall line, thin depth, and room-boundary support, **Then** the upper/lower/side fragments are promoted to `WallCandidate` before beam/opening/HVAC routing.
 
 ---
 
@@ -229,6 +234,8 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - Thin objects, furniture, temporary clutter, and low-support patches must not be promoted to structural classes without rule support.
 - Large flat architectural planes and isolated short fixture-like blocks must not be labeled `HvacCandidate`; HVAC candidates must show duct/pipe-like proportions, continuity/run length, support count, and horizontal-run bias before later MEP fitting unless vertical runs are explicitly enabled.
 - Structural candidate recovery must run before HVAC, beam, and opening refinements so wall/floor/ceiling context is available to downstream rules.
+- Ceiling recovery must consider room-boundary/footprint support before tiny overhead fixtures can become `CeilingCandidate`; large ceiling spans may be recovered from clutter even when merged edge/noise points reduce planarity.
+- Wall recovery must group thin vertical wall-line fragments around windows, beams, whiteboards, and furniture occlusions; low-planarity vertical spans with wall-line/boundary support should become `WallCandidate` rather than clutter.
 - Wall-adjacent elongated objects must not remain `HvacCandidate` when they are within the configured wall-clearance threshold and lack independent pipe/duct fit evidence.
 - Beam-like candidates must be near the ceiling, have bounded vertical depth, have bottom elevation in the upper room band, and either span between wall candidates or run along a ceiling-side wall line; US2B must keep them review-only with context evidence until stronger layout validation exists, and elongated objects that fail ceiling/depth/span context must remain review/clutter rather than being forced to `Beam`.
 - Window/door candidates may use color contrast, wall-plane gap evidence, and slight wall-plane offset, but must be vertical wall-associated candidates with plausible opening dimensions; absence of offset alone must not block review because not all windows protrude from the wall plane.
@@ -281,6 +288,9 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-033**: The system MUST flag wall-associated door/window review candidates using vertical wall-plane association, color/intensity contrast, opening-size heuristics, wall-plane gap evidence, and optional inset/outset distance without requiring protrusion for every window; in US2B these candidates MUST remain `DoorOpeningReview` or `ReviewRequired` with opening evidence only, final `Door` and `Window` labels are deferred to layout opening detection, and horizontal flat surfaces MUST NOT be routed to door/window labels.
 - **FR-034**: The system MUST keep semantic label categories unchanged when improving visual QA colors; palette changes affect only inspection RGB output and paired palette metadata, not authoritative JSON/CSV labels.
 - **FR-035**: The inspection-only candidate-colored XYZ MAY use `context_evidence` review subtypes such as beam-like review, opening review, HVAC downgrade, or generic review to assign distinct visual colors, but the paired JSON/CSV `label` field MUST remain the authoritative semantic category.
+- **FR-036**: The system MUST recover room-boundary-supported ceiling spans before clutter/HVAC/beam routing, using footprint/room-boundary support and ceiling Z-band evidence; small overhead fixture segments without sufficient footprint support MUST NOT be promoted to `CeilingCandidate`.
+- **FR-037**: The system MUST recover wall-line-supported vertical fragments around windows, doors, beams, boards, and occluding furniture into `WallCandidate` when they share thin depth, vertical extent, and room-boundary/wall-line support, even when per-segment planarity is weak.
+- **FR-038**: The system MUST reject low, flat, short, or furniture-like horizontal patches from `HvacCandidate` before MEP fitting unless a later MEP fitting stage supplies independent pipe/duct support.
 
 ### Key Entities
 
@@ -334,6 +344,9 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-024**: Door/window-like review candidates include vertical wall association plus color/intensity contrast, plausible opening dimensions, gap evidence, or plane-offset evidence; US2B does not directly emit final `Door` or `Window` labels, horizontal furniture-like surfaces are not labeled as door/window candidates, and absence of plane offset alone does not prevent review.
 - **SC-025**: Visual QA palette updates do not change classification categories: JSON/CSV labels remain authoritative and the paired palette metadata documents any RGB-only inspection color changes.
 - **SC-026**: When review-subtype colors are used in `*_semantic_candidates.xyz`, the paired classification artifact records enough palette/context metadata to explain why a `ReviewRequired` segment appears with a subtype-specific inspection color.
+- **SC-027**: In the representative office smoke run, the dominant overhead ceiling span is emitted as `CeilingCandidate` or `Ceiling`, and small lamp/fixture segments are not emitted as `CeilingCandidate`.
+- **SC-028**: In the representative office smoke run, major wall fragments around windows/openings/beams are emitted as `WallCandidate` or `Wall` rather than generic `Clutter` when they satisfy wall-line support rules.
+- **SC-029**: In the representative no-HVAC office smoke run, low horizontal furniture/floor-like patches are not emitted as `HvacCandidate`; unsupported cases remain review/clutter.
 
 ## Constitution Alignment *(mandatory)*
 

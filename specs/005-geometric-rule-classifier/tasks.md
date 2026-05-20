@@ -135,16 +135,16 @@
 
 ### Implementation for User Story 2B
 
-- [ ] T064 [P] [US2] Add wall-fragment recovery, beam Z-depth/bottom-height/span-mode, vertical opening association, and review-subtype color thresholds in `config/geometric_rules.yaml`
-- [ ] T065 [P] [US2] Extend structural context evidence with beam depth, beam bottom height, beam span mode, opening orientation, wall-plane association, and review subtype in `PointCloudEngine/Classification/SegmentClassification.cs`
-- [ ] T066 [US2] Recover coplanar fragmented wall patches below final wall area thresholds before secondary label checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T067 [US2] Reject floor-to-ceiling, overly deep, or furniture-height elongated segments from beam routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T068 [US2] Support beam span modes for wall-to-wall spans and ceiling-side wall-line runs while routing passing beam-like candidates to `ReviewRequired` with evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T069 [US2] Require door/window/opening candidates to be vertical and wall-plane-associated, with plausible width/height/sill bands, while routing them to review-only labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T070 [US2] Route horizontal furniture-like opening candidates to clutter/review rather than door/window/opening labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T071 [US2] Validate new beam/opening/review-subtype context evidence fields and method IDs in `ml/validate_artifacts.py`
-- [ ] T072 [US2] Update semantic visual QA colors and legend so review subtypes can be distinguished without changing authoritative labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
-- [ ] T073 [US2] Run office-scene smoke validation for wall recovery, beam depth rejection, review-only ceiling-side beam evidence, review-only vertical opening evidence, and subtype-colored review XYZ output using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T064 [P] [US2] Add wall-fragment recovery, beam Z-depth/bottom-height/span-mode, vertical opening association, and review-subtype color thresholds in `config/geometric_rules.yaml`
+- [x] T065 [P] [US2] Extend structural context evidence with beam depth, beam bottom height, beam span mode, opening orientation, wall-plane association, and review subtype in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [x] T066 [US2] Recover coplanar fragmented wall patches below final wall area thresholds before secondary label checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T067 [US2] Reject floor-to-ceiling, overly deep, or furniture-height elongated segments from beam routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T068 [US2] Support beam span modes for wall-to-wall spans and ceiling-side wall-line runs while routing passing beam-like candidates to `ReviewRequired` with evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T069 [US2] Require door/window/opening candidates to be vertical and wall-plane-associated, with plausible width/height/sill bands, while routing them to review-only labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T070 [US2] Route horizontal furniture-like opening candidates to clutter/review rather than door/window/opening labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T071 [US2] Validate new beam/opening/review-subtype context evidence fields and method IDs in `ml/validate_artifacts.py`
+- [x] T072 [US2] Update semantic visual QA colors and legend so review subtypes can be distinguished without changing authoritative labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T073 [US2] Run office-scene smoke validation for wall recovery, beam depth rejection, review-only ceiling-side beam evidence, review-only vertical opening evidence, and subtype-colored review XYZ output using `specs/005-geometric-rule-classifier/quickstart.md`
 
 **Checkpoint**: Wall recovery is stable enough that beam, opening, and HVAC candidate rules consume structural context instead of clutter gaps.
 
@@ -259,6 +259,28 @@
 
 ---
 
+## Phase 10: User Story 2C - Boundary-Supported Ceiling and Wall Recovery (Priority: P1)
+
+**Goal**: Recover dominant ceiling spans and major wall fragments before clutter/HVAC routing, while keeping lamps and low horizontal furniture/floor-like patches out of ceiling/HVAC labels.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify the dominant ceiling span is `CeilingCandidate`/`Ceiling`, tiny lamp/fixture segments are not `CeilingCandidate`, major wall-line fragments around windows/beams become `WallCandidate`/`Wall`, and low horizontal furniture-like patches are not `HvacCandidate`.
+
+### Implementation for User Story 2C
+
+- [ ] T124 [P] [US2] Add ceiling footprint/boundary support, wall-line grouping, and low-horizontal-HVAC rejection thresholds in `config/geometric_rules.yaml`
+- [ ] T125 [P] [US2] Extend structural context evidence with footprint coverage, room-boundary support, and wall-line support fields in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [ ] T126 [US2] Build room boundary context from recovered floor/ceiling/wall candidates for classification rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T127 [US2] Recover large ceiling spans from clutter using ceiling Z-band plus footprint/boundary support before wall/beam/HVAC routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T128 [US2] Prevent tiny overhead lamp/fixture segments from becoming `CeilingCandidate` unless attached to dominant ceiling support in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T129 [US2] Recover low-planarity thin vertical wall-line fragments around windows/beams/occlusions into `WallCandidate` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T130 [US2] Reject low, flat, short, furniture/floor-like horizontal patches from `HvacCandidate` before MEP fitting in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T131 [US2] Validate ceiling footprint, wall-line, and low-horizontal-HVAC evidence in `ml/validate_artifacts.py`
+- [ ] T132 [US2] Run office-scene smoke validation for ceiling recovery, lamp rejection, wall-fragment recovery, and no low-horizontal `HvacCandidate` using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Boundary-supported ceiling/wall candidates are reliable enough for later layout extraction to consume them instead of generic clutter.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -269,7 +291,8 @@
 - **US2 Segmentation/Classification (Phase 4)**: depends on US1 artifacts and foundational models.
 - **US2A Structural Context Refinement (Phase 5)**: depends on US2 outputs and blocks reliable HVAC/beam/opening refinement.
 - **US2B Wall-First Beam and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable wall/beam/opening candidates.
-- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B outputs for cleaned clouds, segments, features, and recovered structural context.
+- **US2C Boundary-Supported Ceiling and Wall Recovery (Phase 10)**: depends on US2B outputs and blocks US3/US4 from consuming unreliable ceiling/wall/HVAC candidates.
+- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
 - **US6 Learned Comparison (Phase 9)**: depends on US2 classification artifacts.
@@ -281,6 +304,7 @@
 - **US2 (P1)**: prerequisite for layout, MEP candidate selection, and comparison.
 - **US2A (P1)**: required before US3/US4 so structural candidates are recovered before HVAC, beam, and opening refinement.
 - **US2B (P1)**: required before US3/US4 so fragmented wall recovery, beam depth/span rules, and vertical opening association are corrected before layout and MEP fitting consume labels.
+- **US2C (P1)**: required before US3/US4 so dominant ceiling spans, wall-line fragments, and low-horizontal false HVAC candidates are corrected before layout and MEP fitting consume labels.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -336,10 +360,11 @@ Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 1. Add US2 deterministic classification and semantic artifacts.
 2. Add US2A structural context refinement for wall/floor recovery, HVAC clearance, beam context, and opening review.
 3. Add US2B wall-first beam/opening correction before consuming classifier output downstream.
-4. Add US3 layout reconstruction from geometry.
-5. Add US5 BIM handoff and final-export gating.
-6. Add US4 MEP/HVAC candidates.
-7. Add US6 optional learned comparison safeguards.
+4. Add US2C boundary-supported ceiling/wall recovery and low-horizontal HVAC rejection before layout/MEP consumption.
+5. Add US3 layout reconstruction from geometry.
+6. Add US5 BIM handoff and final-export gating.
+7. Add US4 MEP/HVAC candidates.
+8. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -350,11 +375,12 @@ Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 
 ## Summary
 
-- Total tasks: 123
+- Total tasks: 132
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
 - US2B tasks: 10
+- US2C tasks: 9
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

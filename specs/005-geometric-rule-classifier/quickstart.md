@@ -48,7 +48,10 @@ Visual QA should confirm that broad horizontal/vertical planes are not colored a
 For the structural-context refinement smoke, inspect the semantic XYZ and classification JSON for these checks:
 
 - Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
+- Dominant ceiling spans are recovered using ceiling Z-band plus room-boundary/footprint support; small lamp/fixture segments are not promoted to `CeilingCandidate` by height alone.
+- Major wall fragments around windows, beams, boards, and furniture occlusions are recovered using wall-line/thin-depth support even when per-segment planarity is weak.
 - Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
+- Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
 - Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence, but remain `ReviewRequired` in US2B. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
 - Door/window-like review candidates include vertical wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` in US2B. Horizontal flat furniture-like surfaces must not become door/window candidates.
 - Review subtype colors in `*_semantic_candidates.xyz` are inspection-only. Confirm the paired JSON/CSV label remains authoritative and records the context evidence explaining subtype colors.

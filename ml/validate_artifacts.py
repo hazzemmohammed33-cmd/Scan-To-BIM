@@ -125,6 +125,9 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
         raise ValueError(f"{path}: classifications must be a list")
     if not isinstance(palette, dict):
         raise ValueError(f"{path}: palette must be an object")
+    review_subtype_palette = data.get("review_subtype_palette")
+    if review_subtype_palette is not None and not isinstance(review_subtype_palette, dict):
+        raise ValueError(f"{path}: review_subtype_palette must be an object")
     semantic_xyz = data.get("semantic_xyz_path")
     if semantic_xyz is not None and not isinstance(semantic_xyz, str):
         raise ValueError(f"{path}: semantic_xyz_path must be a string")
@@ -143,14 +146,22 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
             raise ValueError(f"{path}: classifications[{index}].palette_color_rgb must match palette[{label!r}]")
         evidence = item.get("context_evidence")
         if evidence is not None:
-            validate_context_evidence(path, index, evidence)
+            validate_context_evidence(path, index, label, evidence)
 
 
-def validate_context_evidence(path: Path, index: int, evidence: Any) -> None:
+def validate_context_evidence(path: Path, index: int, label: str, evidence: Any) -> None:
     if not isinstance(evidence, dict):
         raise ValueError(f"{path}: classifications[{index}].context_evidence must be an object")
 
-    for key in ("structural_context_stage", "z_band_relation", "rule_outcome"):
+    for key in (
+        "structural_context_stage",
+        "z_band_relation",
+        "rule_outcome",
+        "beam_span_mode",
+        "opening_orientation",
+        "wall_plane_association",
+        "review_subtype",
+    ):
         value = evidence.get(key)
         if value is not None and not isinstance(value, str):
             raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be a string")
@@ -162,10 +173,35 @@ def validate_context_evidence(path: Path, index: int, evidence: Any) -> None:
         ):
             raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be a list of strings")
 
-    for key in ("wall_clearance_m", "ceiling_distance_m", "color_contrast", "plane_offset_m"):
+    for key in (
+        "wall_clearance_m",
+        "ceiling_distance_m",
+        "beam_depth_z_m",
+        "beam_bottom_height_m",
+        "color_contrast",
+        "plane_offset_m",
+    ):
         value = evidence.get(key)
         if value is not None and not isinstance(value, (int, float)):
             raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be numeric")
+
+    outcome = evidence.get("rule_outcome")
+    subtype = evidence.get("review_subtype")
+    if outcome in {"beam_like_review", "beam_review_missing_wall_span"} or subtype == "beam_like_review":
+        for key in ("ceiling_distance_m", "beam_depth_z_m", "beam_bottom_height_m", "beam_span_mode"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for beam review")
+        if label == "Beam":
+            raise ValueError(f"{path}: classifications[{index}] must not emit final Beam in US2B review mode")
+
+    if outcome in {"door_opening_review", "window_opening_review"} or subtype == "opening_review":
+        for key in ("opening_orientation", "wall_plane_association", "color_contrast"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for opening review")
+        if evidence.get("opening_orientation") == "horizontal":
+            raise ValueError(f"{path}: classifications[{index}] horizontal surface cannot be an opening review")
+        if label in {"Door", "Window"}:
+            raise ValueError(f"{path}: classifications[{index}] must not emit final {label} in US2B review mode")
 
 
 def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:

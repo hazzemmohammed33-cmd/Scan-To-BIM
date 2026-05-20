@@ -50,6 +50,7 @@ namespace PointCloudEngine.IO
                     .ToArray(),
                 SemanticXyzPath = semanticXyzPath,
                 Palette = SemanticFieldArtifactWriter.CandidatePalette,
+                ReviewSubtypePalette = SemanticFieldArtifactWriter.ReviewSubtypePalette,
                 Classifications = classifications
                     .OrderBy(c => c.SegmentIndex)
                     .Select(ToRecord)
@@ -100,6 +101,7 @@ namespace PointCloudEngine.IO
             public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
             public string? SemanticXyzPath { get; init; }
             public IReadOnlyDictionary<string, int[]> Palette { get; init; } = new Dictionary<string, int[]>();
+            public IReadOnlyDictionary<string, int[]> ReviewSubtypePalette { get; init; } = new Dictionary<string, int[]>();
             public IReadOnlyList<SegmentClassificationRecord> Classifications { get; init; } = Array.Empty<SegmentClassificationRecord>();
         }
 

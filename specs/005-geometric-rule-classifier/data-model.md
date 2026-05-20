@@ -161,6 +161,9 @@ Validation:
 - `HvacCandidate` requires duct/pipe-like extent checks, default horizontal-run bias, and must not be assigned to large architectural planes or isolated short fixture-like blocks.
 - Structural context must be computed before HVAC, beam, and opening refinements so recovered wall/floor/ceiling candidates can prevent false MEP/beam/window labels.
 - Flat wall/floor/ceiling fragments, including coplanar wall patches below final wall area thresholds, must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
+- Dominant ceiling spans must use room-boundary/footprint support and ceiling Z-band evidence; small overhead fixture segments without such support must remain review/clutter rather than `CeilingCandidate`.
+- Low-planarity wall fragments around windows, beams, boards, and occluding furniture must be recoverable into `WallCandidate` when thin-depth vertical extents align to a wall line or room boundary.
+- Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
 - Door/window-like candidates must be vertical and wall-plane-associated, and remain review-only in US2B until layout opening detection validates final `Door` or `Window`; horizontal furniture-like planes cannot be assigned door/window labels.
 - Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label.
@@ -174,6 +177,9 @@ Fields:
 - `recovered_wall_candidate_ids`
 - `recovered_floor_candidate_ids`
 - `recovered_ceiling_candidate_ids`
+- `room_boundary_support`
+- `footprint_coverage_ratio`
+- `wall_line_support`
 - `plane_equations`
 - `z_band_relation`
 - `wall_clearance_m`
@@ -194,6 +200,9 @@ Validation:
 
 - Context records must be deterministic for identical input/configuration.
 - Wall/floor/ceiling recovery must run before HVAC wall-clearance, beam span, and opening review rules.
+- Ceiling recovery requires ceiling Z-band plus footprint/room-boundary support for dominant spans; tiny overhead fixtures must not become ceiling candidates by height alone.
+- Wall fragment recovery may accept weak per-segment planarity when the segment is thin, vertical, and supported by wall-line or room-boundary context.
+- HVAC candidate routing must reject low horizontal furniture/floor-like patches before pipe/duct fitting.
 - `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
 - `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when reviewing a beam-like candidate.
 - Deep floor-to-ceiling, overly deep, or furniture-height elongated segments must remain review/clutter and must record why beam checks failed when reviewed.
