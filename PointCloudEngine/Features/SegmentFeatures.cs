@@ -20,6 +20,8 @@ namespace PointCloudEngine.Features
 
         public float AverageHeight { get; init; }
         public float AverageCurvature { get; init; }
+        public float CentroidX { get; init; }
+        public float CentroidY { get; init; }
         public float CentroidZ { get; init; }
         public float NormalZ { get; init; }
         public float AreaM2 { get; init; }
@@ -32,6 +34,12 @@ namespace PointCloudEngine.Features
         public bool HasRgb { get; init; }
         public bool HasIntensity { get; init; }
 
+        public float MinX { get; init; }
+        public float MinY { get; init; }
+        public float MinZ { get; init; }
+        public float MaxX { get; init; }
+        public float MaxY { get; init; }
+        public float MaxZ { get; init; }
         public float SizeX { get; init; }
         public float SizeY { get; init; }
         public float SizeZ { get; init; }

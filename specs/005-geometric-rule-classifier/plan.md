@@ -9,7 +9,9 @@ Implement a deterministic, geometry-first scan-to-BIM pipeline phase that accept
 
 The active delivery will extend the existing mixed C#/.NET pipeline and Python sidecars rather than introducing a new service. C# owns pipeline orchestration, ingest metadata, core point-cloud artifacts, deterministic segmentation/classification, layout artifacts, and handoff writers. Python remains appropriate for deterministic sidecars such as scan-quality preflight, MEP fitting, validation, and IFC export.
 
-The US2 classifier must be conservative about MEP/HVAC candidates: large horizontal/vertical architectural planes and isolated fixture-like blocks are routed to architectural candidate/review states before any HVAC rule can apply. A lightweight structural-context pass runs before secondary labels: it recovers/promotes obvious wall/floor/ceiling candidates first, then applies wall-clearance rules to HVAC candidates, ceiling/span context to beam candidates, and wall-associated color/depth contrast to door/window review candidates. `HvacCandidate` requires duct/pipe-like extents, minimum support count, minimum run length, small cross-section, default horizontal-run bias, and later review-gated fitting.
+The US2 classifier must be conservative about MEP/HVAC candidates: large horizontal/vertical architectural planes and isolated fixture-like blocks are routed to architectural candidate/review states before any HVAC rule can apply. A lightweight structural-context pass runs before secondary labels: it recovers/promotes obvious wall/floor/ceiling candidates first, then applies wall-clearance rules to HVAC candidates, ceiling/span/depth context to beam candidates, and wall-associated color/depth contrast to door/window review candidates. `HvacCandidate` requires duct/pipe-like extents, minimum support count, minimum run length, small cross-section, default horizontal-run bias, and later review-gated fitting.
+
+The next classifier refinement is wall-first. It must recover fragmented coplanar wall patches that are below final wall area/height thresholds before any beam/opening/MEP decision runs. Beam checks must reject floor-to-ceiling, deep, or low furniture-like segments; a beam can be promoted only when it is near the ceiling, has a bounded vertical depth, and either spans between recovered wall candidates or runs along a ceiling-side wall line. Door/window checks must require vertical wall-plane association or slight wall-plane offset and must reject horizontal furniture-like planes.
 
 ## Technical Context
 
@@ -129,7 +131,9 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Existing `.xyz` support remains as fallback/internal format.
 - Deterministic cleaning includes statistical, radius, conditional/pass-through, and voxel-grid stages.
 - Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
-- Structural-context recovery is required before secondary labels: wall/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam span, or opening color/depth rules run.
+- Structural-context recovery is required before secondary labels: wall/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam span/depth, or opening color/depth rules run.
+- Beam routing must apply configurable max Z-depth, minimum bottom-height/ceiling-proximity, and span-mode checks before assigning `Beam`; deep floor-to-ceiling or furniture-height elements remain review/clutter.
+- Door/window routing must require vertical wall-plane association, expected width/height/sill bands, and color/gap/offset evidence; horizontal furniture-like planes cannot become door/window candidates.
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
 - Early HVAC candidate routing must reject architectural planes and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.

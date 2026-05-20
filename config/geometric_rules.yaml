@@ -38,17 +38,43 @@ classification:
     min_point_count: 96
     min_length_m: 1.2
     max_cross_section_m: 0.6
+    wall_clearance_m: 0.35
+    wall_overlap_tolerance_m: 0.20
     allow_vertical_runs: false
     cylinder_linearity_min: 0.7
     cylinder_sphericity_max: 0.05
     duct_planarity_min: 0.5
     duct_linearity_min: 0.4
     duct_aspect_min: 4.0
+  structural_context:
+    wall_recovery_min_planarity: 0.25
+    wall_recovery_min_height_m: 1.0
+    wall_recovery_min_area_m2: 1.5
+    wall_recovery_max_abs_normal_z: 0.35
+    horizontal_recovery_min_normal_z: 0.65
+    floor_recovery_min_planarity: 0.20
+    floor_recovery_min_area_m2: 1.0
+    ceiling_recovery_min_planarity: 0.20
+    ceiling_recovery_min_area_m2: 1.0
+    z_band_recovery_tolerance_m: 0.35
+  beam:
+    max_ceiling_distance_m: 0.75
+    min_length_m: 1.2
+    max_cross_section_m: 0.65
+    wall_span_tolerance_m: 0.35
   door_window_review:
     enable_color_evidence: true
     min_color_delta: 20.0
     min_gap_width_m: 0.6
     max_gap_width_m: 2.4
+    opening_color_contrast_min: 25.0
+    window_min_width_m: 0.5
+    window_max_width_m: 3.0
+    window_min_height_m: 0.4
+    window_max_height_m: 2.0
+    door_min_height_m: 1.7
+    opening_wall_association_m: 0.15
+    opening_min_sill_height_m: 0.4
 
 residual_routing:
   unsupported_geometry_status: review_required

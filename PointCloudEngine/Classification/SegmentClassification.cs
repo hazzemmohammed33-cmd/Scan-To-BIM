@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PointCloudEngine.Classification
 {
@@ -17,5 +18,19 @@ namespace PointCloudEngine.Classification
         public string ResidualReason { get; init; } = string.Empty;
         public string PromotionStatus { get; init; } = "review_only";
         public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
+        public StructuralContextEvidence? ContextEvidence { get; init; }
+    }
+
+    public sealed record StructuralContextEvidence
+    {
+        public string StructuralContextStage { get; init; } = string.Empty;
+        public IReadOnlyList<string> NearestWallCandidateIds { get; init; } = Array.Empty<string>();
+        public float? WallClearanceM { get; init; }
+        public string? ZBandRelation { get; init; }
+        public float? CeilingDistanceM { get; init; }
+        public IReadOnlyList<string> SpanWallCandidateIds { get; init; } = Array.Empty<string>();
+        public float? ColorContrast { get; init; }
+        public float? PlaneOffsetM { get; init; }
+        public string RuleOutcome { get; init; } = string.Empty;
     }
 }

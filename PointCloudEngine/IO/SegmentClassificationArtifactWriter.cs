@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using PointCloudEngine.Classification;
 
 namespace PointCloudEngine.IO
@@ -14,7 +15,7 @@ namespace PointCloudEngine.IO
             IReadOnlyList<SegmentClassification> classifications)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,label,source,confidence,decision_tier,promotion_status,residual_reason,method_ids,palette_r,palette_g,palette_b");
+            writer.WriteLine("segment_index,label,source,confidence,decision_tier,promotion_status,residual_reason,method_ids,context_evidence,palette_r,palette_g,palette_b");
 
             foreach (SegmentClassification classification in classifications.OrderBy(c => c.SegmentIndex))
             {
@@ -28,6 +29,7 @@ namespace PointCloudEngine.IO
                     classification.PromotionStatus,
                     EscapeCsv(classification.ResidualReason),
                     EscapeCsv(string.Join("|", classification.MethodIds)),
+                    EscapeCsv(SerializeContextEvidence(classification.ContextEvidence)),
                     r.ToString(CultureInfo.InvariantCulture),
                     g.ToString(CultureInfo.InvariantCulture),
                     b.ToString(CultureInfo.InvariantCulture)));
@@ -71,8 +73,14 @@ namespace PointCloudEngine.IO
                 MethodIds = classification.MethodIds,
                 ResidualReason = classification.ResidualReason,
                 PromotionStatus = classification.PromotionStatus,
+                ContextEvidence = classification.ContextEvidence,
                 PaletteColorRgb = [r, g, b]
             };
+        }
+
+        private static string SerializeContextEvidence(StructuralContextEvidence? evidence)
+        {
+            return evidence == null ? string.Empty : JsonSerializer.Serialize(evidence, JsonArtifactWriter.Options);
         }
 
         private static string EscapeCsv(string value)
@@ -106,6 +114,7 @@ namespace PointCloudEngine.IO
             public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
             public string ResidualReason { get; init; } = string.Empty;
             public string PromotionStatus { get; init; } = string.Empty;
+            public StructuralContextEvidence? ContextEvidence { get; init; }
             public IReadOnlyList<int> PaletteColorRgb { get; init; } = Array.Empty<int>();
         }
     }

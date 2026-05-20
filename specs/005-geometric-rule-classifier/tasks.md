@@ -112,18 +112,41 @@
 
 ### Implementation for User Story 2A
 
-- [ ] T054 [P] [US2] Add structural context evidence fields to segment classifications in `PointCloudEngine/Classification/SegmentClassification.cs`
-- [ ] T055 [P] [US2] Add structural context thresholds for wall/floor recovery, HVAC wall clearance, beam ceiling/span checks, and opening color/depth review in `config/geometric_rules.yaml`
-- [ ] T056 [US2] Implement structural context pass to recover large planar wall/floor/ceiling fragments before secondary labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T057 [US2] Implement wall-clearance downgrade for early HVAC candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T058 [US2] Implement beam candidate checks using ceiling distance, horizontal elongation, and wall-span context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T059 [US2] Implement window/door review checks using wall association, color/intensity contrast, opening-size heuristics, and optional wall-plane offset in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [ ] T060 [US2] Serialize structural context evidence in CSV/JSON classification artifacts in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`
-- [ ] T061 [US2] Update candidate color palette for beam/window/door/review differentiation in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
-- [ ] T062 [US2] Validate structural context evidence and palette consistency in `ml/validate_artifacts.py`
-- [ ] T063 [US2] Run office-scene smoke validation for clutter recovery, HVAC wall clearance, beam context, and window/door review using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T054 [P] [US2] Add structural context evidence fields to segment classifications in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [x] T055 [P] [US2] Add structural context thresholds for wall/floor recovery, HVAC wall clearance, beam ceiling/span checks, and opening color/depth review in `config/geometric_rules.yaml`
+- [x] T056 [US2] Implement structural context pass to recover large planar wall/floor/ceiling fragments before secondary labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T057 [US2] Implement wall-clearance downgrade for early HVAC candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T058 [US2] Implement beam candidate checks using ceiling distance, horizontal elongation, and wall-span context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T059 [US2] Implement window/door review checks using wall association, color/intensity contrast, opening-size heuristics, and optional wall-plane offset in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T060 [US2] Serialize structural context evidence in CSV/JSON classification artifacts in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`
+- [x] T061 [US2] Update candidate color palette for beam/window/door/review differentiation in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T062 [US2] Validate structural context evidence and palette consistency in `ml/validate_artifacts.py`
+- [x] T063 [US2] Run office-scene smoke validation for clutter recovery, HVAC wall clearance, beam context, and window/door review using `specs/005-geometric-rule-classifier/quickstart.md`
 
 **Checkpoint**: Structural context is available before US3 layout and before any MEP/HVAC fitting consumes candidates.
+
+---
+
+## Phase 5B: User Story 2B - Wall-First Beam and Opening Correction (Priority: P1)
+
+**Goal**: Improve visual QA reliability by recovering fragmented wall patches before beam/opening rules, rejecting deep or low furniture-like beam false positives, and ensuring door/window candidates are vertical wall-associated regions.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify grey coplanar wall patches move out of generic clutter where wall context supports them, no floor-to-ceiling/deep/furniture-height element is labeled `Beam`, true beam-like ceiling-side spans remain reviewable/promotable with depth/span evidence, and horizontal furniture-like planes are not labeled door/window/opening.
+
+### Implementation for User Story 2B
+
+- [ ] T064 [P] [US2] Add wall-fragment recovery, beam Z-depth/bottom-height/span-mode, and vertical opening association thresholds in `config/geometric_rules.yaml`
+- [ ] T065 [P] [US2] Extend structural context evidence with beam depth, beam bottom height, beam span mode, opening orientation, and wall-plane association in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [ ] T066 [US2] Recover coplanar fragmented wall patches below final wall area thresholds before secondary label checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T067 [US2] Reject floor-to-ceiling, overly deep, or furniture-height elongated segments from beam routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T068 [US2] Support beam span modes for wall-to-wall spans and ceiling-side wall-line runs in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T069 [US2] Require door/window/opening candidates to be vertical and wall-plane-associated, with plausible width/height/sill bands, in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T070 [US2] Route horizontal furniture-like opening candidates to clutter/review rather than door/window/opening labels in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T071 [US2] Validate new beam/opening context evidence fields and method IDs in `ml/validate_artifacts.py`
+- [ ] T072 [US2] Update semantic visual QA guidance or legend text so beam, review, door/opening, and wall-candidate colors are not confused in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T073 [US2] Run office-scene smoke validation for wall recovery, beam depth rejection, ceiling-side beam review, and vertical-only opening review using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Wall recovery is stable enough that beam, opening, and HVAC candidate rules consume structural context instead of clutter gaps.
 
 ---
 
@@ -135,21 +158,21 @@
 
 ### Implementation for User Story 3
 
-- [ ] T064 [P] [US3] Add registration DTOs in `PointCloudEngine/Registration/RegistrationReport.cs`
-- [ ] T065 [P] [US3] Add layout candidate DTOs in `PointCloudEngine/Layout/LayoutCandidate.cs`
-- [ ] T066 [P] [US3] Add storey and space candidate DTOs in `PointCloudEngine/Layout/StoreySpaceCandidates.cs`
-- [ ] T067 [US3] Implement single-scan skipped and multi-scan registration report behavior in `PointCloudEngine/Pipeline/Stages/RegistrationStage.cs`
-- [ ] T068 [US3] Implement Z histogram slab candidate extraction in `PointCloudEngine/Layout/SlabDetector.cs`
-- [ ] T069 [US3] Implement storey split bounds and cloud index output in `PointCloudEngine/Layout/StoreySplitter.cs`
-- [ ] T070 [US3] Implement plane and surface fitting service for walls/floors/ceilings in `PointCloudEngine/Layout/PlaneSurfaceFitter.cs`
-- [ ] T071 [US3] Implement projected wall histogram and contour extraction in `PointCloudEngine/Layout/WallContourExtractor.cs`
-- [ ] T072 [US3] Implement iterative RANSAC line extraction and colinear merge in `PointCloudEngine/Layout/WallLineExtractor.cs`
-- [ ] T073 [US3] Implement zone/space candidate extraction from wall centerlines in `PointCloudEngine/Layout/ZoneExtractor.cs`
-- [ ] T074 [US3] Implement opening candidate extraction from wall-face histograms in `PointCloudEngine/Layout/OpeningCandidateExtractor.cs`
-- [ ] T075 [US3] Add layout artifact writer for registration, slab, storey, layout, space, and opening JSON in `PointCloudEngine/IO/LayoutArtifactWriter.cs`
-- [ ] T076 [US3] Add layout reconstruction stage after classification in `PointCloudEngine/Pipeline/Stages/LayoutReconstructionStage.cs`
-- [ ] T077 [US3] Insert registration and layout stages in pipeline order in `PipelineRunner/Program.cs`
-- [ ] T078 [US3] Validate US3 layout artifacts with `ml/validate_artifacts.py`
+- [ ] T074 [P] [US3] Add registration DTOs in `PointCloudEngine/Registration/RegistrationReport.cs`
+- [ ] T075 [P] [US3] Add layout candidate DTOs in `PointCloudEngine/Layout/LayoutCandidate.cs`
+- [ ] T076 [P] [US3] Add storey and space candidate DTOs in `PointCloudEngine/Layout/StoreySpaceCandidates.cs`
+- [ ] T077 [US3] Implement single-scan skipped and multi-scan registration report behavior in `PointCloudEngine/Pipeline/Stages/RegistrationStage.cs`
+- [ ] T078 [US3] Implement Z histogram slab candidate extraction in `PointCloudEngine/Layout/SlabDetector.cs`
+- [ ] T079 [US3] Implement storey split bounds and cloud index output in `PointCloudEngine/Layout/StoreySplitter.cs`
+- [ ] T080 [US3] Implement plane and surface fitting service for walls/floors/ceilings in `PointCloudEngine/Layout/PlaneSurfaceFitter.cs`
+- [ ] T081 [US3] Implement projected wall histogram and contour extraction in `PointCloudEngine/Layout/WallContourExtractor.cs`
+- [ ] T082 [US3] Implement iterative RANSAC line extraction and colinear merge in `PointCloudEngine/Layout/WallLineExtractor.cs`
+- [ ] T083 [US3] Implement zone/space candidate extraction from wall centerlines in `PointCloudEngine/Layout/ZoneExtractor.cs`
+- [ ] T084 [US3] Implement opening candidate extraction from wall-face histograms in `PointCloudEngine/Layout/OpeningCandidateExtractor.cs`
+- [ ] T085 [US3] Add layout artifact writer for registration, slab, storey, layout, space, and opening JSON in `PointCloudEngine/IO/LayoutArtifactWriter.cs`
+- [ ] T086 [US3] Add layout reconstruction stage after classification in `PointCloudEngine/Pipeline/Stages/LayoutReconstructionStage.cs`
+- [ ] T087 [US3] Insert registration and layout stages in pipeline order in `PipelineRunner/Program.cs`
+- [ ] T088 [US3] Validate US3 layout artifacts with `ml/validate_artifacts.py`
 
 **Checkpoint**: User Story 3 works independently after the foundation and produces reviewable architectural layout artifacts.
 
@@ -163,18 +186,18 @@
 
 ### Implementation for User Story 5
 
-- [ ] T079 [P] [US5] Add BIM handoff object DTOs in `PointCloudEngine/Bim/BimHandoffObject.cs`
-- [ ] T080 [P] [US5] Add IFC/Revit QA DTOs in `PointCloudEngine/Bim/IfcRevitQaReport.cs`
-- [ ] T081 [US5] Implement project/local transform resolution in `PointCloudEngine/Bim/ProjectTransformResolver.cs`
-- [ ] T082 [US5] Implement BIM category and IFC entity mapping in `PointCloudEngine/Bim/BimCategoryMapper.cs`
-- [ ] T083 [US5] Implement final-export promotion gate for validated high-confidence objects in `PointCloudEngine/Bim/FinalExportGate.cs`
-- [ ] T084 [US5] Implement BIM handoff artifact writer in `PointCloudEngine/IO/BimHandoffArtifactWriter.cs`
-- [ ] T085 [US5] Implement BIM export stage in `PointCloudEngine/Pipeline/Stages/BimExportStage.cs`
-- [ ] T086 [US5] Implement deterministic IFC export sidecar skeleton using the documented tooling decision in `ml/ifc_export.py`
-- [ ] T087 [US5] Implement Revit/ReCap point-cloud link QA status in `PointCloudEngine/Bim/RevitPointCloudLinkQa.cs`
-- [ ] T088 [US5] Add IFC/Revit QA report writer in `PointCloudEngine/IO/IfcRevitQaWriter.cs`
-- [ ] T089 [US5] Insert BIM export stage and export-mode handling in `PipelineRunner/Program.cs`
-- [ ] T090 [US5] Validate US5 handoff, promotion gate, and QA artifacts with `ml/validate_artifacts.py`
+- [ ] T089 [P] [US5] Add BIM handoff object DTOs in `PointCloudEngine/Bim/BimHandoffObject.cs`
+- [ ] T090 [P] [US5] Add IFC/Revit QA DTOs in `PointCloudEngine/Bim/IfcRevitQaReport.cs`
+- [ ] T091 [US5] Implement project/local transform resolution in `PointCloudEngine/Bim/ProjectTransformResolver.cs`
+- [ ] T092 [US5] Implement BIM category and IFC entity mapping in `PointCloudEngine/Bim/BimCategoryMapper.cs`
+- [ ] T093 [US5] Implement final-export promotion gate for validated high-confidence objects in `PointCloudEngine/Bim/FinalExportGate.cs`
+- [ ] T094 [US5] Implement BIM handoff artifact writer in `PointCloudEngine/IO/BimHandoffArtifactWriter.cs`
+- [ ] T095 [US5] Implement BIM export stage in `PointCloudEngine/Pipeline/Stages/BimExportStage.cs`
+- [ ] T096 [US5] Implement deterministic IFC export sidecar skeleton using the documented tooling decision in `ml/ifc_export.py`
+- [ ] T097 [US5] Implement Revit/ReCap point-cloud link QA status in `PointCloudEngine/Bim/RevitPointCloudLinkQa.cs`
+- [ ] T098 [US5] Add IFC/Revit QA report writer in `PointCloudEngine/IO/IfcRevitQaWriter.cs`
+- [ ] T099 [US5] Insert BIM export stage and export-mode handling in `PipelineRunner/Program.cs`
+- [ ] T100 [US5] Validate US5 handoff, promotion gate, and QA artifacts with `ml/validate_artifacts.py`
 
 **Checkpoint**: User Story 5 works independently with architectural candidates and review-safe BIM handoff output.
 
@@ -188,16 +211,16 @@
 
 ### Implementation for User Story 4
 
-- [ ] T091 [P] [US4] Add MEP candidate DTOs in `PointCloudEngine/Fitting/MepCandidate.cs`
-- [ ] T092 [P] [US4] Add MEP fit artifact writer in `PointCloudEngine/IO/MepFitArtifactWriter.cs`
-- [ ] T093 [US4] Implement pipe cylinder fitting service in `PointCloudEngine/Fitting/PipeCylinderFitter.cs`
-- [ ] T094 [US4] Implement normal-region-growing pipe extraction helper in `PointCloudEngine/Fitting/NormalRegionPipeExtractor.cs`
-- [ ] T095 [US4] Implement pipe-run similarity and joint recovery helper in `PointCloudEngine/Fitting/PipeRunTopologyBuilder.cs`
-- [ ] T096 [US4] Implement cross-section slice fitting for pipe and duct candidates in `PointCloudEngine/Fitting/CrossSectionSliceFitter.cs`
-- [ ] T097 [US4] Implement duct profile and OBB fitting helper in `PointCloudEngine/Fitting/DuctProfileFitter.cs`
-- [ ] T098 [US4] Implement deterministic MEP sidecar entry point in `ml/hvac_fit.py`
-- [ ] T099 [US4] Add MEP candidate pipeline stage or sidecar wrapper in `PointCloudEngine/Pipeline/Stages/MepCandidateStage.cs`
-- [ ] T100 [US4] Validate US4 MEP fit artifacts and review-required routing with `ml/validate_artifacts.py`
+- [ ] T101 [P] [US4] Add MEP candidate DTOs in `PointCloudEngine/Fitting/MepCandidate.cs`
+- [ ] T102 [P] [US4] Add MEP fit artifact writer in `PointCloudEngine/IO/MepFitArtifactWriter.cs`
+- [ ] T103 [US4] Implement pipe cylinder fitting service in `PointCloudEngine/Fitting/PipeCylinderFitter.cs`
+- [ ] T104 [US4] Implement normal-region-growing pipe extraction helper in `PointCloudEngine/Fitting/NormalRegionPipeExtractor.cs`
+- [ ] T105 [US4] Implement pipe-run similarity and joint recovery helper in `PointCloudEngine/Fitting/PipeRunTopologyBuilder.cs`
+- [ ] T106 [US4] Implement cross-section slice fitting for pipe and duct candidates in `PointCloudEngine/Fitting/CrossSectionSliceFitter.cs`
+- [ ] T107 [US4] Implement duct profile and OBB fitting helper in `PointCloudEngine/Fitting/DuctProfileFitter.cs`
+- [ ] T108 [US4] Implement deterministic MEP sidecar entry point in `ml/hvac_fit.py`
+- [ ] T109 [US4] Add MEP candidate pipeline stage or sidecar wrapper in `PointCloudEngine/Pipeline/Stages/MepCandidateStage.cs`
+- [ ] T110 [US4] Validate US4 MEP fit artifacts and review-required routing with `ml/validate_artifacts.py`
 
 **Checkpoint**: User Story 4 works independently as review-gated MEP candidate extraction.
 
@@ -211,11 +234,11 @@
 
 ### Implementation for User Story 6
 
-- [ ] T101 [US6] Add comparison-only learned output status to classification artifacts in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`
-- [ ] T102 [US6] Update semantic prediction merger to prohibit learned override in geometric-primary mode in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
-- [ ] T103 [US6] Add structured comparison summary fields in `PipelineRunner/Program.cs`
-- [ ] T104 [US6] Validate optional learned path disabled behavior with `ml/validate_artifacts.py`
-- [ ] T105 [US6] Document comparison-only learned path in `ml/README.md`
+- [ ] T111 [US6] Add comparison-only learned output status to classification artifacts in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`
+- [ ] T112 [US6] Update semantic prediction merger to prohibit learned override in geometric-primary mode in `PointCloudEngine/Classification/SemanticPredictionMerger.cs`
+- [ ] T113 [US6] Add structured comparison summary fields in `PipelineRunner/Program.cs`
+- [ ] T114 [US6] Validate optional learned path disabled behavior with `ml/validate_artifacts.py`
+- [ ] T115 [US6] Document comparison-only learned path in `ml/README.md`
 
 **Checkpoint**: User Story 6 works independently and cannot override geometric handoff labels.
 
@@ -225,14 +248,14 @@
 
 **Purpose**: Validation, documentation, and cleanup across all implemented stories.
 
-- [ ] T106 [P] Update canonical architecture implementation status in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- [ ] T107 [P] Update feature quickstart with final command examples in `specs/005-geometric-rule-classifier/quickstart.md`
-- [ ] T108 [P] Update contracts if implemented artifact fields differ in `specs/005-geometric-rule-classifier/contracts/`
-- [ ] T109 Run full build validation with `PointCloudPipeline.slnx`
-- [ ] T110 Run quickstart smoke validation and record artifact locations in `specs/005-geometric-rule-classifier/quickstart.md`
-- [ ] T111 Run contract validation across generated smoke artifacts with `ml/validate_artifacts.py`
-- [ ] T112 Confirm no generated `.tmp/` artifacts are staged using `.gitignore`
-- [ ] T113 Review all emitted method IDs against the registry in `specs/005-geometric-rule-classifier/spec.md`
+- [ ] T116 [P] Update canonical architecture implementation status in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [ ] T117 [P] Update feature quickstart with final command examples in `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T118 [P] Update contracts if implemented artifact fields differ in `specs/005-geometric-rule-classifier/contracts/`
+- [ ] T119 Run full build validation with `PointCloudPipeline.slnx`
+- [ ] T120 Run quickstart smoke validation and record artifact locations in `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T121 Run contract validation across generated smoke artifacts with `ml/validate_artifacts.py`
+- [ ] T122 Confirm no generated `.tmp/` artifacts are staged using `.gitignore`
+- [ ] T123 Review all emitted method IDs against the registry in `specs/005-geometric-rule-classifier/spec.md`
 
 ---
 
@@ -245,7 +268,8 @@
 - **US1 Clean/Downsample (Phase 3)**: depends on foundational work.
 - **US2 Segmentation/Classification (Phase 4)**: depends on US1 artifacts and foundational models.
 - **US2A Structural Context Refinement (Phase 5)**: depends on US2 outputs and blocks reliable HVAC/beam/opening refinement.
-- **US3 Layout (Phase 6)**: depends on US1/US2/US2A outputs for cleaned clouds, segments, features, and recovered structural context.
+- **US2B Wall-First Beam and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable wall/beam/opening candidates.
+- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
 - **US6 Learned Comparison (Phase 9)**: depends on US2 classification artifacts.
@@ -256,6 +280,7 @@
 - **US1 (P1)**: MVP and prerequisite for all downstream geometry.
 - **US2 (P1)**: prerequisite for layout, MEP candidate selection, and comparison.
 - **US2A (P1)**: required before US3/US4 so structural candidates are recovered before HVAC, beam, and opening refinement.
+- **US2B (P1)**: required before US3/US4 so fragmented wall recovery, beam depth/span rules, and vertical opening association are corrected before layout and MEP fitting consume labels.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -284,16 +309,16 @@ Task: "T027 Add cleaning report DTOs in PointCloudEngine/IO/CleaningReport.cs"
 ### User Story 3
 
 ```text
-Task: "T064 Add registration DTOs in PointCloudEngine/Registration/RegistrationReport.cs"
-Task: "T065 Add layout candidate DTOs in PointCloudEngine/Layout/LayoutCandidate.cs"
-Task: "T066 Add storey and space candidate DTOs in PointCloudEngine/Layout/StoreySpaceCandidates.cs"
+Task: "T074 Add registration DTOs in PointCloudEngine/Registration/RegistrationReport.cs"
+Task: "T075 Add layout candidate DTOs in PointCloudEngine/Layout/LayoutCandidate.cs"
+Task: "T076 Add storey and space candidate DTOs in PointCloudEngine/Layout/StoreySpaceCandidates.cs"
 ```
 
 ### User Story 5
 
 ```text
-Task: "T079 Add BIM handoff object DTOs in PointCloudEngine/Bim/BimHandoffObject.cs"
-Task: "T080 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
+Task: "T089 Add BIM handoff object DTOs in PointCloudEngine/Bim/BimHandoffObject.cs"
+Task: "T090 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 ```
 
 ---
@@ -310,10 +335,11 @@ Task: "T080 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 
 1. Add US2 deterministic classification and semantic artifacts.
 2. Add US2A structural context refinement for wall/floor recovery, HVAC clearance, beam context, and opening review.
-3. Add US3 layout reconstruction from geometry.
-4. Add US5 BIM handoff and final-export gating.
-5. Add US4 MEP/HVAC candidates.
-6. Add US6 optional learned comparison safeguards.
+3. Add US2B wall-first beam/opening correction before consuming classifier output downstream.
+4. Add US3 layout reconstruction from geometry.
+5. Add US5 BIM handoff and final-export gating.
+6. Add US4 MEP/HVAC candidates.
+7. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -324,10 +350,11 @@ Task: "T080 Add IFC/Revit QA DTOs in PointCloudEngine/Bim/IfcRevitQaReport.cs"
 
 ## Summary
 
-- Total tasks: 113
+- Total tasks: 123
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
+- US2B tasks: 10
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

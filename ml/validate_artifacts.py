@@ -25,6 +25,47 @@ REQUIRED_SCHEMA_FILES = {
     "*_revit_bim_qa.json",
 }
 
+KNOWN_METHOD_IDS = {
+    "io.e57_input",
+    "io.recap_rcp_rcs_link",
+    "clean.statistical_outlier",
+    "clean.radius_outlier",
+    "clean.conditional_passthrough",
+    "downsample.voxel_grid",
+    "segment.adaptive_region_growing",
+    "features.pca_normals",
+    "features.color_rgb_intensity",
+    "features.multiscale_curvature_roughness",
+    "classify.structural_context_pass",
+    "classify.hvac_wall_clearance",
+    "classify.beam_span_ceiling_context",
+    "classify.opening_color_depth_review",
+    "layout.z_band_quality",
+    "layout.cloud2bim_slab_detection",
+    "layout.cloud2bim_storey_split",
+    "layout.plane_surface_fit",
+    "layout.wall_vertical_distribution",
+    "layout.cloud2bim_wall_contours",
+    "layout.iterative_ransac_lines",
+    "layout.cloud2bim_zone_boundaries",
+    "layout.opening_gap_candidates",
+    "registration.icp_refinement",
+    "registration.image_feature_matching",
+    "mep.pipe_cylinder_fit",
+    "mep.normal_region_growing_pipe",
+    "mep.pipe_run_similarity_joints",
+    "mep.axis_tracing_connections",
+    "mep.centerline_component_rules",
+    "mep.cross_section_slice_fit",
+    "mep.duct_obb_fit",
+    "mep.endpoint_elbow_rules",
+    "mep.external_semantic_hint_transfer",
+    "mep.model_based_object_finding_deferred",
+    "bim.rule_mapping",
+    "bim.dynamo_revit_reconstruction",
+    "bim.ifc_revit_handoff",
+}
+
 
 def load_json(path: Path) -> dict[str, Any]:
     try:
@@ -49,8 +90,10 @@ def validate_method_ids(path: Path, data: dict[str, Any]) -> None:
     if method_ids is None and candidates is None and objects is None and classifications is None:
         return
 
-    if method_ids is not None and not isinstance(method_ids, list):
-        raise ValueError(f"{path}: method_ids must be a list")
+    if method_ids is not None:
+        if not isinstance(method_ids, list):
+            raise ValueError(f"{path}: method_ids must be a list")
+        validate_method_id_list(path, "method_ids", method_ids)
 
     for collection_name, collection in (("candidates", candidates), ("objects", objects), ("classifications", classifications)):
         if collection is None:
@@ -61,8 +104,18 @@ def validate_method_ids(path: Path, data: dict[str, Any]) -> None:
             if not isinstance(item, dict):
                 raise ValueError(f"{path}: {collection_name}[{index}] must be an object")
             ids = item.get("method_ids")
-            if ids is not None and not isinstance(ids, list):
-                raise ValueError(f"{path}: {collection_name}[{index}].method_ids must be a list")
+            if ids is not None:
+                if not isinstance(ids, list):
+                    raise ValueError(f"{path}: {collection_name}[{index}].method_ids must be a list")
+                validate_method_id_list(path, f"{collection_name}[{index}].method_ids", ids)
+
+
+def validate_method_id_list(path: Path, field: str, ids: list[Any]) -> None:
+    for method_id in ids:
+        if not isinstance(method_id, str) or not method_id:
+            raise ValueError(f"{path}: {field} entries must be non-empty strings")
+        if method_id not in KNOWN_METHOD_IDS:
+            raise ValueError(f"{path}: {field} contains unknown method id '{method_id}'")
 
 
 def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
@@ -88,6 +141,31 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
             raise ValueError(f"{path}: classifications[{index}].palette_color_rgb must be three integers")
         if color != palette[label]:
             raise ValueError(f"{path}: classifications[{index}].palette_color_rgb must match palette[{label!r}]")
+        evidence = item.get("context_evidence")
+        if evidence is not None:
+            validate_context_evidence(path, index, evidence)
+
+
+def validate_context_evidence(path: Path, index: int, evidence: Any) -> None:
+    if not isinstance(evidence, dict):
+        raise ValueError(f"{path}: classifications[{index}].context_evidence must be an object")
+
+    for key in ("structural_context_stage", "z_band_relation", "rule_outcome"):
+        value = evidence.get(key)
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be a string")
+
+    for key in ("nearest_wall_candidate_ids", "span_wall_candidate_ids"):
+        value = evidence.get(key)
+        if value is not None and (
+            not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+        ):
+            raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be a list of strings")
+
+    for key in ("wall_clearance_m", "ceiling_distance_m", "color_contrast", "plane_offset_m"):
+        value = evidence.get(key)
+        if value is not None and not isinstance(value, (int, float)):
+            raise ValueError(f"{path}: classifications[{index}].context_evidence.{key} must be numeric")
 
 
 def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:

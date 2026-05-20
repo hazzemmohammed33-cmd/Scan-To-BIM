@@ -42,8 +42,9 @@ Validation:
 - `HvacCandidate` records must represent duct/pipe-scale geometry with default horizontal-run bias, not broad floor/ceiling/wall planes or isolated short fixture-like blocks.
 - Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
-- `Beam` or beam-review labels must record ceiling distance and span-wall candidate evidence in `context_evidence`.
-- `Door`, `Window`, or opening-review labels must record wall association and color/depth evidence in `context_evidence`.
+- `Beam` or beam-review labels must record ceiling distance, vertical Z-depth, bottom-height/upper-room relation, span mode, and span-wall or ceiling-side wall-line evidence in `context_evidence`.
+- `Door`, `Window`, or opening-review labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
+- Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
 - `palette_color_rgb` must match `palette[label]`.
 - Learned comparison records must not override geometric-primary labels.
 
@@ -56,10 +57,15 @@ Supported fields:
 - `structural_context_stage`: string identifier, for example `classify.structural_context_pass`.
 - `nearest_wall_candidate_ids`: array of segment IDs.
 - `wall_clearance_m`: numeric distance to nearest wall candidate when used.
-- `z_band_relation`: `floor`, `ceiling`, `between`, or `unknown`.
+- `z_band_relation`: `floor_band`, `ceiling_band`, `near_floor_band`, `above_floor_band`, `between`, or `unknown`.
 - `ceiling_distance_m`: numeric distance used for beam candidates.
+- `beam_depth_z_m`: numeric vertical thickness/depth used to reject floor-to-ceiling or overly deep beam false positives.
+- `beam_bottom_height_m`: numeric elevation of the beam candidate bottom, used to reject furniture-height candidates.
+- `beam_span_mode`: `wall_to_wall`, `ceiling_side_wall_line`, or `missing_support`.
 - `span_wall_candidate_ids`: array of wall candidate IDs used for span evidence.
 - `color_contrast`: numeric RGB/intensity contrast when used for door/window review.
+- `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
+- `wall_plane_association_m`: numeric distance/offset to the associated wall plane.
 - `plane_offset_m`: numeric wall-plane inset/outset distance when available.
 - `rule_outcome`: concise reason for promotion, rejection, downgrade, or review.
 

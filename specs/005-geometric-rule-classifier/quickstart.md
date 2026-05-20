@@ -28,7 +28,7 @@ dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   --sor-mean-k 20 `
   --sor-std-mult 2.0 `
   --dbscan true `
-  --write-feature-csv true `
+  --write-feature-csv `
   --run-segment-classification true
 ```
 
@@ -45,12 +45,19 @@ The semantic candidate XYZ uses `X Y Z R G B` where RGB encodes candidate type f
 
 Visual QA should confirm that broad horizontal/vertical planes are not colored as `HvacCandidate`. Fragmented architectural surfaces should appear as final structural labels when enough support exists, or as `FloorCandidate`, `CeilingCandidate`, `WallCandidate`, `ReviewRequired`, or `Clutter` when they are not yet safe to promote.
 
-After the structural-context refinement is implemented, inspect the semantic XYZ and classification JSON for these checks:
+For the structural-context refinement smoke, inspect the semantic XYZ and classification JSON for these checks:
 
-- Obvious large flat wall/floor fragments are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
+- Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
 - Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
-- Beam candidates include ceiling-distance and wall-span evidence.
-- Door/window review candidates include wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence.
+- Beam candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
+- Door/window review candidates include vertical wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence. Horizontal flat furniture-like surfaces must not become door/window candidates.
+
+Validated office-scene smoke on 2026-05-20:
+
+- Input: `D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1 - Copy.xyz`
+- Command: default runner with `--output-dir .\.tmp\005-geometric-rule-classifier --run-segment-classification true`.
+- Result: `HvacCandidate` count is 0 for the no-HVAC office scene; near-wall elongated candidates are routed to `ReviewRequired` with wall-clearance `context_evidence`.
+- Result: recovered structural labels include `FloorCandidate`, `CeilingCandidate`, and `WallCandidate` records with `classify.structural_context_pass` evidence.
 
 ## 3. E57 Ingest Smoke
 
