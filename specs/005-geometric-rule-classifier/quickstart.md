@@ -7,6 +7,8 @@
 - Python environment with `ml/requirements.txt` installed for deterministic sidecars.
 - Local scan input, preferably E57. Existing `.xyz` files remain valid fallback/internal smoke inputs.
 
+Smoke-test output paths under `.tmp/005-geometric-rule-classifier/` are created by the commands below at runtime. They are disposable generated intermediates and must remain untracked.
+
 ## 1. Build
 
 ```powershell

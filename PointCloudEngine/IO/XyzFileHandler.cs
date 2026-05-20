@@ -26,6 +26,8 @@ namespace PointCloudEngine.IO
             List<Point3D> points = new List<Point3D>();
             int skippedLines = 0;
             int lineNumber = 0;
+            bool hasRgb = false;
+            bool hasIntensity = false;
 
             foreach (string rawLine in File.ReadLines(filePath))
             {
@@ -54,7 +56,31 @@ namespace PointCloudEngine.IO
                     float x = float.Parse(parts[0], CultureInfo.InvariantCulture);
                     float y = float.Parse(parts[1], CultureInfo.InvariantCulture);
                     float z = float.Parse(parts[2], CultureInfo.InvariantCulture);
-                    points.Add(new Point3D(x, y, z));
+                    float? intensity = null;
+                    byte? r = null;
+                    byte? g = null;
+                    byte? b = null;
+
+                    if (parts.Length == 4)
+                    {
+                        intensity = float.Parse(parts[3], CultureInfo.InvariantCulture);
+                        hasIntensity = true;
+                    }
+                    else if (parts.Length >= 6)
+                    {
+                        r = ParseColorByte(parts[3]);
+                        g = ParseColorByte(parts[4]);
+                        b = ParseColorByte(parts[5]);
+                        hasRgb = true;
+
+                        if (parts.Length >= 7)
+                        {
+                            intensity = float.Parse(parts[6], CultureInfo.InvariantCulture);
+                            hasIntensity = true;
+                        }
+                    }
+
+                    points.Add(new Point3D(x, y, z, r, g, b, intensity));
                 }
                 catch (FormatException)
                 {
@@ -66,7 +92,16 @@ namespace PointCloudEngine.IO
             if (skippedLines > 0)
                 warningSink?.Invoke($"Skipped {skippedLines} non-data lines.");
 
-            return new PointCloud(points);
+            var metadata = new PointCloudMetadata
+            {
+                InputPath = Path.GetFullPath(filePath),
+                InputFormat = "xyz",
+                HasRgb = hasRgb,
+                HasIntensity = hasIntensity,
+                ScannerSourceIds = ["scan-001"]
+            };
+
+            return new PointCloud(points, metadata);
         }
 
         /// <summary>
@@ -82,11 +117,37 @@ namespace PointCloudEngine.IO
 
             foreach (Point3D p in cloud.Points)
             {
-                writer.WriteLine(
+                string xyz =
                     $"{p.X.ToString("F6", CultureInfo.InvariantCulture)} " +
                     $"{p.Y.ToString("F6", CultureInfo.InvariantCulture)} " +
-                    $"{p.Z.ToString("F6", CultureInfo.InvariantCulture)}");
+                    $"{p.Z.ToString("F6", CultureInfo.InvariantCulture)}";
+
+                if (p.HasRgb)
+                {
+                    xyz += $" {p.R!.Value} {p.G!.Value} {p.B!.Value}";
+                    if (p.HasIntensity)
+                    {
+                        xyz += $" {p.Intensity!.Value.ToString("F6", CultureInfo.InvariantCulture)}";
+                    }
+                }
+                else if (p.HasIntensity)
+                {
+                    xyz += $" {p.Intensity!.Value.ToString("F6", CultureInfo.InvariantCulture)}";
+                }
+
+                writer.WriteLine(xyz);
             }
+        }
+
+        private static byte ParseColorByte(string value)
+        {
+            float parsed = float.Parse(value, CultureInfo.InvariantCulture);
+            if (parsed <= 1.0f)
+            {
+                parsed *= 255.0f;
+            }
+
+            return (byte)Math.Clamp((int)MathF.Round(parsed), 0, 255);
         }
 
         /// <summary>

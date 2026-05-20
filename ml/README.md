@@ -39,6 +39,19 @@ python .\ml\scan_quality_preflight.py `
 
 The script exits non-zero with a clear `preflight failed:` message when Z-bands are invalid, p10 density is below `pd_pts_per_m3_p10_min`, or p10 DOC is below `doc_p10_min`. Degenerate Z-band cases do not synthesize fallback floor/ceiling bands.
 
+## Geometric rule artifact validator
+
+`validate_artifacts.py` is the lightweight local validator for the geometric rule classifier contract. It checks generated JSON reports for schema version, method reference IDs, candidate/object list shape, BIM export gate fields, and Revit/BIM QA counts before artifacts are handed to downstream Revit or IFC workflows.
+
+Example:
+
+```powershell
+python .\ml\validate_artifacts.py `
+  --input-dir .\.tmp\005-geometric-rule-classifier
+```
+
+The validator is intentionally deterministic and dependency-light. It is not a geometric correctness test; it catches malformed or incomplete handoff artifacts early.
+
 ## Interop contract (C# <-> sidecar)
 
 Use the versioned contract in:

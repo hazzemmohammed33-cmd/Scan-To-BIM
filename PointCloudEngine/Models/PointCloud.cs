@@ -10,13 +10,21 @@ namespace PointCloudEngine.Models
     public struct Point3D
     {
         public float X, Y, Z;
+        public byte? R, G, B;
+        public float? Intensity;
 
+        public bool HasRgb => R.HasValue && G.HasValue && B.HasValue;
+        public bool HasIntensity => Intensity.HasValue;
 
-        public Point3D(float x, float y, float z)
+        public Point3D(float x, float y, float z, byte? r = null, byte? g = null, byte? b = null, float? intensity = null)
         {
             X = x;
             Y = y;
             Z = z;
+            R = r;
+            G = g;
+            B = b;
+            Intensity = intensity;
         }
 
         public override string ToString() => $"({X:F4}, {Y:F4}, {Z:F4})";
@@ -46,24 +54,28 @@ namespace PointCloudEngine.Models
     public class PointCloud
     {
         public List<Point3D> Points { get; }
+        public PointCloudMetadata? Metadata { get; }
 
         public int Count => Points.Count;
 
-        public PointCloud()
+        public PointCloud(PointCloudMetadata? metadata = null)
         {
             Points = new List<Point3D>();
+            Metadata = metadata;
         }
 
         
 
-        public PointCloud(List<Point3D> points)
+        public PointCloud(List<Point3D> points, PointCloudMetadata? metadata = null)
         {
             Points = points ?? throw new ArgumentNullException(nameof(points)); 
+            Metadata = metadata;
         }
 
-        public PointCloud(int capacity)
+        public PointCloud(int capacity, PointCloudMetadata? metadata = null)
         {
             Points = new List<Point3D>(capacity);
+            Metadata = metadata;
         }
 
         /// <summary>

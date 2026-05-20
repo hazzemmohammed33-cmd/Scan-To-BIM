@@ -36,7 +36,7 @@ namespace PointCloudEngine.Filters
             int n = pts.Count;
             if (n <= meanK)
             {
-                return new PointCloud(new List<Point3D>(pts));
+                return new PointCloud(new List<Point3D>(pts), input.Metadata);
             }
 
             var kdTree = new KdTree();
@@ -80,7 +80,7 @@ namespace PointCloudEngine.Filters
             float mad = MedianAbsoluteDeviation(meanDistances, n, med);
             if (mad < 1e-8f)
             {
-                return new PointCloud(new List<Point3D>(pts));
+                return new PointCloud(new List<Point3D>(pts), input.Metadata);
             }
 
             double threshold = med + stddevMultiplier * MadToSigma * mad;
@@ -94,7 +94,7 @@ namespace PointCloudEngine.Filters
                 }
             }
 
-            return new PointCloud(kept);
+            return new PointCloud(kept, input.Metadata);
         }
 
         private static float Median(float[] values, int n)

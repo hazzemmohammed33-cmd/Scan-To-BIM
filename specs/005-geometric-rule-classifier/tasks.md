@@ -11,12 +11,12 @@
 
 **Purpose**: Prepare shared project structure, configuration files, and validation scaffolding.
 
-- [ ] T001 Document that `.tmp/005-geometric-rule-classifier/` smoke directories are created at runtime and remain untracked in `specs/005-geometric-rule-classifier/quickstart.md`
-- [ ] T002 [P] Add geometric rule defaults file in `config/geometric_rules.yaml`
-- [ ] T003 [P] Add layout rule defaults file in `config/layout_rules.yaml`
-- [ ] T004 [P] Add BIM export defaults including `final_export_min_confidence: 0.85`, required fit/support gates, and review exclusion flags in `config/bim_export.yaml`
-- [ ] T005 Document deterministic E57 ingest and IFC export tooling decisions before adding dependencies in `specs/005-geometric-rule-classifier/research.md`
-- [ ] T006 [P] Add contract validation script skeleton in `ml/validate_artifacts.py`
+- [x] T001 Document that `.tmp/005-geometric-rule-classifier/` smoke directories are created at runtime and remain untracked in `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T002 [P] Add geometric rule defaults file in `config/geometric_rules.yaml`
+- [x] T003 [P] Add layout rule defaults file in `config/layout_rules.yaml`
+- [x] T004 [P] Add BIM export defaults including `final_export_min_confidence: 0.85`, required fit/support gates, and review exclusion flags in `config/bim_export.yaml`
+- [x] T005 Document deterministic E57 ingest and IFC export tooling decisions before adding dependencies in `specs/005-geometric-rule-classifier/research.md`
+- [x] T006 [P] Add contract validation script skeleton in `ml/validate_artifacts.py`
 
 ---
 
@@ -26,25 +26,25 @@
 
 **Critical**: No user story work should be considered complete until this phase is complete.
 
-- [ ] T007 Add shared artifact schema constants and status enums in `PointCloudEngine/IO/ArtifactSchemas.cs`
-- [ ] T008 Add method ID registry helper for spec method references in `PointCloudEngine/IO/MethodReferenceRegistry.cs`
-- [ ] T009 Add source provenance model in `PointCloudEngine/Models/SourceProvenance.cs`
-- [ ] T010 Add scan field metadata model for XYZ/RGB/intensity preservation in `PointCloudEngine/Models/PointCloudMetadata.cs`
-- [ ] T011 Update point cloud container to carry optional metadata in `PointCloudEngine/Models/PointCloud.cs`
-- [ ] T012 Add project/local transform model in `PointCloudEngine/Models/ProjectLocalTransform.cs`
-- [ ] T013 Add candidate status and promotion status enums in `PointCloudEngine/Models/CandidateStatus.cs`
-- [ ] T014 Add durable JSON writer options helper in `PointCloudEngine/IO/JsonArtifactWriter.cs`
-- [ ] T015 Add schema-version validation helper in `PointCloudEngine/IO/ArtifactSchemaValidator.cs`
-- [ ] T016 Add pipeline artifact path properties for ingest, cleaning, layout, MEP, handoff, and QA in `PointCloudEngine/Pipeline/PipelineContext.cs`
-- [ ] T017 Extend pipeline configuration with input format, partition, registration, layout, and BIM export options in `PointCloudEngine/Pipeline/PipelineConfig.cs`
-- [ ] T018 Validate new CLI/config ranges and precedence in `PointCloudEngine/Pipeline/PipelineConfig.cs`
-- [ ] T019 Update pipeline runner configuration summary for new input, partition, registration, and export settings in `PipelineRunner/Program.cs`
-- [ ] T020 Add deterministic run summary fields for new artifacts in `PipelineRunner/Program.cs`
-- [ ] T021 [P] Add validation support for ingest and cleaning reports in `ml/validate_artifacts.py`
-- [ ] T022 [P] Add validation support for layout, MEP, BIM handoff, and QA reports in `ml/validate_artifacts.py`
-- [ ] T023 Update quickstart validation command behavior in `ml/README.md`
-- [ ] T024 Run baseline build before story work with `PointCloudPipeline.slnx`
-- [ ] T025 Confirm generated intermediates remain ignored in `.gitignore`
+- [x] T007 Add shared artifact schema constants and status enums in `PointCloudEngine/IO/ArtifactSchemas.cs`
+- [x] T008 Add method ID registry helper for spec method references in `PointCloudEngine/IO/MethodReferenceRegistry.cs`
+- [x] T009 Add source provenance model in `PointCloudEngine/Models/SourceProvenance.cs`
+- [x] T010 Add scan field metadata model for XYZ/RGB/intensity preservation in `PointCloudEngine/Models/PointCloudMetadata.cs`
+- [x] T011 Update point cloud container to carry optional metadata in `PointCloudEngine/Models/PointCloud.cs`
+- [x] T012 Add project/local transform model in `PointCloudEngine/Models/ProjectLocalTransform.cs`
+- [x] T013 Add candidate status and promotion status enums in `PointCloudEngine/Models/CandidateStatus.cs`
+- [x] T014 Add durable JSON writer options helper in `PointCloudEngine/IO/JsonArtifactWriter.cs`
+- [x] T015 Add schema-version validation helper in `PointCloudEngine/IO/ArtifactSchemaValidator.cs`
+- [x] T016 Add pipeline artifact path properties for ingest, cleaning, layout, MEP, handoff, and QA in `PointCloudEngine/Pipeline/PipelineContext.cs`
+- [x] T017 Extend pipeline configuration with input format, partition, registration, layout, and BIM export options in `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- [x] T018 Validate new CLI/config ranges and precedence in `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- [x] T019 Update pipeline runner configuration summary for new input, partition, registration, and export settings in `PipelineRunner/Program.cs`
+- [x] T020 Add deterministic run summary fields for new artifacts in `PipelineRunner/Program.cs`
+- [x] T021 [P] Add validation support for ingest and cleaning reports in `ml/validate_artifacts.py`
+- [x] T022 [P] Add validation support for layout, MEP, BIM handoff, and QA reports in `ml/validate_artifacts.py`
+- [x] T023 Update quickstart validation command behavior in `ml/README.md`
+- [x] T024 Run baseline build before story work with `PointCloudPipeline.slnx`
+- [x] T025 Confirm generated intermediates remain ignored in `.gitignore`
 
 **Checkpoint**: Foundation ready. User story implementation can begin.
 
@@ -58,18 +58,18 @@
 
 ### Implementation for User Story 1
 
-- [ ] T026 [P] [US1] Add raw scan input model and ingest report DTOs in `PointCloudEngine/IO/IngestReport.cs`
-- [ ] T027 [P] [US1] Add cleaning report DTOs in `PointCloudEngine/IO/CleaningReport.cs`
-- [ ] T028 [US1] Add E57/fallback reader facade using the documented tooling decision in `PointCloudEngine/IO/E57PointCloudReader.cs`
-- [ ] T029 [US1] Update XYZ reader to preserve optional RGB/intensity columns when present in `PointCloudEngine/IO/XyzFileHandler.cs`
-- [ ] T030 [US1] Add ingest report writer in `PointCloudEngine/IO/IngestReportWriter.cs`
-- [ ] T031 [US1] Add cleaning report writer in `PointCloudEngine/IO/CleaningReportWriter.cs`
-- [ ] T032 [US1] Update read stage to dispatch E57/fallback input and emit ingest report in `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`
-- [ ] T033 [US1] Implement conditional/pass-through filter support in `PointCloudEngine/Filters/ConditionalPassThroughFilter.cs`
-- [ ] T034 [US1] Add radius outlier filter support in `PointCloudEngine/Filters/RadiusOutlierRemovalFilter.cs`
-- [ ] T035 [US1] Update density reduction stage to emit cleaning report count deltas and method IDs for voxel-grid and statistical outlier filtering in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
-- [ ] T036 [US1] Add partition metadata and bounded-memory status for runs above 50M points in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
-- [ ] T037 [US1] Validate US1 smoke commands and artifact reports against `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T026 [P] [US1] Add raw scan input model and ingest report DTOs in `PointCloudEngine/IO/IngestReport.cs`
+- [x] T027 [P] [US1] Add cleaning report DTOs in `PointCloudEngine/IO/CleaningReport.cs`
+- [x] T028 [US1] Add E57/fallback reader facade using the documented tooling decision in `PointCloudEngine/IO/E57PointCloudReader.cs`
+- [x] T029 [US1] Update XYZ reader to preserve optional RGB/intensity columns when present in `PointCloudEngine/IO/XyzFileHandler.cs`
+- [x] T030 [US1] Add ingest report writer in `PointCloudEngine/IO/IngestReportWriter.cs`
+- [x] T031 [US1] Add cleaning report writer in `PointCloudEngine/IO/CleaningReportWriter.cs`
+- [x] T032 [US1] Update read stage to dispatch E57/fallback input and emit ingest report in `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`
+- [x] T033 [US1] Implement conditional/pass-through filter support in `PointCloudEngine/Filters/ConditionalPassThroughFilter.cs`
+- [x] T034 [US1] Add radius outlier filter support in `PointCloudEngine/Filters/RadiusOutlierRemovalFilter.cs`
+- [x] T035 [US1] Update density reduction stage to emit cleaning report count deltas and method IDs for voxel-grid and statistical outlier filtering in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
+- [x] T036 [US1] Add partition metadata and bounded-memory status for runs above 50M points in `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`
+- [x] T037 [US1] Validate US1 smoke commands and artifact reports against `specs/005-geometric-rule-classifier/quickstart.md`
 
 **Checkpoint**: User Story 1 works independently and can be demonstrated as the MVP ingest/clean/downsample route.
 

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using PointCloudEngine.IO;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
 
@@ -61,6 +62,7 @@ namespace PipelineRunner
                 stages.Add(new SegmentClassificationStage());
 
                 var context = new PipelineContext(config, logger);
+                InitializeReservedArtifactPaths(context);
                 var pipeline = new PipelineExecutor(stages);
 
                 SidecarManager.EnsureSidecarAvailable(context, ResolveRepoRoot());
@@ -89,7 +91,12 @@ namespace PipelineRunner
         {
             logger.Info("Pipeline configuration:");
             logger.Info($"  Input file: {Path.GetFullPath(config.InputFilePath)}");
+            logger.Info($"  Input format: {config.InputFormat}");
             logger.Info($"  Output directory: {Path.GetFullPath(config.OutputDirectory)}");
+            logger.Info($"  Partition threshold: {config.Partitioning.ThresholdPointCount:N0} points");
+            logger.Info($"  Partition size: {(config.Partitioning.PartitionSizePoints.HasValue ? config.Partitioning.PartitionSizePoints.Value.ToString("N0") : "<auto>")}");
+            logger.Info($"  Registration mode: {config.Registration.Mode}");
+            logger.Info($"  Source scan ID: {(string.IsNullOrWhiteSpace(config.Registration.SourceScanId) ? "<auto>" : config.Registration.SourceScanId)}");
             logger.Info($"  Density mode: {config.DensityReduction.Mode}");
             logger.Info($"  Voxel size: {config.DensityReduction.VoxelSize:F3} m");
 
@@ -116,6 +123,10 @@ namespace PipelineRunner
             logger.Info($"  BIM-Net health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
             logger.Info($"  Tier-A confidence threshold: {config.TierAConfidenceThreshold:F2}");
             logger.Info($"  Export mode: {config.ExportMode}");
+            logger.Info($"  Layout rules: {config.Layout.RulesPath}");
+            logger.Info($"  BIM export config: {config.BimExport.ConfigPath}");
+            logger.Info($"  Project transform: {(string.IsNullOrWhiteSpace(config.BimExport.ProjectTransformPath) ? "<identity/default>" : config.BimExport.ProjectTransformPath)}");
+            logger.Info($"  Final export minimum confidence: {config.BimExport.FinalExportMinConfidence:F2}");
             logger.Info(config.DenseBimNet.Enabled
                 ? "  Active classifier path: dense BIM-Net blocks + deterministic fallback (Placeholder disabled)"
                 : "  Active classifier path: Tier-A sidecar + Tier-B deterministic fallback (Placeholder disabled)");
@@ -125,6 +136,20 @@ namespace PipelineRunner
             }
 
             logger.Info(string.Empty);
+        }
+
+        private static void InitializeReservedArtifactPaths(PipelineContext context)
+        {
+            context.IngestReportPath = context.ResolveArtifactPath(ArtifactSchemas.IngestReportSuffix);
+            context.CleaningReportPath = context.ResolveArtifactPath(ArtifactSchemas.CleaningReportSuffix);
+            context.RegistrationReportPath = context.ResolveArtifactPath(ArtifactSchemas.RegistrationReportSuffix);
+            context.LayoutCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.LayoutCandidatesSuffix);
+            context.LayoutGraphPath = context.ResolveArtifactPath(ArtifactSchemas.LayoutGraphSuffix);
+            context.SpaceCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.SpaceCandidatesSuffix);
+            context.OpeningCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.OpeningCandidatesSuffix);
+            context.HvacFitsPath = context.ResolveArtifactPath(ArtifactSchemas.HvacFitsSuffix);
+            context.BimHandoffPath = context.ResolveArtifactPath(ArtifactSchemas.BimHandoffSuffix);
+            context.RevitBimQaPath = context.ResolveArtifactPath(ArtifactSchemas.RevitBimQaSuffix);
         }
 
         private static void PrintSummary(PipelineContext context)
@@ -227,6 +252,34 @@ namespace PipelineRunner
                 segmentFeatureRows = context.SegmentFeatures?.Count ?? 0,
                 segmentClassifications = context.SegmentClassifications?.Count ?? 0,
                 sidecarAvailable = context.SidecarAvailable,
+                input = new
+                {
+                    format = context.Config.InputFormat.ToString(),
+                    sourceScanId = context.Config.Registration.SourceScanId
+                },
+                geometricRuleConfig = new
+                {
+                    partitionThresholdPointCount = context.Config.Partitioning.ThresholdPointCount,
+                    partitionSizePoints = context.Config.Partitioning.PartitionSizePoints,
+                    registrationMode = context.Config.Registration.Mode.ToString(),
+                    layoutRulesPath = context.Config.Layout.RulesPath,
+                    bimExportConfigPath = context.Config.BimExport.ConfigPath,
+                    projectTransformPath = context.Config.BimExport.ProjectTransformPath,
+                    finalExportMinConfidence = context.Config.BimExport.FinalExportMinConfidence
+                },
+                reservedArtifactPaths = new
+                {
+                    context.IngestReportPath,
+                    context.CleaningReportPath,
+                    context.RegistrationReportPath,
+                    context.LayoutCandidatesPath,
+                    context.LayoutGraphPath,
+                    context.SpaceCandidatesPath,
+                    context.OpeningCandidatesPath,
+                    context.HvacFitsPath,
+                    context.BimHandoffPath,
+                    context.RevitBimQaPath
+                },
                 stageMetrics = context.StageMetrics,
                 stageMetricsTotals = new
                 {

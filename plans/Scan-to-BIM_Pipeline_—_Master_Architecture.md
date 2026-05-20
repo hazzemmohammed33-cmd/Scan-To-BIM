@@ -29,7 +29,7 @@ graph TD
     H --> J["Revit IFC import / QA"]
 ```
 
-The central handoff contract is `*_bim_handoff.json`, supported by `segments.json`, `layout_graph.json`, `*_registration_report.json`, and MEP fit artifacts. The C# pipeline must not need to know whether a downstream consumer is IfcOpenShell, Revit IFC import, Dynamo/Revit automation, or a future Revit add-in; it emits stable geometry, category, placement, project/local transform, parameter, provenance, registration, and method-reference data.
+The central handoff contract is `*_bim_handoff.json`, supported by `segments.json`, `layout_graph.json`, `*_registration_report.json`, and MEP fit artifacts. The C# pipeline must not need to know whether a downstream consumer is IfcOpenShell, Revit IFC import, Dynamo/Revit automation, or a future Revit add-in; it emits stable geometry, category, placement, project/local transform, parameter, provenance, registration, and method-reference data. Current implementation scaffolding reserves these artifact paths in `PipelineContext` and validates method IDs through `PointCloudEngine/IO/MethodReferenceRegistry.cs`.
 
 ## Pipeline Stages
 
@@ -200,6 +200,7 @@ Python sidecars are allowed for deterministic preprocessing, fitting, validation
 Allowed:
 
 - `scan_quality_preflight.py`
+- `validate_artifacts.py`
 - `hvac_fit.py`
 - `ifc_export.py`
 - deterministic validators or report generators
@@ -267,6 +268,10 @@ sequenceDiagram
 | Pipeline entry point | `PipelineRunner/Program.cs` |
 | Pipeline config | `PointCloudEngine/Pipeline/PipelineConfig.cs` |
 | Pipeline context | `PointCloudEngine/Pipeline/PipelineContext.cs` |
+| Geometric rule config | `config/geometric_rules.yaml`, `config/layout_rules.yaml`, `config/bim_export.yaml` |
+| Artifact validation | `ml/validate_artifacts.py` |
+| Artifact/schema helpers | `PointCloudEngine/IO/ArtifactSchemas.cs`, `PointCloudEngine/IO/MethodReferenceRegistry.cs`, `PointCloudEngine/IO/JsonArtifactWriter.cs`, `PointCloudEngine/IO/ArtifactSchemaValidator.cs` |
+| Provenance and handoff models | `PointCloudEngine/Models/PointCloudMetadata.cs`, `PointCloudEngine/Models/SourceProvenance.cs`, `PointCloudEngine/Models/ProjectLocalTransform.cs`, `PointCloudEngine/Models/CandidateStatus.cs` |
 | Rule classifier | `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` |
 | Label vocabulary | `PointCloudEngine/Classification/SegmentLabel.cs` |
 | PCA/features | `PointCloudEngine/Features/PcaFeatureExtractor.cs`, `PointCloudEngine/Features/SegmentFeatures.cs` |

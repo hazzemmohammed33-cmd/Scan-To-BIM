@@ -1,0 +1,40 @@
+# BIM/Revit handoff defaults for specs/005-geometric-rule-classifier.
+
+schema_version: "1.0"
+
+export:
+  mode: ifc
+  ifc_schema: IFC4
+  final_export_min_confidence: 0.85
+  require_fit_metrics: true
+  require_support_metrics: true
+  exclude_review_required: true
+  exclude_blocked: true
+  exclude_unsupported_geometry: true
+
+coordinates:
+  preserve_source_coordinates: true
+  require_project_local_transform: true
+  default_origin_policy: source_origin
+
+revit_point_cloud_link:
+  raw_input_standard: ASTM E2807/E57
+  requires_recap_indexing_for_revit: true
+  rcp_rcs_required_for_link_status: true
+
+promotion:
+  Wall:
+    min_confidence: 0.85
+    required_metrics: [support_count, fit_residual]
+  Floor:
+    min_confidence: 0.85
+    required_metrics: [support_count, fit_residual]
+  Ceiling:
+    min_confidence: 0.85
+    required_metrics: [support_count, fit_residual]
+  Pipe:
+    min_confidence: 0.85
+    required_metrics: [support_count, residual, inlier_ratio]
+  Duct:
+    min_confidence: 0.85
+    required_metrics: [support_count, residual, profile_fit]

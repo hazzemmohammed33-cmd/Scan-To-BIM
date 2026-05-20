@@ -39,6 +39,16 @@ namespace PointCloudEngine.Pipeline
         public DenseSemanticField? DenseSemanticField { get; set; }
         public string? ReducedCloudArtifactPath { get; set; }
         public string? PreflightReportPath { get; set; }
+        public string? IngestReportPath { get; set; }
+        public string? CleaningReportPath { get; set; }
+        public string? RegistrationReportPath { get; set; }
+        public string? LayoutCandidatesPath { get; set; }
+        public string? LayoutGraphPath { get; set; }
+        public string? SpaceCandidatesPath { get; set; }
+        public string? OpeningCandidatesPath { get; set; }
+        public string? HvacFitsPath { get; set; }
+        public string? BimHandoffPath { get; set; }
+        public string? RevitBimQaPath { get; set; }
 
         /// <summary>Set by <c>PipelineRunner</c> after optional BIM-Net sidecar health checks / auto-launch.</summary>
         public bool SidecarAvailable { get; set; }

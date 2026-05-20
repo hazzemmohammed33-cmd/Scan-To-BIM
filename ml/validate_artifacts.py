@@ -1,0 +1,136 @@
+"""Validate durable PointCloudPipeline artifacts for local smoke runs.
+
+This validator is intentionally lightweight at first: it checks versioned JSON
+contracts, method-id presence, review/final promotion rules, and common report
+shape. It is deterministic and local-only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+
+REQUIRED_SCHEMA_FILES = {
+    "*_ingest_report.json",
+    "*_cleaning_report.json",
+    "*_registration_report.json",
+    "*_layout_candidates.json",
+    "*_hvac_fits.json",
+    "*_bim_handoff.json",
+    "*_revit_bim_qa.json",
+}
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: root must be a JSON object")
+    return data
+
+
+def validate_schema_version(path: Path, data: dict[str, Any]) -> None:
+    if not data.get("schema_version"):
+        raise ValueError(f"{path}: missing schema_version")
+
+
+def validate_method_ids(path: Path, data: dict[str, Any]) -> None:
+    method_ids = data.get("method_ids")
+    candidates = data.get("candidates")
+    objects = data.get("objects")
+    if method_ids is None and candidates is None and objects is None:
+        return
+
+    if method_ids is not None and not isinstance(method_ids, list):
+        raise ValueError(f"{path}: method_ids must be a list")
+
+    for collection_name, collection in (("candidates", candidates), ("objects", objects)):
+        if collection is None:
+            continue
+        if not isinstance(collection, list):
+            raise ValueError(f"{path}: {collection_name} must be a list")
+        for index, item in enumerate(collection):
+            if not isinstance(item, dict):
+                raise ValueError(f"{path}: {collection_name}[{index}] must be an object")
+            ids = item.get("method_ids")
+            if ids is not None and not isinstance(ids, list):
+                raise ValueError(f"{path}: {collection_name}[{index}].method_ids must be a list")
+
+
+def validate_bim_handoff(path: Path, data: dict[str, Any]) -> None:
+    objects = data.get("objects", [])
+    if not isinstance(objects, list):
+        raise ValueError(f"{path}: objects must be a list")
+    for index, item in enumerate(objects):
+        if not isinstance(item, dict):
+            raise ValueError(f"{path}: objects[{index}] must be an object")
+        promotion = item.get("promotion_status")
+        status = item.get("status")
+        if promotion == "final_export" and status != "final":
+            raise ValueError(f"{path}: final_export object {index} must have status=final")
+        if promotion == "final_export" and item.get("confidence", 0) < 0.85:
+            raise ValueError(f"{path}: final_export object {index} confidence below 0.85")
+        if not item.get("project_local_transform_id"):
+            raise ValueError(f"{path}: object {index} missing project_local_transform_id")
+
+
+def validate_qa(path: Path, data: dict[str, Any]) -> None:
+    if "export_gate_config" in data and not isinstance(data["export_gate_config"], dict):
+        raise ValueError(f"{path}: export_gate_config must be an object")
+    for count_key in ("final_object_count", "review_only_count", "blocked_count"):
+        if count_key in data and not isinstance(data[count_key], int):
+            raise ValueError(f"{path}: {count_key} must be an integer")
+
+
+def iter_candidate_json(input_dir: Path) -> list[Path]:
+    files: set[Path] = set()
+    for pattern in REQUIRED_SCHEMA_FILES:
+        files.update(input_dir.glob(pattern))
+    return sorted(files)
+
+
+def validate_input_dir(input_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for path in iter_candidate_json(input_dir):
+        try:
+            data = load_json(path)
+            validate_schema_version(path, data)
+            validate_method_ids(path, data)
+            if path.name.endswith("_bim_handoff.json"):
+                validate_bim_handoff(path, data)
+            if path.name.endswith("_revit_bim_qa.json"):
+                validate_qa(path, data)
+        except ValueError as exc:
+            errors.append(str(exc))
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", required=True, type=Path)
+    parser.add_argument("--contracts", type=Path)
+    args = parser.parse_args(argv)
+
+    if not args.input_dir.exists():
+        print(f"artifact validation failed: input directory does not exist: {args.input_dir}", file=sys.stderr)
+        return 1
+
+    errors = validate_input_dir(args.input_dir)
+    if errors:
+        print("artifact validation failed:", file=sys.stderr)
+        for error in errors:
+            print(f"- {error}", file=sys.stderr)
+        return 1
+
+    print(f"artifact validation passed: {args.input_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

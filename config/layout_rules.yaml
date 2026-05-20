@@ -1,0 +1,38 @@
+# Deterministic layout reconstruction defaults for specs/005-geometric-rule-classifier.
+
+schema_version: "1.0"
+
+registration:
+  mode: skip
+  single_scan_status: skipped
+  icp_max_iterations: 50
+  icp_rmse_review_threshold_m: 0.05
+
+slabs:
+  z_histogram_step_m: 0.05
+  half_max_threshold_ratio: 0.5
+  min_slab_thickness_m: 0.08
+  max_slab_thickness_m: 0.60
+  storey_split_offset_m: 0.10
+
+walls:
+  height_section_step_m: 0.10
+  histogram_cell_size_m: 0.05
+  binary_threshold_min_points: 3
+  min_line_length_m: 0.50
+  colinear_merge_angle_deg: 5.0
+  parallel_group_distance_m: 0.40
+  max_abs_normal_z: 0.2
+
+zones:
+  min_wall_length_m: 0.50
+  snapping_distance_m: 0.20
+  min_area_m2: 1.0
+
+openings:
+  min_width_m: 0.60
+  max_width_m: 2.40
+  min_height_m: 1.80
+  max_height_m: 2.60
+  wall_thickness_tolerance_m: 0.08
+  review_first: true

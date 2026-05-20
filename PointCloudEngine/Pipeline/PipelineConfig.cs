@@ -20,9 +20,23 @@ namespace PointCloudEngine.Pipeline
         Both = 2
     }
 
+    public enum PointCloudInputFormat
+    {
+        Auto = 0,
+        E57 = 1,
+        Xyz = 2
+    }
+
+    public enum RegistrationMode
+    {
+        Skip = 0,
+        MultiScan = 1
+    }
+
     public sealed class PipelineConfig
     {
         public required string InputFilePath { get; init; }
+        public PointCloudInputFormat InputFormat { get; init; } = PointCloudInputFormat.Auto;
         public string OutputDirectory { get; init; } = Directory.GetCurrentDirectory();
         public DensityReductionConfig DensityReduction { get; init; } = new();
         public NormalEstimationConfig NormalEstimation { get; init; } = new();
@@ -32,6 +46,10 @@ namespace PointCloudEngine.Pipeline
         public OutputArtifactConfig OutputArtifacts { get; init; } = new();
         public PreflightConfig Preflight { get; init; } = new();
         public DenseBimNetConfig DenseBimNet { get; init; } = new();
+        public PartitioningConfig Partitioning { get; init; } = new();
+        public RegistrationConfig Registration { get; init; } = new();
+        public LayoutConfig Layout { get; init; } = new();
+        public BimExportConfig BimExport { get; init; } = new();
 
         public SidecarConfig Sidecar { get; init; } = new();
 
@@ -71,6 +89,15 @@ namespace PointCloudEngine.Pipeline
             bool sorEnabled = false;
             int sorMeanK = 20;
             float sorStddevMul = 2.0f;
+            bool radiusOutlierEnabled = false;
+            float radiusOutlierRadius = 0.08f;
+            int radiusOutlierMinNeighbors = 2;
+            float? conditionalMinX = null;
+            float? conditionalMaxX = null;
+            float? conditionalMinY = null;
+            float? conditionalMaxY = null;
+            float? conditionalMinZ = null;
+            float? conditionalMaxZ = null;
             bool dbscanEnabled = false;
             float dbscanEps = 0.12f;
             int dbscanMinPoints = 4;
@@ -92,6 +119,15 @@ namespace PointCloudEngine.Pipeline
             int denseBimNetGridSize = 96;
             float denseBimNetOverlap = 0.5f;
             float denseBimNetConfidenceThreshold = 0.75f;
+            PointCloudInputFormat inputFormat = PointCloudInputFormat.Auto;
+            int partitionThresholdPointCount = 50_000_000;
+            int? partitionSizePoints = null;
+            RegistrationMode registrationMode = RegistrationMode.Skip;
+            string? sourceScanId = null;
+            string layoutRulesPath = Path.Combine("config", "layout_rules.yaml");
+            string bimExportConfigPath = Path.Combine("config", "bim_export.yaml");
+            string? projectTransformPath = null;
+            float finalExportMinConfidence = 0.85f;
 
             Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
             Uri denseBimNetEndpoint = new("http://localhost:8000/predict_bimnet_dense", UriKind.Absolute);
@@ -117,7 +153,16 @@ namespace PointCloudEngine.Pipeline
                 ref denseBimNetVoxelSize,
                 ref denseBimNetGridSize,
                 ref denseBimNetOverlap,
-                ref denseBimNetConfidenceThreshold);
+                ref denseBimNetConfidenceThreshold,
+                ref inputFormat,
+                ref partitionThresholdPointCount,
+                ref partitionSizePoints,
+                ref registrationMode,
+                ref sourceScanId,
+                ref layoutRulesPath,
+                ref bimExportConfigPath,
+                ref projectTransformPath,
+                ref finalExportMinConfidence);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -166,6 +211,33 @@ namespace PointCloudEngine.Pipeline
                     case "--output-dir":
                         outputDirectory = ReadNext(args, ref i, arg);
                         break;
+                    case "--input-format":
+                        inputFormat = ParseInputFormat(ReadNext(args, ref i, arg));
+                        break;
+                    case "--partition-threshold-points":
+                        partitionThresholdPointCount = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--partition-size-points":
+                        partitionSizePoints = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--registration-mode":
+                        registrationMode = ParseRegistrationMode(ReadNext(args, ref i, arg));
+                        break;
+                    case "--source-scan-id":
+                        sourceScanId = ReadNext(args, ref i, arg);
+                        break;
+                    case "--layout-rules":
+                        layoutRulesPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--bim-export-config":
+                        bimExportConfigPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--project-transform":
+                        projectTransformPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--final-export-min-confidence":
+                        finalExportMinConfidence = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
                     case "--skip-pca":
                         enablePca = false;
                         break;
@@ -204,6 +276,33 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--sor-std-mult":
                         sorStddevMul = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--radius-outlier":
+                        radiusOutlierEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--radius-outlier-radius":
+                        radiusOutlierRadius = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--radius-outlier-min-neighbors":
+                        radiusOutlierMinNeighbors = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-min-x":
+                        conditionalMinX = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-max-x":
+                        conditionalMaxX = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-min-y":
+                        conditionalMinY = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-max-y":
+                        conditionalMaxY = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-min-z":
+                        conditionalMinZ = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--conditional-max-z":
+                        conditionalMaxZ = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
                     case "--dbscan":
                         dbscanEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
@@ -278,13 +377,25 @@ namespace PointCloudEngine.Pipeline
                 postAssignMinNormalDot,
                 sorMeanK,
                 sorStddevMul,
+                radiusOutlierRadius,
+                radiusOutlierMinNeighbors,
                 dbscanEps,
                 dbscanMinPoints);
+            ValidateConditionalBounds(conditionalMinX, conditionalMaxX, conditionalMinY, conditionalMaxY, conditionalMinZ, conditionalMaxZ);
 
             if (tierAConfidenceThreshold < 0f || tierAConfidenceThreshold > 1f)
             {
                 throw new ArgumentException("--tier-a-threshold must be in the range [0, 1].");
             }
+
+            ValidateGeometricRuleOptions(
+                partitionThresholdPointCount,
+                partitionSizePoints,
+                sourceScanId,
+                layoutRulesPath,
+                bimExportConfigPath,
+                projectTransformPath,
+                finalExportMinConfidence);
 
             if (preflightVoxelSize <= 0f)
             {
@@ -323,7 +434,16 @@ namespace PointCloudEngine.Pipeline
                     MinimumDistance = minimumDistance,
                     SorEnabled = sorEnabled,
                     SorMeanK = sorMeanK,
-                    SorStddevMultiplier = sorStddevMul
+                    SorStddevMultiplier = sorStddevMul,
+                    RadiusOutlierEnabled = radiusOutlierEnabled,
+                    RadiusOutlierRadius = radiusOutlierRadius,
+                    RadiusOutlierMinNeighbors = radiusOutlierMinNeighbors,
+                    ConditionalMinX = conditionalMinX,
+                    ConditionalMaxX = conditionalMaxX,
+                    ConditionalMinY = conditionalMinY,
+                    ConditionalMaxY = conditionalMaxY,
+                    ConditionalMinZ = conditionalMinZ,
+                    ConditionalMaxZ = conditionalMaxZ
                 },
                 NormalEstimation = new NormalEstimationConfig
                 {
@@ -379,6 +499,26 @@ namespace PointCloudEngine.Pipeline
                     OverlapRatio = denseBimNetOverlap,
                     ConfidenceThreshold = denseBimNetConfidenceThreshold
                 },
+                Partitioning = new PartitioningConfig
+                {
+                    ThresholdPointCount = partitionThresholdPointCount,
+                    PartitionSizePoints = partitionSizePoints
+                },
+                Registration = new RegistrationConfig
+                {
+                    Mode = registrationMode,
+                    SourceScanId = sourceScanId
+                },
+                Layout = new LayoutConfig
+                {
+                    RulesPath = layoutRulesPath
+                },
+                BimExport = new BimExportConfig
+                {
+                    ConfigPath = bimExportConfigPath,
+                    ProjectTransformPath = projectTransformPath,
+                    FinalExportMinConfidence = finalExportMinConfidence
+                },
                 Sidecar = new SidecarConfig
                 {
                     BimNetEndpoint = bimNetEndpoint,
@@ -388,7 +528,8 @@ namespace PointCloudEngine.Pipeline
                     HealthPollTimeoutSeconds = healthPollTimeoutSeconds
                 },
                 TierAConfidenceThreshold = tierAConfidenceThreshold,
-                ExportMode = exportMode
+                ExportMode = exportMode,
+                InputFormat = inputFormat
             };
         }
 
@@ -407,11 +548,65 @@ namespace PointCloudEngine.Pipeline
             ref float denseBimNetVoxelSize,
             ref int denseBimNetGridSize,
             ref float denseBimNetOverlap,
-            ref float denseBimNetConfidenceThreshold)
+            ref float denseBimNetConfidenceThreshold,
+            ref PointCloudInputFormat inputFormat,
+            ref int partitionThresholdPointCount,
+            ref int? partitionSizePoints,
+            ref RegistrationMode registrationMode,
+            ref string? sourceScanId,
+            ref string layoutRulesPath,
+            ref string bimExportConfigPath,
+            ref string? projectTransformPath,
+            ref float finalExportMinConfidence)
         {
             if (options == null)
             {
                 return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Input?.Format))
+            {
+                inputFormat = ParseInputFormat(options.Input.Format);
+            }
+
+            if (options.Partitioning?.ThresholdPointCount is int thresholdPointCount)
+            {
+                partitionThresholdPointCount = thresholdPointCount;
+            }
+
+            if (options.Partitioning?.PartitionSizePoints is int configuredPartitionSize)
+            {
+                partitionSizePoints = configuredPartitionSize;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Registration?.Mode))
+            {
+                registrationMode = ParseRegistrationMode(options.Registration.Mode);
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Registration?.SourceScanId))
+            {
+                sourceScanId = options.Registration.SourceScanId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Layout?.RulesPath))
+            {
+                layoutRulesPath = options.Layout.RulesPath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.BimExport?.ConfigPath))
+            {
+                bimExportConfigPath = options.BimExport.ConfigPath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.BimExport?.ProjectTransformPath))
+            {
+                projectTransformPath = options.BimExport.ProjectTransformPath;
+            }
+
+            if (options.BimExport?.FinalExportMinConfidence is float configuredFinalConfidence)
+            {
+                finalExportMinConfidence = configuredFinalConfidence;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Sidecar?.CondaEnv))
@@ -640,6 +835,53 @@ namespace PointCloudEngine.Pipeline
             }
         }
 
+        private static void ValidateGeometricRuleOptions(
+            int partitionThresholdPointCount,
+            int? partitionSizePoints,
+            string? sourceScanId,
+            string layoutRulesPath,
+            string bimExportConfigPath,
+            string? projectTransformPath,
+            float finalExportMinConfidence)
+        {
+            if (partitionThresholdPointCount <= 0)
+            {
+                throw new ArgumentException("--partition-threshold-points must be greater than 0.");
+            }
+
+            if (partitionSizePoints is int partitionSize && partitionSize <= 0)
+            {
+                throw new ArgumentException("--partition-size-points must be greater than 0.");
+            }
+
+            if (sourceScanId != null && string.IsNullOrWhiteSpace(sourceScanId))
+            {
+                throw new ArgumentException("--source-scan-id cannot be empty.");
+            }
+
+            if (string.IsNullOrWhiteSpace(layoutRulesPath))
+            {
+                throw new ArgumentException("--layout-rules cannot be empty.");
+            }
+
+            if (string.IsNullOrWhiteSpace(bimExportConfigPath))
+            {
+                throw new ArgumentException("--bim-export-config cannot be empty.");
+            }
+
+            if (projectTransformPath != null && string.IsNullOrWhiteSpace(projectTransformPath))
+            {
+                throw new ArgumentException("--project-transform cannot be empty.");
+            }
+
+            if (!float.IsFinite(finalExportMinConfidence) ||
+                finalExportMinConfidence < 0f ||
+                finalExportMinConfidence > 1f)
+            {
+                throw new ArgumentException("--final-export-min-confidence must be in the range [0, 1].");
+            }
+        }
+
         private static ExportMode ParseExportMode(string value)
         {
             if (value.Equals("ifc", StringComparison.OrdinalIgnoreCase))
@@ -658,6 +900,43 @@ namespace PointCloudEngine.Pipeline
             }
 
             throw new ArgumentException($"Unknown export mode: {value}");
+        }
+
+        private static PointCloudInputFormat ParseInputFormat(string value)
+        {
+            if (value.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return PointCloudInputFormat.Auto;
+            }
+
+            if (value.Equals("e57", StringComparison.OrdinalIgnoreCase))
+            {
+                return PointCloudInputFormat.E57;
+            }
+
+            if (value.Equals("xyz", StringComparison.OrdinalIgnoreCase))
+            {
+                return PointCloudInputFormat.Xyz;
+            }
+
+            throw new ArgumentException($"Unknown input format: {value}");
+        }
+
+        private static RegistrationMode ParseRegistrationMode(string value)
+        {
+            if (value.Equals("skip", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                return RegistrationMode.Skip;
+            }
+
+            if (value.Equals("multi-scan", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("multiscan", StringComparison.OrdinalIgnoreCase))
+            {
+                return RegistrationMode.MultiScan;
+            }
+
+            throw new ArgumentException($"Unknown registration mode: {value}");
         }
 
         private static string ReadNext(string[] args, ref int index, string optionName)
@@ -741,6 +1020,8 @@ namespace PointCloudEngine.Pipeline
             float postAssignMinNormalDot,
             int sorMeanK,
             float sorStddevMul,
+            float radiusOutlierRadius,
+            int radiusOutlierMinNeighbors,
             float dbscanEps,
             int dbscanMinPoints)
         {
@@ -768,10 +1049,30 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--sor-mean-k must be at least 2.");
             if (sorStddevMul <= 0f)
                 throw new ArgumentException("--sor-std-mult must be greater than 0.");
+            if (radiusOutlierRadius <= 0f)
+                throw new ArgumentException("--radius-outlier-radius must be greater than 0.");
+            if (radiusOutlierMinNeighbors < 1)
+                throw new ArgumentException("--radius-outlier-min-neighbors must be at least 1.");
             if (dbscanEps <= 0f)
                 throw new ArgumentException("--dbscan-eps must be greater than 0.");
             if (dbscanMinPoints < 2)
                 throw new ArgumentException("--dbscan-min-points must be at least 2.");
+        }
+
+        private static void ValidateConditionalBounds(
+            float? minX,
+            float? maxX,
+            float? minY,
+            float? maxY,
+            float? minZ,
+            float? maxZ)
+        {
+            if (minX.HasValue && maxX.HasValue && minX.Value > maxX.Value)
+                throw new ArgumentException("--conditional-min-x must be less than or equal to --conditional-max-x.");
+            if (minY.HasValue && maxY.HasValue && minY.Value > maxY.Value)
+                throw new ArgumentException("--conditional-min-y must be less than or equal to --conditional-max-y.");
+            if (minZ.HasValue && maxZ.HasValue && minZ.Value > maxZ.Value)
+                throw new ArgumentException("--conditional-min-z must be less than or equal to --conditional-max-z.");
         }
 
         private static string NormalizeInputFilePath(string inputFilePath)
@@ -803,11 +1104,54 @@ namespace PointCloudEngine.Pipeline
 
     internal sealed class RuntimeOptionsFile
     {
+        public RuntimeInputOptions? Input { get; set; }
+
+        public RuntimePartitioningOptions? Partitioning { get; set; }
+
+        public RuntimeRegistrationOptions? Registration { get; set; }
+
+        public RuntimeLayoutOptions? Layout { get; set; }
+
+        public RuntimeBimExportOptions? BimExport { get; set; }
+
         public RuntimeSidecarOptions? Sidecar { get; set; }
 
         public RuntimeClassificationOptions? Classification { get; set; }
 
         public RuntimeExportOptions? Export { get; set; }
+    }
+
+    internal sealed class RuntimeInputOptions
+    {
+        public string? Format { get; set; }
+    }
+
+    internal sealed class RuntimePartitioningOptions
+    {
+        public int? ThresholdPointCount { get; set; }
+
+        public int? PartitionSizePoints { get; set; }
+    }
+
+    internal sealed class RuntimeRegistrationOptions
+    {
+        public string? Mode { get; set; }
+
+        public string? SourceScanId { get; set; }
+    }
+
+    internal sealed class RuntimeLayoutOptions
+    {
+        public string? RulesPath { get; set; }
+    }
+
+    internal sealed class RuntimeBimExportOptions
+    {
+        public string? ConfigPath { get; set; }
+
+        public string? ProjectTransformPath { get; set; }
+
+        public float? FinalExportMinConfidence { get; set; }
     }
 
     internal sealed class RuntimeSidecarOptions
@@ -858,6 +1202,22 @@ namespace PointCloudEngine.Pipeline
 
         public int SorMeanK { get; init; } = 20;
         public float SorStddevMultiplier { get; init; } = 2.0f;
+        public bool RadiusOutlierEnabled { get; init; }
+        public float RadiusOutlierRadius { get; init; } = 0.08f;
+        public int RadiusOutlierMinNeighbors { get; init; } = 2;
+        public float? ConditionalMinX { get; init; }
+        public float? ConditionalMaxX { get; init; }
+        public float? ConditionalMinY { get; init; }
+        public float? ConditionalMaxY { get; init; }
+        public float? ConditionalMinZ { get; init; }
+        public float? ConditionalMaxZ { get; init; }
+        public bool ConditionalFilterEnabled =>
+            ConditionalMinX.HasValue ||
+            ConditionalMaxX.HasValue ||
+            ConditionalMinY.HasValue ||
+            ConditionalMaxY.HasValue ||
+            ConditionalMinZ.HasValue ||
+            ConditionalMaxZ.HasValue;
     }
 
     /// <summary>Optional spatial filters applied after normal estimation, before region growing.</summary>
@@ -915,6 +1275,31 @@ namespace PointCloudEngine.Pipeline
         public bool WriteNormals { get; init; } = true;
         public bool WriteSegments { get; init; } = true;
         public bool WriteFeatureCsv { get; init; }
+    }
+
+    public sealed class PartitioningConfig
+    {
+        public int ThresholdPointCount { get; init; } = 50_000_000;
+        public int? PartitionSizePoints { get; init; }
+        public bool RequireBoundedMemoryAboveThreshold { get; init; } = true;
+    }
+
+    public sealed class RegistrationConfig
+    {
+        public RegistrationMode Mode { get; init; } = RegistrationMode.Skip;
+        public string? SourceScanId { get; init; }
+    }
+
+    public sealed class LayoutConfig
+    {
+        public string RulesPath { get; init; } = Path.Combine("config", "layout_rules.yaml");
+    }
+
+    public sealed class BimExportConfig
+    {
+        public string ConfigPath { get; init; } = Path.Combine("config", "bim_export.yaml");
+        public string? ProjectTransformPath { get; init; }
+        public float FinalExportMinConfidence { get; init; } = 0.85f;
     }
 
     public sealed class DenseBimNetConfig

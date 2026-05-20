@@ -28,6 +28,8 @@ Decision: Select and document E57 and IFC tooling before adding dependencies.
 Rationale: E57 ingest and IFC export are core contracts, but implementation must remain deterministic and local. A documented tooling decision prevents hidden dependency drift and keeps project files reviewable.
 Alternatives considered: Add package references directly in implementation tasks, rejected because it would bypass the constitution requirement to justify new dependencies.
 
+Implementation note: the first implementation slice uses facade boundaries for E57 ingest and IFC export without adding package references. The dependency decision remains local and explicit: prefer a deterministic CLI/library adapter that converts E57 to the pipeline's normalized in-memory point model while preserving metadata, and prefer an IFC4 writer path that can be validated by local artifact contracts before any Revit-native work.
+
 Decision: Keep `.tmp/` smoke outputs untracked and created at runtime.
 Rationale: The project constitution treats generated intermediates as disposable. Tracking `.gitkeep` or generated smoke files under `.tmp/` would weaken that boundary.
 Alternatives considered: Commit `.tmp` placeholders, rejected because quickstart commands can create the directories when needed.

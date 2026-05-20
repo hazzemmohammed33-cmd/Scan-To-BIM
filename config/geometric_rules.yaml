@@ -1,0 +1,41 @@
+# Geometric-primary classifier defaults for specs/005-geometric-rule-classifier.
+# CLI/config precedence is handled by PipelineConfig; values here are stable rule inputs.
+
+schema_version: "1.0"
+
+labels:
+  allow_learned_override: false
+  unknown_label: Unknown
+  review_label: Review
+
+feature_requirements:
+  require_normals: true
+  require_pca: true
+  preserve_rgb_when_present: true
+  preserve_intensity_when_present: true
+
+classification:
+  min_final_confidence: 0.75
+  low_confidence_review_threshold: 0.55
+  wall:
+    min_height_m: 1.5
+    max_abs_normal_z: 0.2
+    min_planarity: 0.5
+  floor:
+    min_area_m2: 4.0
+    min_normal_z: 0.85
+    min_planarity: 0.4
+  ceiling:
+    min_area_m2: 4.0
+    min_normal_z: 0.85
+    min_planarity: 0.4
+  door_window_review:
+    enable_color_evidence: true
+    min_color_delta: 20.0
+    min_gap_width_m: 0.6
+    max_gap_width_m: 2.4
+
+residual_routing:
+  unsupported_geometry_status: review_required
+  low_confidence_status: review_required
+  unknown_status: review_required

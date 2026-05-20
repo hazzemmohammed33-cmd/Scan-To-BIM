@@ -71,7 +71,7 @@ namespace PointCloudEngine.Filters
                 cellBucket.Add(point);
             }
 
-            return new PointCloud(accepted);
+            return new PointCloud(accepted, input.Metadata);
         }
 
         private static float SquaredDistance(Point3D a, Point3D b)
