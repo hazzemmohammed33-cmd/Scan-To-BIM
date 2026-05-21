@@ -15,6 +15,7 @@ namespace PointCloudEngine.Classification
         Column = 5,
         Pipe = 6,
         Duct = 7,
+        [System.Obsolete("CableTray is not emitted by the geometric rule classifier; use door/opening review evidence or future MEP-specific labels.")]
         CableTray = 8,
         Clutter = 9,
         HvacCandidate = 10,

@@ -79,6 +79,9 @@ classification:
     low_horizontal_hvac_max_length_m: 2.50
     low_horizontal_hvac_max_area_m2: 2.00
     ceiling_vertical_reject_abs_normal_z: 0.45
+    ceiling_mixed_max_depth_ratio: 0.45
+    ceiling_mixed_min_point_purity: 0.35
+    ceiling_mixed_min_footprint_coverage: 0.25
     wall_assembly_plane_distance_m: 0.25
     wall_assembly_overlap_tolerance_m: 0.45
     wall_assembly_min_area_m2: 4.00
@@ -92,9 +95,15 @@ classification:
     door_panel_max_thickness_m: 0.35
     column_min_height_m: 1.60
     column_min_span_ratio: 0.65
+    column_final_min_span_ratio: 0.82
     column_max_thickness_m: 0.55
     column_min_wall_support_count: 1
     column_wall_support_distance_m: 0.55
+    column_boundary_support_enabled: true
+    post_beam_wall_min_height_m: 0.35
+    post_beam_wall_min_long_extent_m: 0.90
+    post_beam_wall_max_thickness_m: 0.40
+    post_beam_wall_min_z_ratio: 0.62
   beam:
     max_ceiling_distance_m: 0.75
     min_length_m: 1.2
@@ -110,12 +119,17 @@ classification:
     min_gap_width_m: 0.6
     max_gap_width_m: 2.4
     opening_color_contrast_min: 25.0
+    emit_window_candidates: true
+    window_color_contrast_min: 35.0
+    window_min_rgb_std_dev: 18.0
+    window_min_rgb_range: 70.0
     window_min_width_m: 0.5
     window_max_width_m: 3.0
     window_min_height_m: 0.4
     window_max_height_m: 2.0
     door_min_height_m: 1.7
     opening_wall_association_m: 0.15
+    opening_plane_offset_evidence_min_m: 0.025
     opening_min_sill_height_m: 0.4
     opening_max_sill_height_m: 1.25
     min_vertical_height_m: 0.4

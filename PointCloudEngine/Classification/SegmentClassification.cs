@@ -37,6 +37,10 @@ namespace PointCloudEngine.Classification
         public string? BeamSpanMode { get; init; }
         public IReadOnlyList<string> SpanWallCandidateIds { get; init; } = Array.Empty<string>();
         public float? ColorContrast { get; init; }
+        [JsonPropertyName("rgb_std_dev")]
+        public float? RgbStdDev { get; init; }
+        [JsonPropertyName("rgb_range")]
+        public float? RgbRange { get; init; }
         public float? PlaneOffsetM { get; init; }
         [JsonPropertyName("opening_orientation")]
         public string? OpeningOrientation { get; init; }
@@ -58,10 +62,18 @@ namespace PointCloudEngine.Classification
         public float? AssemblyAreaM2 { get; init; }
         [JsonPropertyName("assembly_support_count")]
         public int? AssemblySupportCount { get; init; }
+        [JsonPropertyName("mixed_orientation_reason")]
+        public string? MixedOrientationReason { get; init; }
+        [JsonPropertyName("ceiling_vertical_depth_ratio")]
+        public float? CeilingVerticalDepthRatio { get; init; }
+        [JsonPropertyName("ceiling_point_purity")]
+        public float? CeilingPointPurity { get; init; }
         [JsonPropertyName("column_span_ratio")]
         public float? ColumnSpanRatio { get; init; }
         [JsonPropertyName("column_support_mode")]
         public string? ColumnSupportMode { get; init; }
+        [JsonPropertyName("post_beam_wall_source_ids")]
+        public IReadOnlyList<string> PostBeamWallSourceIds { get; init; } = Array.Empty<string>();
         [JsonPropertyName("review_subtype")]
         public string? ReviewSubtype { get; init; }
         public string RuleOutcome { get; init; } = string.Empty;

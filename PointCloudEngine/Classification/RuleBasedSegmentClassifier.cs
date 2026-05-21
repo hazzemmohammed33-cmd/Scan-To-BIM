@@ -139,6 +139,11 @@ namespace PointCloudEngine.Classification
                 return Candidate(f, SegmentLabel.Floor, ConfidenceFrom(planarity, _thresholds.FloorPlanarityMin), string.Empty);
             }
 
+            if (TryMixedOrientationCeilingBlock(f, context, out ClassificationDecision? mixedCeilingDecision))
+            {
+                return mixedCeilingDecision!;
+            }
+
             if (_zBands.Ceiling.Contains(centroidZ) &&
                 !verticalCeilingReject &&
                 absNormalZ > _thresholds.HorizontalNormalZMin &&
@@ -184,6 +189,7 @@ namespace PointCloudEngine.Classification
             if (_zBands.Ceiling.ContainsWithTolerance(centroidZ, _thresholds.ZBandToleranceM) &&
                 horizontalPlane &&
                 !verticalCeilingReject &&
+                !IsMixedOrientationCeilingCandidate(f, context, out _) &&
                 !IsTinyOverheadFixtureCandidate(f, context))
             {
                 return Candidate(f, SegmentLabel.CeilingCandidate, 0.62f, "horizontal_ceiling_fragment_below_final_area_threshold");
@@ -271,6 +277,11 @@ namespace PointCloudEngine.Classification
                     "structural_context_recovered_wall_line_fragment",
                     wallLineEvidence,
                     ["classify.structural_context_pass"]);
+            }
+
+            if (TryPostBeamWallRecovery(f, context, out ClassificationDecision? postBeamWallDecision))
+            {
+                return postBeamWallDecision!;
             }
 
             if (TryBeamCandidate(f, context, out ClassificationDecision? beamDecision))
@@ -371,7 +382,8 @@ namespace PointCloudEngine.Classification
                 if (_zBands.Ceiling.ContainsWithTolerance(Safe(feature.CentroidZ), _thresholds.StructuralZBandRecoveryToleranceM) &&
                     absNormalZ >= _thresholds.StructuralHorizontalRecoveryNormalZMin &&
                     planarity >= _thresholds.StructuralCeilingRecoveryPlanarityMin &&
-                    area >= _thresholds.StructuralCeilingRecoveryMinAreaM2)
+                    area >= _thresholds.StructuralCeilingRecoveryMinAreaM2 &&
+                    !IsMixedOrientationCeilingCandidate(feature, new StructuralContext(features, walls, floors, ceilings, Array.Empty<StructuralAssembly>(), new Dictionary<int, StructuralAssembly>(), bounds, bounds.FootprintAreaM2), out _))
                 {
                     ceilings.Add(feature);
                 }
@@ -387,7 +399,7 @@ namespace PointCloudEngine.Classification
                 .GroupBy(pair => pair.Key)
                 .ToDictionary(group => group.Key, group => group.First().Value);
 
-            return new StructuralContext(walls, floors, ceilings, wallAssemblies, wallAssemblyBySegment, bounds, bounds.FootprintAreaM2);
+            return new StructuralContext(features, walls, floors, ceilings, wallAssemblies, wallAssemblyBySegment, bounds, bounds.FootprintAreaM2);
         }
 
         private IReadOnlyList<StructuralAssembly> BuildWallAssemblies(IReadOnlyList<SegmentFeatures> wallCandidates)
@@ -516,7 +528,8 @@ namespace PointCloudEngine.Classification
             out StructuralContextEvidence? evidence)
         {
             evidence = null;
-            if (IsTinyOverheadFixtureCandidate(feature, context) ||
+            if (IsMixedOrientationCeilingCandidate(feature, context, out _) ||
+                IsTinyOverheadFixtureCandidate(feature, context) ||
                 !_zBands.Ceiling.ContainsWithTolerance(Safe(feature.CentroidZ), _thresholds.StructuralZBandRecoveryToleranceM) ||
                 Math.Abs(Safe(feature.NormalZ)) < _thresholds.StructuralHorizontalRecoveryNormalZMin ||
                 Safe(feature.Planarity) < _thresholds.StructuralCeilingRecoveryPlanarityMin ||
@@ -543,7 +556,8 @@ namespace PointCloudEngine.Classification
             out ClassificationDecision? decision)
         {
             decision = null;
-            if (!IsBoundarySupportedCeilingSpan(feature, context.Bounds, out float footprintCoverage, out string boundarySupport) ||
+            if (IsMixedOrientationCeilingCandidate(feature, context, out _) ||
+                !IsBoundarySupportedCeilingSpan(feature, context.Bounds, out float footprintCoverage, out string boundarySupport) ||
                 IsTinyOverheadFixtureCandidate(feature, context))
             {
                 return false;
@@ -592,6 +606,70 @@ namespace PointCloudEngine.Classification
             return reachesCeilingBand && horizontalEnough && (roomScale || boundaryAnchored);
         }
 
+        private bool TryMixedOrientationCeilingBlock(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            if (!IsMixedOrientationCeilingCandidate(feature, context, out StructuralContextEvidence? evidence))
+            {
+                return false;
+            }
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.ReviewRequired,
+                0.57f,
+                "mixed_orientation_ceiling_wall_shell_blocked_from_ceiling_candidate",
+                evidence,
+                ["classify.structural_context_pass", "classify.mixed_orientation_split"]);
+            return true;
+        }
+
+        private bool IsMixedOrientationCeilingCandidate(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out StructuralContextEvidence? evidence)
+        {
+            evidence = null;
+            float roomHeight = RoomHeight();
+            float depthRatio = Math.Max(0f, Safe(feature.SizeZ)) / roomHeight;
+            float ceilingBandThickness = Math.Max(0.01f, _zBands.Ceiling.High - _zBands.Ceiling.Low + _thresholds.StructuralZBandRecoveryToleranceM);
+            float pointPurityProxy = Math.Clamp(ceilingBandThickness / Math.Max(0.01f, Safe(feature.SizeZ)), 0f, 1f);
+            float footprintCoverage = FootprintCoverage(feature, context);
+            bool reachesCeilingBand = Safe(feature.MaxZ) >= _zBands.Ceiling.Low - _thresholds.StructuralZBandRecoveryToleranceM;
+            bool reachesFarBelowCeiling = Safe(feature.MinZ) < _zBands.Ceiling.Low - (roomHeight * _thresholds.CeilingMixedMaxDepthRatio);
+            bool ceilingDominantNormal = Math.Abs(Safe(feature.NormalZ)) >= _thresholds.StructuralHorizontalRecoveryNormalZMin;
+            bool mixedDepth = depthRatio >= _thresholds.CeilingMixedMaxDepthRatio;
+            bool poorPurity = pointPurityProxy < _thresholds.CeilingMixedMinPointPurity;
+            bool roomScale = footprintCoverage >= _thresholds.CeilingMixedMinFootprintCoverage;
+
+            if (!reachesCeilingBand || !reachesFarBelowCeiling || !ceilingDominantNormal || !mixedDepth || !poorPurity || !roomScale)
+            {
+                return false;
+            }
+
+            evidence = ContextFor(
+                feature,
+                "classify.mixed_orientation_split",
+                "mixed_orientation_ceiling_blocked",
+                zRelation: "mixed_ceiling_wall_depth",
+                footprintCoverage: footprintCoverage,
+                roomBoundarySupport: RoomBoundarySupport(feature, context.Bounds, _thresholds.CeilingSpanBoundaryToleranceM),
+                orientation: "mixed",
+                mixedOrientationReason: "full_room_depth_with_ceiling_dominant_pca",
+                ceilingVerticalDepthRatio: depthRatio,
+                ceilingPointPurity: pointPurityProxy,
+                colorContrast: ColorContrast(feature),
+                rgbStdDev: Safe(feature.RgbStdDev),
+                rgbRange: Safe(feature.RgbRange),
+                reviewSubtype: Safe(feature.RgbRange) >= _thresholds.WindowMinRgbRange || IsCoolOrDarkGlassColor(feature)
+                    ? "opening_review"
+                    : "generic_review");
+            return true;
+        }
+
         private bool IsTinyOverheadFixtureCandidate(SegmentFeatures feature, StructuralContext context)
         {
             float footprintCoverage = FootprintCoverage(feature, context);
@@ -637,6 +715,91 @@ namespace PointCloudEngine.Classification
                 RuleOutcome = "wall_fragment_recovered_by_wall_line_support"
             };
             return true;
+        }
+
+        private bool TryPostBeamWallRecovery(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float horizontalThickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float horizontalLength = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float zRatio = (Safe(feature.MinZ) - _zBands.Floor.High) / RoomHeight();
+
+            if (Math.Abs(Safe(feature.NormalZ)) > _thresholds.WallLineFragmentNormalZAbsMax ||
+                height < _thresholds.PostBeamWallMinHeightM ||
+                horizontalThickness > _thresholds.PostBeamWallMaxThicknessM ||
+                horizontalLength < _thresholds.PostBeamWallMinLongExtentM ||
+                zRatio < _thresholds.PostBeamWallMinZRatio)
+            {
+                return false;
+            }
+
+            string boundarySupport = RoomBoundarySupport(feature, context.Bounds, _thresholds.WallLineBoundaryToleranceM);
+            StructuralContextEvidence wallEvidence = BuildWallEvidence(
+                feature,
+                context,
+                _thresholds.StructuralWallFragmentPlaneDistanceM + _thresholds.BeamCeilingSideWallDistanceM,
+                _thresholds.WallAssemblyOverlapToleranceM);
+            IReadOnlyList<string> beamSourceIds = FindNearbyBeamLikeSourceIds(feature, context);
+            bool hasWallSupport = wallEvidence.NearestWallCandidateIds.Count > 0 || boundarySupport != "none";
+
+            if (!hasWallSupport || beamSourceIds.Count == 0)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence evidence = wallEvidence with
+            {
+                StructuralContextStage = "classify.post_beam_wall_recovery",
+                RoomBoundarySupport = boundarySupport,
+                WallLineSupport = wallEvidence.NearestWallCandidateIds.Count > 0
+                    ? "post_beam_aligned_lower_wall"
+                    : "post_beam_room_boundary_line",
+                Orientation = "vertical",
+                PostBeamWallSourceIds = beamSourceIds,
+                ReviewSubtype = "generic_review",
+                RuleOutcome = "post_beam_wall_fragment_recovered"
+            };
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.WallCandidate,
+                0.63f,
+                "post_beam_wall_fragment_recovered_from_clutter",
+                evidence,
+                ["classify.structural_context_pass", "classify.post_beam_wall_recovery"]);
+            return true;
+        }
+
+        private IReadOnlyList<string> FindNearbyBeamLikeSourceIds(SegmentFeatures feature, StructuralContext context)
+        {
+            var ids = new List<string>();
+            foreach (SegmentFeatures candidate in context.AllFeatures)
+            {
+                if (candidate.SegmentIndex == feature.SegmentIndex)
+                {
+                    continue;
+                }
+
+                (float shortest, _, float longest) = SortedExtents(candidate);
+                bool beamScale = longest >= _thresholds.BeamMinLengthM &&
+                                 shortest <= _thresholds.BeamMaxCrossSectionM &&
+                                 Math.Max(0f, Safe(candidate.SizeZ)) <= _thresholds.BeamMaxDepthZM;
+                bool nearLowerEdge = Safe(candidate.MinZ) <= Safe(feature.MinZ) + _thresholds.BeamCeilingSideWallDistanceM &&
+                                     Safe(candidate.MaxZ) >= Safe(feature.MinZ) - _thresholds.BeamCeilingSideWallDistanceM;
+                bool planOverlap = RangesOverlap(feature.MinX, feature.MaxX, candidate.MinX, candidate.MaxX, _thresholds.BeamWallSpanToleranceM) ||
+                                   RangesOverlap(feature.MinY, feature.MaxY, candidate.MinY, candidate.MaxY, _thresholds.BeamWallSpanToleranceM);
+
+                if (beamScale && nearLowerEdge && planOverlap)
+                {
+                    ids.Add(SegmentId(candidate.SegmentIndex));
+                }
+            }
+
+            return ids.Distinct(StringComparer.Ordinal).Take(4).ToArray();
         }
 
         private bool IsWallLineFragmentShape(SegmentFeatures feature)
@@ -722,13 +885,19 @@ namespace PointCloudEngine.Classification
                 return false;
             }
 
-            IReadOnlyList<string> supportingWalls = FindNearbyWallSupportIds(feature, context, _thresholds.ColumnWallSupportDistanceM);
+            IReadOnlyList<string> supportingWalls = FindColumnSupportIds(feature, context);
             if (supportingWalls.Count < _thresholds.ColumnMinWallSupportCount)
             {
                 return false;
             }
 
-            string supportMode = supportingWalls.Count >= 2 ? "between_walls" : "adjacent_walls";
+            int wallSupportCount = supportingWalls.Count(id => !id.StartsWith("room_boundary:", StringComparison.Ordinal));
+            bool hasBoundarySupport = supportingWalls.Count > wallSupportCount;
+            string supportMode = wallSupportCount >= 2
+                ? "between_walls"
+                : hasBoundarySupport
+                    ? "room_boundary"
+                    : "adjacent_walls";
             StructuralContextEvidence evidence = ContextFor(
                 feature,
                 "classify.column_context_pass",
@@ -738,13 +907,14 @@ namespace PointCloudEngine.Classification
                 columnSpanRatio: spanRatio,
                 columnSupportMode: supportMode);
 
-            bool completeEnough = spanRatio >= 0.82f && supportingWalls.Count >= 2;
+            bool completeEnough = spanRatio >= _thresholds.ColumnFinalMinSpanRatio &&
+                                  supportingWalls.Count >= _thresholds.ColumnMinWallSupportCount;
             decision = Candidate(
                 feature,
                 completeEnough ? SegmentLabel.Column : SegmentLabel.ReviewRequired,
                 completeEnough ? 0.66f : 0.58f,
                 completeEnough
-                    ? "column_candidate_floor_to_ceiling_between_walls"
+                    ? "column_candidate_floor_to_ceiling_supported"
                     : "column_like_vertical_candidate_requires_review",
                 evidence,
                 ["classify.structural_context_pass", "classify.column_context_pass"]);
@@ -866,10 +1036,12 @@ namespace PointCloudEngine.Classification
             float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
             float planeOffset = wallEvidence.WallClearanceM ?? 0f;
             float colorContrast = ColorContrast(feature);
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
             bool doorPanelLike = IsDoorPanelLikeCandidate(feature);
+            bool colorOrOffsetEvidence = HasOpeningColorOrOffsetEvidence(feature, colorContrast, rgbStdDev, rgbRange, planeOffset);
             if (!doorPanelLike &&
-                colorContrast < _thresholds.OpeningColorContrastMin &&
-                colorContrast < _thresholds.DoorWindowColorDeltaMin)
+                !colorOrOffsetEvidence)
             {
                 return false;
             }
@@ -878,6 +1050,8 @@ namespace PointCloudEngine.Classification
             {
                 StructuralContextStage = "classify.opening_color_depth_review",
                 ColorContrast = colorContrast,
+                RgbStdDev = rgbStdDev,
+                RgbRange = rgbRange,
                 PlaneOffsetM = planeOffset,
                 OpeningOrientation = "vertical",
                 WallPlaneAssociation = "wall_plane_associated",
@@ -920,12 +1094,24 @@ namespace PointCloudEngine.Classification
                 zAboveFloor > _thresholds.OpeningMinSillHeightM &&
                 zAboveFloor <= _thresholds.OpeningMaxSillHeightM)
             {
+                bool strongWindowEvidence =
+                    _thresholds.EmitWindowCandidates &&
+                    (rgbStdDev >= _thresholds.WindowMinRgbStdDev || rgbRange >= _thresholds.WindowMinRgbRange || colorContrast >= _thresholds.WindowColorContrastMin) &&
+                    planeOffset <= _thresholds.OpeningWallAssociationM;
+                SegmentLabel label = strongWindowEvidence ? SegmentLabel.Window : SegmentLabel.ReviewRequired;
                 decision = Candidate(
                     feature,
-                    SegmentLabel.ReviewRequired,
-                    0.61f,
-                    "window_opening_color_or_wall_plane_offset_evidence_requires_review",
-                    evidence with { RuleOutcome = "window_opening_review" },
+                    label,
+                    strongWindowEvidence ? 0.66f : 0.61f,
+                    strongWindowEvidence
+                        ? "window_color_and_wall_plane_evidence"
+                        : "window_opening_color_or_wall_plane_offset_evidence_requires_review",
+                    evidence with
+                    {
+                        RuleOutcome = strongWindowEvidence
+                            ? "window_color_plane_candidate"
+                            : "window_opening_review"
+                    },
                     ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
                 return true;
             }
@@ -944,6 +1130,30 @@ namespace PointCloudEngine.Classification
                    width >= _thresholds.DoorPanelMinWidthM &&
                    width <= _thresholds.DoorPanelMaxWidthM &&
                    thickness <= _thresholds.DoorPanelMaxThicknessM;
+        }
+
+        private bool HasOpeningColorOrOffsetEvidence(
+            SegmentFeatures feature,
+            float colorContrast,
+            float rgbStdDev,
+            float rgbRange,
+            float planeOffset)
+        {
+            return colorContrast >= _thresholds.OpeningColorContrastMin ||
+                   colorContrast >= _thresholds.DoorWindowColorDeltaMin ||
+                   rgbStdDev >= _thresholds.WindowMinRgbStdDev ||
+                   rgbRange >= _thresholds.WindowMinRgbRange ||
+                   planeOffset >= _thresholds.OpeningPlaneOffsetEvidenceMinM ||
+                   IsCoolOrDarkGlassColor(feature);
+        }
+
+        private static bool IsCoolOrDarkGlassColor(SegmentFeatures feature)
+        {
+            float red = Safe(feature.AverageRed);
+            float green = Safe(feature.AverageGreen);
+            float blue = Safe(feature.AverageBlue);
+            float luminance = (red + green + blue) / 3f;
+            return luminance <= 95f || blue >= red + 8f || blue >= green + 8f;
         }
 
         private StructuralContextEvidence BuildWallClearanceEvidence(SegmentFeatures feature, StructuralContext context)
@@ -1068,6 +1278,24 @@ namespace PointCloudEngine.Classification
             return ids.Distinct(StringComparer.Ordinal).Take(4).ToArray();
         }
 
+        private IReadOnlyList<string> FindColumnSupportIds(SegmentFeatures feature, StructuralContext context)
+        {
+            var ids = new List<string>(FindNearbyWallSupportIds(feature, context, _thresholds.ColumnWallSupportDistanceM));
+            if (_thresholds.ColumnBoundarySupportEnabled)
+            {
+                string boundarySupport = RoomBoundarySupport(feature, context.Bounds, _thresholds.ColumnWallSupportDistanceM);
+                if (boundarySupport != "none")
+                {
+                    foreach (string side in boundarySupport.Split('|', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        ids.Add($"room_boundary:{side}");
+                    }
+                }
+            }
+
+            return ids.Distinct(StringComparer.Ordinal).Take(4).ToArray();
+        }
+
         private IReadOnlyList<string> FindCeilingSideWallLineIds(SegmentFeatures feature, StructuralContext context)
         {
             bool xDominant = Safe(feature.SizeX) >= Safe(feature.SizeY);
@@ -1117,6 +1345,11 @@ namespace PointCloudEngine.Classification
             }
 
             return Math.Clamp(footprint / roomFootprintAreaM2, 0f, 1f);
+        }
+
+        private float RoomHeight()
+        {
+            return Math.Max(0.01f, _zBands.Ceiling.Low - _zBands.Floor.High);
         }
 
         private static string RoomBoundarySupport(SegmentFeatures feature, SceneBounds bounds, float tolerance)
@@ -1203,6 +1436,8 @@ namespace PointCloudEngine.Classification
             string? beamSpanMode = null,
             IReadOnlyList<string>? spanWallIds = null,
             float? colorContrast = null,
+            float? rgbStdDev = null,
+            float? rgbRange = null,
             float? planeOffset = null,
             string? openingOrientation = null,
             string? wallPlaneAssociation = null,
@@ -1214,8 +1449,12 @@ namespace PointCloudEngine.Classification
             IReadOnlyList<string>? coplanarNeighborIds = null,
             float? assemblyAreaM2 = null,
             int? assemblySupportCount = null,
+            string? mixedOrientationReason = null,
+            float? ceilingVerticalDepthRatio = null,
+            float? ceilingPointPurity = null,
             float? columnSpanRatio = null,
             string? columnSupportMode = null,
+            IReadOnlyList<string>? postBeamWallSourceIds = null,
             string? reviewSubtype = null)
         {
             return new StructuralContextEvidence
@@ -1230,6 +1469,8 @@ namespace PointCloudEngine.Classification
                 BeamSpanMode = beamSpanMode,
                 SpanWallCandidateIds = spanWallIds ?? Array.Empty<string>(),
                 ColorContrast = colorContrast,
+                RgbStdDev = rgbStdDev,
+                RgbRange = rgbRange,
                 PlaneOffsetM = planeOffset,
                 OpeningOrientation = openingOrientation,
                 WallPlaneAssociation = wallPlaneAssociation,
@@ -1241,8 +1482,12 @@ namespace PointCloudEngine.Classification
                 CoplanarNeighborIds = coplanarNeighborIds ?? Array.Empty<string>(),
                 AssemblyAreaM2 = assemblyAreaM2,
                 AssemblySupportCount = assemblySupportCount,
+                MixedOrientationReason = mixedOrientationReason,
+                CeilingVerticalDepthRatio = ceilingVerticalDepthRatio,
+                CeilingPointPurity = ceilingPointPurity,
                 ColumnSpanRatio = columnSpanRatio,
                 ColumnSupportMode = columnSupportMode,
+                PostBeamWallSourceIds = postBeamWallSourceIds ?? Array.Empty<string>(),
                 ReviewSubtype = reviewSubtype,
                 RuleOutcome = outcome
             };
@@ -1362,6 +1607,7 @@ namespace PointCloudEngine.Classification
         }
 
         private sealed record StructuralContext(
+            IReadOnlyList<SegmentFeatures> AllFeatures,
             IReadOnlyList<SegmentFeatures> WallCandidates,
             IReadOnlyList<SegmentFeatures> FloorCandidates,
             IReadOnlyList<SegmentFeatures> CeilingCandidates,
@@ -1566,6 +1812,9 @@ namespace PointCloudEngine.Classification
         public float LowHorizontalHvacMaxLengthM { get; set; } = 2.5f;
         public float LowHorizontalHvacMaxAreaM2 { get; set; } = 2.0f;
         public float CeilingVerticalRejectNormalZAbsMax { get; set; } = 0.45f;
+        public float CeilingMixedMaxDepthRatio { get; set; } = 0.45f;
+        public float CeilingMixedMinPointPurity { get; set; } = 0.35f;
+        public float CeilingMixedMinFootprintCoverage { get; set; } = 0.25f;
         public float WallAssemblyPlaneDistanceM { get; set; } = 0.25f;
         public float WallAssemblyOverlapToleranceM { get; set; } = 0.45f;
         public float WallAssemblyMinAreaM2 { get; set; } = 4.0f;
@@ -1579,9 +1828,15 @@ namespace PointCloudEngine.Classification
         public float DoorPanelMaxThicknessM { get; set; } = 0.35f;
         public float ColumnMinHeightM { get; set; } = 1.6f;
         public float ColumnMinSpanRatio { get; set; } = 0.65f;
+        public float ColumnFinalMinSpanRatio { get; set; } = 0.82f;
         public float ColumnMaxThicknessM { get; set; } = 0.55f;
         public int ColumnMinWallSupportCount { get; set; } = 1;
         public float ColumnWallSupportDistanceM { get; set; } = 0.55f;
+        public bool ColumnBoundarySupportEnabled { get; set; } = true;
+        public float PostBeamWallMinHeightM { get; set; } = 0.35f;
+        public float PostBeamWallMinLongExtentM { get; set; } = 0.9f;
+        public float PostBeamWallMaxThicknessM { get; set; } = 0.4f;
+        public float PostBeamWallMinZRatio { get; set; } = 0.62f;
         public float HvacWallClearanceM { get; set; } = 0.35f;
         public float HvacWallOverlapToleranceM { get; set; } = 0.2f;
         public float BeamMaxCeilingDistanceM { get; set; } = 0.75f;
@@ -1593,12 +1848,17 @@ namespace PointCloudEngine.Classification
         public float BeamMinBottomDistanceAboveFloorM { get; set; } = 1.6f;
         public float BeamCeilingSideWallDistanceM { get; set; } = 0.45f;
         public float OpeningColorContrastMin { get; set; } = 25.0f;
+        public bool EmitWindowCandidates { get; set; } = true;
+        public float WindowColorContrastMin { get; set; } = 35.0f;
+        public float WindowMinRgbStdDev { get; set; } = 18.0f;
+        public float WindowMinRgbRange { get; set; } = 70.0f;
         public float WindowMinWidthM { get; set; } = 0.5f;
         public float WindowMaxWidthM { get; set; } = 3.0f;
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
+        public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;
         public float OpeningMinSillHeightM { get; set; } = 0.4f;
         public float OpeningMaxSillHeightM { get; set; } = 1.25f;
         public float OpeningMinVerticalHeightM { get; set; } = 0.4f;
@@ -1664,6 +1924,9 @@ namespace PointCloudEngine.Classification
             RequirePositive(LowHorizontalHvacMaxLengthM, nameof(LowHorizontalHvacMaxLengthM));
             RequirePositive(LowHorizontalHvacMaxAreaM2, nameof(LowHorizontalHvacMaxAreaM2));
             RequireFinite(CeilingVerticalRejectNormalZAbsMax, nameof(CeilingVerticalRejectNormalZAbsMax));
+            RequireUnitInterval(CeilingMixedMaxDepthRatio, nameof(CeilingMixedMaxDepthRatio));
+            RequireUnitInterval(CeilingMixedMinPointPurity, nameof(CeilingMixedMinPointPurity));
+            RequireUnitInterval(CeilingMixedMinFootprintCoverage, nameof(CeilingMixedMinFootprintCoverage));
             RequirePositive(WallAssemblyPlaneDistanceM, nameof(WallAssemblyPlaneDistanceM));
             RequirePositive(WallAssemblyOverlapToleranceM, nameof(WallAssemblyOverlapToleranceM));
             RequirePositive(WallAssemblyMinAreaM2, nameof(WallAssemblyMinAreaM2));
@@ -1678,10 +1941,15 @@ namespace PointCloudEngine.Classification
             RequirePositive(DoorPanelMaxThicknessM, nameof(DoorPanelMaxThicknessM));
             RequirePositive(ColumnMinHeightM, nameof(ColumnMinHeightM));
             RequireUnitInterval(ColumnMinSpanRatio, nameof(ColumnMinSpanRatio));
+            RequireUnitInterval(ColumnFinalMinSpanRatio, nameof(ColumnFinalMinSpanRatio));
             RequirePositive(ColumnMaxThicknessM, nameof(ColumnMaxThicknessM));
             if (ColumnMinWallSupportCount <= 0)
                 throw new InvalidOperationException($"{nameof(ColumnMinWallSupportCount)} must be > 0.");
             RequirePositive(ColumnWallSupportDistanceM, nameof(ColumnWallSupportDistanceM));
+            RequirePositive(PostBeamWallMinHeightM, nameof(PostBeamWallMinHeightM));
+            RequirePositive(PostBeamWallMinLongExtentM, nameof(PostBeamWallMinLongExtentM));
+            RequirePositive(PostBeamWallMaxThicknessM, nameof(PostBeamWallMaxThicknessM));
+            RequireUnitInterval(PostBeamWallMinZRatio, nameof(PostBeamWallMinZRatio));
             RequirePositive(HvacWallClearanceM, nameof(HvacWallClearanceM));
             RequirePositive(HvacWallOverlapToleranceM, nameof(HvacWallOverlapToleranceM));
             RequirePositive(BeamMaxCeilingDistanceM, nameof(BeamMaxCeilingDistanceM));
@@ -1694,6 +1962,9 @@ namespace PointCloudEngine.Classification
             RequirePositive(BeamMinBottomDistanceAboveFloorM, nameof(BeamMinBottomDistanceAboveFloorM));
             RequirePositive(BeamCeilingSideWallDistanceM, nameof(BeamCeilingSideWallDistanceM));
             RequireFinite(OpeningColorContrastMin, nameof(OpeningColorContrastMin));
+            RequireFinite(WindowColorContrastMin, nameof(WindowColorContrastMin));
+            RequireFinite(WindowMinRgbStdDev, nameof(WindowMinRgbStdDev));
+            RequireFinite(WindowMinRgbRange, nameof(WindowMinRgbRange));
             RequirePositive(WindowMinWidthM, nameof(WindowMinWidthM));
             if (!float.IsFinite(WindowMaxWidthM) || WindowMaxWidthM < WindowMinWidthM)
                 throw new InvalidOperationException($"{nameof(WindowMaxWidthM)} must be finite and >= {nameof(WindowMinWidthM)}.");
@@ -1702,6 +1973,7 @@ namespace PointCloudEngine.Classification
                 throw new InvalidOperationException($"{nameof(WindowMaxHeightM)} must be finite and >= {nameof(WindowMinHeightM)}.");
             RequirePositive(DoorMinHeightM, nameof(DoorMinHeightM));
             RequirePositive(OpeningWallAssociationM, nameof(OpeningWallAssociationM));
+            RequireFinite(OpeningPlaneOffsetEvidenceMinM, nameof(OpeningPlaneOffsetEvidenceMinM));
             RequireFinite(OpeningMinSillHeightM, nameof(OpeningMinSillHeightM));
             if (!float.IsFinite(OpeningMaxSillHeightM) || OpeningMaxSillHeightM < OpeningMinSillHeightM)
                 throw new InvalidOperationException($"{nameof(OpeningMaxSillHeightM)} must be finite and >= {nameof(OpeningMinSillHeightM)}.");
@@ -1796,6 +2068,9 @@ namespace PointCloudEngine.Classification
                 LowHorizontalHvacMaxLengthM = Classification.StructuralContext.LowHorizontalHvacMaxLengthM,
                 LowHorizontalHvacMaxAreaM2 = Classification.StructuralContext.LowHorizontalHvacMaxAreaM2,
                 CeilingVerticalRejectNormalZAbsMax = Classification.StructuralContext.CeilingVerticalRejectAbsNormalZ,
+                CeilingMixedMaxDepthRatio = Classification.StructuralContext.CeilingMixedMaxDepthRatio,
+                CeilingMixedMinPointPurity = Classification.StructuralContext.CeilingMixedMinPointPurity,
+                CeilingMixedMinFootprintCoverage = Classification.StructuralContext.CeilingMixedMinFootprintCoverage,
                 WallAssemblyPlaneDistanceM = Classification.StructuralContext.WallAssemblyPlaneDistanceM,
                 WallAssemblyOverlapToleranceM = Classification.StructuralContext.WallAssemblyOverlapToleranceM,
                 WallAssemblyMinAreaM2 = Classification.StructuralContext.WallAssemblyMinAreaM2,
@@ -1809,9 +2084,15 @@ namespace PointCloudEngine.Classification
                 DoorPanelMaxThicknessM = Classification.StructuralContext.DoorPanelMaxThicknessM,
                 ColumnMinHeightM = Classification.StructuralContext.ColumnMinHeightM,
                 ColumnMinSpanRatio = Classification.StructuralContext.ColumnMinSpanRatio,
+                ColumnFinalMinSpanRatio = Classification.StructuralContext.ColumnFinalMinSpanRatio,
                 ColumnMaxThicknessM = Classification.StructuralContext.ColumnMaxThicknessM,
                 ColumnMinWallSupportCount = Classification.StructuralContext.ColumnMinWallSupportCount,
                 ColumnWallSupportDistanceM = Classification.StructuralContext.ColumnWallSupportDistanceM,
+                ColumnBoundarySupportEnabled = Classification.StructuralContext.ColumnBoundarySupportEnabled,
+                PostBeamWallMinHeightM = Classification.StructuralContext.PostBeamWallMinHeightM,
+                PostBeamWallMinLongExtentM = Classification.StructuralContext.PostBeamWallMinLongExtentM,
+                PostBeamWallMaxThicknessM = Classification.StructuralContext.PostBeamWallMaxThicknessM,
+                PostBeamWallMinZRatio = Classification.StructuralContext.PostBeamWallMinZRatio,
                 BeamMaxCeilingDistanceM = Classification.Beam.MaxCeilingDistanceM,
                 BeamMinLengthM = Classification.Beam.MinLengthM,
                 BeamMaxCrossSectionM = Classification.Beam.MaxCrossSectionM,
@@ -1821,12 +2102,17 @@ namespace PointCloudEngine.Classification
                 BeamMinBottomDistanceAboveFloorM = Classification.Beam.MinBottomDistanceAboveFloorM,
                 BeamCeilingSideWallDistanceM = Classification.Beam.CeilingSideWallDistanceM,
                 OpeningColorContrastMin = Classification.DoorWindowReview.OpeningColorContrastMin,
+                EmitWindowCandidates = Classification.DoorWindowReview.EmitWindowCandidates,
+                WindowColorContrastMin = Classification.DoorWindowReview.WindowColorContrastMin,
+                WindowMinRgbStdDev = Classification.DoorWindowReview.WindowMinRgbStdDev,
+                WindowMinRgbRange = Classification.DoorWindowReview.WindowMinRgbRange,
                 WindowMinWidthM = Classification.DoorWindowReview.WindowMinWidthM,
                 WindowMaxWidthM = Classification.DoorWindowReview.WindowMaxWidthM,
                 WindowMinHeightM = Classification.DoorWindowReview.WindowMinHeightM,
                 WindowMaxHeightM = Classification.DoorWindowReview.WindowMaxHeightM,
                 DoorMinHeightM = Classification.DoorWindowReview.DoorMinHeightM,
                 OpeningWallAssociationM = Classification.DoorWindowReview.OpeningWallAssociationM,
+                OpeningPlaneOffsetEvidenceMinM = Classification.DoorWindowReview.OpeningPlaneOffsetEvidenceMinM,
                 OpeningMinSillHeightM = Classification.DoorWindowReview.OpeningMinSillHeightM,
                 OpeningMaxSillHeightM = Classification.DoorWindowReview.OpeningMaxSillHeightM,
                 OpeningMinVerticalHeightM = Classification.DoorWindowReview.MinVerticalHeightM
@@ -1869,12 +2155,17 @@ namespace PointCloudEngine.Classification
         public float MinGapWidthM { get; set; } = 0.6f;
         public float MaxGapWidthM { get; set; } = 2.4f;
         public float OpeningColorContrastMin { get; set; } = 25.0f;
+        public bool EmitWindowCandidates { get; set; } = true;
+        public float WindowColorContrastMin { get; set; } = 35.0f;
+        public float WindowMinRgbStdDev { get; set; } = 18.0f;
+        public float WindowMinRgbRange { get; set; } = 70.0f;
         public float WindowMinWidthM { get; set; } = 0.5f;
         public float WindowMaxWidthM { get; set; } = 3.0f;
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
+        public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;
         public float OpeningMinSillHeightM { get; set; } = 0.4f;
         public float OpeningMaxSillHeightM { get; set; } = 1.25f;
         public float MinVerticalHeightM { get; set; } = 0.4f;
@@ -1929,6 +2220,9 @@ namespace PointCloudEngine.Classification
         public float LowHorizontalHvacMaxLengthM { get; set; } = 2.5f;
         public float LowHorizontalHvacMaxAreaM2 { get; set; } = 2.0f;
         public float CeilingVerticalRejectAbsNormalZ { get; set; } = 0.45f;
+        public float CeilingMixedMaxDepthRatio { get; set; } = 0.45f;
+        public float CeilingMixedMinPointPurity { get; set; } = 0.35f;
+        public float CeilingMixedMinFootprintCoverage { get; set; } = 0.25f;
         public float WallAssemblyPlaneDistanceM { get; set; } = 0.25f;
         public float WallAssemblyOverlapToleranceM { get; set; } = 0.45f;
         public float WallAssemblyMinAreaM2 { get; set; } = 4.0f;
@@ -1942,9 +2236,15 @@ namespace PointCloudEngine.Classification
         public float DoorPanelMaxThicknessM { get; set; } = 0.35f;
         public float ColumnMinHeightM { get; set; } = 1.6f;
         public float ColumnMinSpanRatio { get; set; } = 0.65f;
+        public float ColumnFinalMinSpanRatio { get; set; } = 0.82f;
         public float ColumnMaxThicknessM { get; set; } = 0.55f;
         public int ColumnMinWallSupportCount { get; set; } = 1;
         public float ColumnWallSupportDistanceM { get; set; } = 0.55f;
+        public bool ColumnBoundarySupportEnabled { get; set; } = true;
+        public float PostBeamWallMinHeightM { get; set; } = 0.35f;
+        public float PostBeamWallMinLongExtentM { get; set; } = 0.9f;
+        public float PostBeamWallMaxThicknessM { get; set; } = 0.4f;
+        public float PostBeamWallMinZRatio { get; set; } = 0.62f;
     }
 
     public sealed class BeamRuleConfig

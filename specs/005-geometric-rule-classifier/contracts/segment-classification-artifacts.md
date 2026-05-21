@@ -51,9 +51,9 @@ Validation:
 - Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
 - US2B beam-like candidates must remain `ReviewRequired` with beam evidence; direct `Beam` labels are deferred until stronger layout/wall validation exists.
-- US2B door/window-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence; final `Door` and `Window` labels are deferred to layout opening detection.
+- Door-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence until layout validation; strong window candidates may emit `Window` when vertical wall association, plausible window dimensions, RGB spread/glass-frame evidence, and optional wall-plane offset support the label.
 - Beam-like review labels must record ceiling distance, vertical Z-depth, bottom-height/upper-room relation, span mode, and span-wall or ceiling-side wall-line evidence in `context_evidence`.
-- Door/window-like review labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
+- Door/window-like review or window labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - Learned comparison records must not override geometric-primary labels.
@@ -88,6 +88,8 @@ Supported fields:
 - `span_wall_candidate_ids`: array of wall candidate IDs used for span evidence.
 - `post_beam_wall_source_ids`: array of lower wall/beam segment IDs used for post-beam wall recovery.
 - `color_contrast`: numeric RGB/intensity contrast when used for door/window review.
+- `rgb_std_dev`: luminance spread used to detect mixed wall/glass/frame regions.
+- `rgb_range`: channel range used to detect glass/frame color variation even when average color resembles wall paint.
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`: numeric distance/offset to the associated wall plane.
 - `plane_offset_m`: numeric wall-plane inset/outset distance when available.
@@ -107,5 +109,6 @@ Rules:
 - `R G B` encodes candidate type using the deterministic palette in `*_segment_classifications.json`.
 - The XYZ file is for visual inspection only; the JSON/CSV classification artifact is authoritative.
 - `ReviewRequired` points may use subtype-specific inspection colors derived from `context_evidence.review_subtype` or `context_evidence.rule_outcome`; this does not change the authoritative JSON/CSV label.
+- Mixed-orientation inspection coloring must use point normal orientation: top-slice ceiling color is allowed only for horizontal-normal points, while vertical-normal points use wall/window/review colors.
 - Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
 - Identical inputs and configuration must produce identical candidate colors for the same labels and review subtypes.

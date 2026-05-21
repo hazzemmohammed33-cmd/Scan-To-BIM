@@ -78,12 +78,22 @@ Validated US2D office-scene smoke on 2026-05-21:
 - Result: the narrow vertical door-panel-like segment is routed to `DoorOpeningReview` with `door_panel_opening_review` evidence instead of `CableTray`.
 - Result: column-like vertical strips are routed to `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest wall candidate evidence.
 
-Known US2D visual QA failures to fix in US2E:
+Validated US2E office-scene smoke on 2026-05-21:
 
-- The blue side/window segment is an over-merged mixed wall/ceiling segment: its full-room `size_z` and visible vertical side faces must block `CeilingCandidate` despite horizontal-dominant PCA.
-- The pink column-like vertical strip has enough slenderness and floor-to-ceiling support to be promoted to `Column`; review-only routing is too conservative when adjacent wall support is partially misclassified.
-- The wall fragment above the orange beam remains generic clutter and needs post-beam wall recovery using the coplanar lower wall plane.
-- The yellow/orange door-panel strip is currently `DoorOpeningReview`, not `CableTray`, but the palette/contract must remove `CableTray` entirely to avoid future confusion.
+- Input: `D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1 - Copy.xyz`
+- Command: runner with `--output-dir .\.tmp\005-geometric-rule-classifier --write-feature-csv --run-segment-classification` plus SOR, radius-outlier, and Z conditional filtering.
+- Result: active `CableTray`, `HvacCandidate`, and `CeilingCandidate` counts are 0 for the no-HVAC office scene because the formerly blue side/window/ceiling shell is blocked as mixed orientation instead of being emitted as a ceiling candidate.
+- Result: the mixed wall/window/ceiling shell remains authoritative JSON `ReviewRequired` with `mixed_orientation_ceiling_blocked`, `ceiling_vertical_depth_ratio`, `ceiling_point_purity`, and `mixed_orientation_reason` evidence. In the inspection-only semantic XYZ, only the top slice may use ceiling-candidate color to make the split visible; the JSON/CSV label remains authoritative.
+- Result: the visible slender floor-to-ceiling strip with room-boundary support is promoted to final `Column` with `column_span_ratio`, `column_support_mode`, and support IDs.
+- Result: the upper wall fragment above the beam is recovered as `WallCandidate` with `post_beam_wall_fragment_recovered` and `post_beam_wall_source_ids` evidence instead of generic clutter.
+- Result: the narrow vertical door-panel-like segment remains `DoorOpeningReview`; no `CableTray` palette or review-subtype color is emitted.
+
+Validated US2F office-scene visual-QA expectation on 2026-05-21:
+
+- RGB spread columns `rgb_std_dev` and `rgb_range` are present in the segment feature CSV for window/glass-frame evidence.
+- Strong wall-associated window candidates may emit yellow `Window` when plausible dimensions, RGB spread/glass-frame evidence, and wall-plane association are present.
+- Mixed wall/window/ceiling review segments remain blocked from authoritative `CeilingCandidate`; in `*_semantic_candidates.xyz`, top-slice ceiling color is applied only to horizontal-normal points, while vertical-normal points use wall/window/review inspection colors.
+- A thin vertical patch on the window wall must not appear as ceiling-colored in the semantic XYZ.
 
 ## 3. E57 Ingest Smoke
 

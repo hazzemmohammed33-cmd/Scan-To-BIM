@@ -166,6 +166,8 @@ namespace PointCloudEngine.Features
                 AverageRed = ComputeAverageRed(segment.Points),
                 AverageGreen = ComputeAverageGreen(segment.Points),
                 AverageBlue = ComputeAverageBlue(segment.Points),
+                RgbStdDev = ComputeRgbStdDev(segment.Points),
+                RgbRange = ComputeRgbRange(segment.Points),
                 AverageIntensity = ComputeAverageIntensity(segment.Points),
                 HasRgb = HasRgb(segment.Points),
                 HasIntensity = HasIntensity(segment.Points),
@@ -315,6 +317,54 @@ namespace PointCloudEngine.Features
             }
 
             return count == 0 ? 0f : (float)(sum / count);
+        }
+
+        private static float ComputeRgbStdDev(IReadOnlyList<PointWithNormal> points)
+        {
+            double sum = 0.0;
+            double sumSquared = 0.0;
+            int count = 0;
+            foreach (PointWithNormal point in points)
+            {
+                if (!point.HasRgb)
+                {
+                    continue;
+                }
+
+                double luminance = (point.R!.Value + point.G!.Value + point.B!.Value) / 3.0;
+                sum += luminance;
+                sumSquared += luminance * luminance;
+                count++;
+            }
+
+            if (count == 0)
+            {
+                return 0f;
+            }
+
+            double mean = sum / count;
+            double variance = Math.Max(0.0, (sumSquared / count) - (mean * mean));
+            return (float)Math.Sqrt(variance);
+        }
+
+        private static float ComputeRgbRange(IReadOnlyList<PointWithNormal> points)
+        {
+            int min = 255;
+            int max = 0;
+            int count = 0;
+            foreach (PointWithNormal point in points)
+            {
+                if (!point.HasRgb)
+                {
+                    continue;
+                }
+
+                min = Math.Min(min, Math.Min(point.R!.Value, Math.Min(point.G!.Value, point.B!.Value)));
+                max = Math.Max(max, Math.Max(point.R!.Value, Math.Max(point.G!.Value, point.B!.Value)));
+                count++;
+            }
+
+            return count == 0 ? 0f : max - min;
         }
 
         private static float ComputeAverageIntensity(IReadOnlyList<PointWithNormal> points)

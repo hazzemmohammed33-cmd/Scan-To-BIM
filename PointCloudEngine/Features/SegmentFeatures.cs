@@ -30,6 +30,8 @@ namespace PointCloudEngine.Features
         public float AverageRed { get; init; }
         public float AverageGreen { get; init; }
         public float AverageBlue { get; init; }
+        public float RgbStdDev { get; init; }
+        public float RgbRange { get; init; }
         public float AverageIntensity { get; init; }
         public bool HasRgb { get; init; }
         public bool HasIntensity { get; init; }

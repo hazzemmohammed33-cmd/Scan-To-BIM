@@ -15,7 +15,7 @@ namespace PointCloudEngine.IO
         public static void Write(string filePath, IEnumerable<SegmentFeatures> features)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,point_count,linearity,planarity,sphericity,omnivariance,anisotropy,surface_variation,verticality,average_height,average_curvature,centroid_x,centroid_y,centroid_z,normal_z,area_m2,aabb_aspect_ratio,density_points_per_m3,average_red,average_green,average_blue,average_intensity,has_rgb,has_intensity,min_x,min_y,min_z,max_x,max_y,max_z,size_x,size_y,size_z");
+            writer.WriteLine("segment_index,point_count,linearity,planarity,sphericity,omnivariance,anisotropy,surface_variation,verticality,average_height,average_curvature,centroid_x,centroid_y,centroid_z,normal_z,area_m2,aabb_aspect_ratio,density_points_per_m3,average_red,average_green,average_blue,rgb_std_dev,rgb_range,average_intensity,has_rgb,has_intensity,min_x,min_y,min_z,max_x,max_y,max_z,size_x,size_y,size_z");
 
             foreach (SegmentFeatures feature in features)
             {
@@ -41,6 +41,8 @@ namespace PointCloudEngine.IO
                     feature.AverageRed.ToString("F6", CultureInfo.InvariantCulture),
                     feature.AverageGreen.ToString("F6", CultureInfo.InvariantCulture),
                     feature.AverageBlue.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.RgbStdDev.ToString("F6", CultureInfo.InvariantCulture),
+                    feature.RgbRange.ToString("F6", CultureInfo.InvariantCulture),
                     feature.AverageIntensity.ToString("F6", CultureInfo.InvariantCulture),
                     feature.HasRgb ? "true" : "false",
                     feature.HasIntensity ? "true" : "false",

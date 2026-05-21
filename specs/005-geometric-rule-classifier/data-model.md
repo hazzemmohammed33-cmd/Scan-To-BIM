@@ -170,7 +170,8 @@ Validation:
 - Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-wall, adjacent-wall, or room-boundary support before emitting final `Column`.
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
-- Door/window-like candidates must be vertical and wall-plane-associated, and remain review-only in US2B until layout opening detection validates final `Door` or `Window`; horizontal furniture-like planes cannot be assigned door/window labels.
+- Door/window-like candidates must be vertical and wall-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and wall-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
+- Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged wall/window/ceiling shells are never colored as ceiling.
 - Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label.
 
 ## Structural Context Record
@@ -206,6 +207,8 @@ Fields:
 - `span_wall_candidate_ids`
 - `post_beam_wall_source_ids`
 - `color_contrast`
+- `rgb_std_dev`
+- `rgb_range`
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`
 - `plane_offset_m`
@@ -228,7 +231,7 @@ Validation:
 - `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
 - `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when reviewing a beam-like candidate.
 - Deep floor-to-ceiling, overly deep, or furniture-height elongated segments must remain review/clutter and must record why beam checks failed when reviewed.
-- `opening_orientation`, `color_contrast`, wall association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing a door/window-like candidate.
+- `opening_orientation`, `color_contrast` or RGB spread fields, wall association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 
