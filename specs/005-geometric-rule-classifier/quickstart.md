@@ -50,11 +50,11 @@ For the structural-context refinement smoke, inspect the semantic XYZ and classi
 - Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
 - Dominant ceiling spans are recovered using ceiling Z-band plus room-boundary/footprint support; small lamp/fixture segments are not promoted to `CeilingCandidate` by height alone.
 - Major wall fragments around windows, beams, boards, and furniture occlusions are recovered using wall-line/thin-depth support even when per-segment planarity is weak.
-- No vertical or near-vertical segment is promoted to `CeilingCandidate`; vertical top-side fragments must route to wall, column, opening review, or clutter/review.
+- No vertical, near-vertical, or mixed full-height wall/ceiling segment is promoted to `CeilingCandidate`; vertical top-side or window/wall side fragments must be split or route to wall, column, opening review, or clutter/review.
 - Coplanar neighboring wall fragments are grouped into wall assemblies before final wall trust checks; isolated small table/furniture fragments must not survive as wall candidates without assembly support.
-- Wall fragments above beams are recovered when they are coplanar with the lower wall and share approximate wall boundaries or wall-line support.
-- Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when wall-associated; `CableTray` should remain absent in the office-scene US2 smoke unless a dedicated cable-tray MEP phase is enabled.
-- Slender floor-to-ceiling vertical strips between or adjacent to wall candidates are routed to `Column` or column review with context evidence; unsupported furniture-like verticals remain clutter/review.
+- Wall fragments above beams are recovered when they are coplanar with the lower wall and share approximate wall boundaries or wall-line support, including a post-beam retry before final clutter routing.
+- Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when wall-associated; `CableTray` must be absent from labels and inspection palette metadata.
+- Slender floor-to-ceiling vertical strips between or adjacent to wall/room-boundary support are routed to `Column` with context evidence; unsupported or incomplete verticals remain clutter/review.
 - Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
 - Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
 - Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence, but remain `ReviewRequired` in US2B. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
@@ -77,6 +77,13 @@ Validated US2D office-scene smoke on 2026-05-21:
 - Result: isolated small wall-like/table-like fragments are routed to `ReviewRequired` with `isolated_wall_fragment_rejected_by_assembly_support` and coplanar assembly evidence instead of surviving as trusted wall candidates.
 - Result: the narrow vertical door-panel-like segment is routed to `DoorOpeningReview` with `door_panel_opening_review` evidence instead of `CableTray`.
 - Result: column-like vertical strips are routed to `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest wall candidate evidence.
+
+Known US2D visual QA failures to fix in US2E:
+
+- The blue side/window segment is an over-merged mixed wall/ceiling segment: its full-room `size_z` and visible vertical side faces must block `CeilingCandidate` despite horizontal-dominant PCA.
+- The pink column-like vertical strip has enough slenderness and floor-to-ceiling support to be promoted to `Column`; review-only routing is too conservative when adjacent wall support is partially misclassified.
+- The wall fragment above the orange beam remains generic clutter and needs post-beam wall recovery using the coplanar lower wall plane.
+- The yellow/orange door-panel strip is currently `DoorOpeningReview`, not `CableTray`, but the palette/contract must remove `CableTray` entirely to avoid future confusion.
 
 ## 3. E57 Ingest Smoke
 

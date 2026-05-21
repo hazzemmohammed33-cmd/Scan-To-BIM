@@ -305,6 +305,31 @@
 
 ---
 
+## Phase 12: User Story 2E - Mixed-Orientation Split, Final Columns, and No CableTray (Priority: P1)
+
+**Goal**: Fix the remaining visual QA failures by preventing over-merged wall/window/ceiling shells from becoming ceiling candidates, promoting supported columns to purple `Column`, removing `CableTray` from all outputs, and recovering the wall fragment above the beam.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify the blue side/window segment is no longer `CeilingCandidate`, the visible column is `Column`, `CableTray` is absent from labels and palette metadata, the door-panel-like strip is door/opening review or door evidence, and the wall above the beam is `WallCandidate`/`Wall` or targeted wall-above-beam review rather than generic clutter.
+
+### Implementation for User Story 2E
+
+- [ ] T144 [P] [US2] Add mixed-orientation ceiling rejection, ceiling max Z-depth/point-purity, final-column support, and no-cabletray palette/output thresholds in `config/geometric_rules.yaml`
+- [ ] T145 [P] [US2] Extend structural context evidence with mixed-orientation split/block reason, ceiling vertical-depth ratio, ceiling point-purity, and post-beam wall recovery source IDs in `PointCloudEngine/Classification/SegmentClassification.cs`
+- [ ] T146 [US2] Implement mixed-orientation shell detection before ceiling routing, using full-room `size_z`, ceiling-band point purity or subsegment evidence, and vertical side extent checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T147 [US2] Split or block over-merged wall/window/ceiling segments so vertical side/window points cannot inherit `CeilingCandidate` color from a ceiling-dominant segment in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T148 [US2] Promote supported slender floor-to-ceiling columns to final `Column` when adjacent-wall, between-wall, or room-boundary support exists, even if one neighboring wall is still only candidate/review context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T149 [US2] Remove `CableTray` from active classifier labels, candidate palette metadata, review subtype colors, and semantic XYZ output contracts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [ ] T150 [US2] Keep cabletray-shaped narrow vertical evidence only as door/opening evidence and ensure the observed door-panel-like strip routes to `DoorOpeningReview` or later `Door` evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T151 [US2] Implement post-beam wall recovery retry for cluttered upper wall fragments using beam-adjacent lower wall plane, shared wall-line/boundary support, and coplanar assembly evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [ ] T152 [US2] Update artifact validation to fail any `CableTray` label/palette entry, any full-room-depth `CeilingCandidate`, and any supported column routed only to generic `ReviewRequired` in `ml/validate_artifacts.py`
+- [ ] T153 [US2] Update visual QA quickstart expected results for mixed-orientation ceiling split, final `Column`, no `CableTray` palette, and wall-above-beam recovery in `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T154 [US2] Run office-scene smoke validation for no mixed vertical `CeilingCandidate`, final purple `Column`, no `CableTray`, door/opening evidence, and wall-above-beam recovery using `specs/005-geometric-rule-classifier/quickstart.md`
+- [ ] T155 [US2] Update canonical architecture implementation status after US2E implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+
+**Checkpoint**: The representative office visual QA no longer has blue vertical/window walls, pink supported columns, yellow cabletray confusion, or generic-clutter upper wall fragments above the beam.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -317,7 +342,8 @@
 - **US2B Wall-First Beam and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable wall/beam/opening candidates.
 - **US2C Boundary-Supported Ceiling and Wall Recovery (Phase 10)**: depends on US2B outputs and blocks US3/US4 from consuming unreliable ceiling/wall/HVAC candidates.
 - **US2D Structural Assemblies, Columns, and Door-Panel Review (Phase 11)**: depends on US2C outputs and blocks US3/US4 from consuming vertical ceiling false positives, isolated furniture wall candidates, and door/cabletray confusion.
-- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D outputs for cleaned clouds, segments, features, and recovered structural context.
+- **US2E Mixed-Orientation Split, Final Columns, and No CableTray (Phase 12)**: depends on US2D outputs and blocks US3/US4 from consuming over-merged ceiling/wall shells, review-only supported columns, and cabletray palette/label confusion.
+- **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
 - **US6 Learned Comparison (Phase 9)**: depends on US2 classification artifacts.
@@ -331,6 +357,7 @@
 - **US2B (P1)**: required before US3/US4 so fragmented wall recovery, beam depth/span rules, and vertical opening association are corrected before layout and MEP fitting consume labels.
 - **US2C (P1)**: required before US3/US4 so dominant ceiling spans, wall-line fragments, and low-horizontal false HVAC candidates are corrected before layout and MEP fitting consume labels.
 - **US2D (P1)**: required before US3/US4 so structural assemblies, vertical ceiling rejection, column evidence, and door-panel review are corrected before layout and MEP fitting consume labels.
+- **US2E (P1)**: required before US3/US4 so mixed wall/ceiling shells, final columns, no-cabletray contracts, and wall-above-beam recovery are corrected before layout and BIM handoff consume labels.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -378,6 +405,14 @@ Task: "T133 [P] [US2] Add coplanar assembly, vertical-ceiling rejection, column 
 Task: "T134 [P] [US2] Extend structural context evidence with assembly and column fields in PointCloudEngine/Classification/SegmentClassification.cs"
 ```
 
+### User Story 2E
+
+```text
+Task: "T144 [P] [US2] Add mixed-orientation ceiling rejection and no-cabletray output thresholds in config/geometric_rules.yaml"
+Task: "T145 [P] [US2] Extend structural context evidence with mixed-orientation and post-beam wall recovery fields in PointCloudEngine/Classification/SegmentClassification.cs"
+Task: "T149 [US2] Remove CableTray from active palette/output contracts in PointCloudEngine/IO/SemanticFieldArtifactWriter.cs"
+```
+
 ---
 
 ## Implementation Strategy
@@ -395,10 +430,11 @@ Task: "T134 [P] [US2] Extend structural context evidence with assembly and colum
 3. Add US2B wall-first beam/opening correction before consuming classifier output downstream.
 4. Add US2C boundary-supported ceiling/wall recovery and low-horizontal HVAC rejection before layout/MEP consumption.
 5. Add US2D structural assembly validation, vertical ceiling rejection, column evidence, and door-panel review.
-6. Add US3 layout reconstruction from geometry.
-7. Add US5 BIM handoff and final-export gating.
-8. Add US4 MEP/HVAC candidates.
-9. Add US6 optional learned comparison safeguards.
+6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
+7. Add US3 layout reconstruction from geometry.
+8. Add US5 BIM handoff and final-export gating.
+9. Add US4 MEP/HVAC candidates.
+10. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -409,13 +445,14 @@ Task: "T134 [P] [US2] Extend structural context evidence with assembly and colum
 
 ## Summary
 
-- Total tasks: 143
+- Total tasks: 155
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
 - US2B tasks: 10
 - US2C tasks: 9
 - US2D tasks: 11
+- US2E tasks: 12
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

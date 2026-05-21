@@ -163,11 +163,11 @@ Validation:
 - Flat wall/floor/ceiling fragments, including coplanar wall patches below final wall area thresholds, must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
 - Dominant ceiling spans must use room-boundary/footprint support and ceiling Z-band evidence; small overhead fixture segments without such support must remain review/clutter rather than `CeilingCandidate`.
 - Low-planarity wall fragments around windows, beams, boards, and occluding furniture must be recoverable into `WallCandidate` when thin-depth vertical extents align to a wall line or room boundary.
-- Vertical or near-vertical segments must never be emitted as `CeilingCandidate`; ceiling candidates require horizontal orientation plus ceiling Z-band and footprint/room-boundary support.
+- Vertical, near-vertical, or mixed full-height wall/ceiling segments must never be emitted as `CeilingCandidate`; ceiling candidates require horizontal orientation, bounded ceiling-like Z-depth or point/subsegment evidence that vertical side faces were split away, plus ceiling Z-band and footprint/room-boundary support.
 - Coplanar neighboring wall/floor/ceiling fragments may be grouped into structural assemblies; final structural area/support gates apply to the assembly so isolated table/furniture fragments do not become wall/floor/ceiling candidates.
 - Wall-above-beam fragments must be recoverable when coplanar with lower wall fragments and supported by the same wall line or approximate boundary.
-- `CableTray` is not active for US2 office-scene classification; cable-tray-like narrow vertical evidence may support door/opening review only.
-- Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-wall or adjacent-wall support.
+- `CableTray` is not a supported output label, palette entry, review subtype, or BIM category for this feature; cable-tray-like narrow vertical evidence may support door/opening review or later door promotion only.
+- Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-wall, adjacent-wall, or room-boundary support before emitting final `Column`.
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
 - Door/window-like candidates must be vertical and wall-plane-associated, and remain review-only in US2B until layout opening detection validates final `Door` or `Window`; horizontal furniture-like planes cannot be assigned door/window labels.
@@ -192,15 +192,19 @@ Fields:
 - `plane_equations`
 - `z_band_relation`
 - `orientation`: `horizontal`, `vertical`, or `unknown`.
+- `mixed_orientation_reason`
+- `ceiling_vertical_depth_ratio`
+- `ceiling_point_purity`
 - `wall_clearance_m`
 - `nearest_wall_candidate_ids`
 - `column_span_ratio`
-- `column_support_mode`: `between_walls`, `adjacent_walls`, `partial_occlusion`, or `unsupported`.
+- `column_support_mode`: `between_walls`, `adjacent_walls`, `room_boundary`, `partial_occlusion`, or `unsupported`.
 - `ceiling_distance_m`
 - `beam_depth_z_m`
 - `beam_bottom_height_m`
 - `beam_span_mode`: `wall_to_wall`, `ceiling_side_wall_line`, or `missing_support`.
 - `span_wall_candidate_ids`
+- `post_beam_wall_source_ids`
 - `color_contrast`
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`
@@ -217,8 +221,9 @@ Validation:
 - Structural assembly validation must run before trusting final wall/floor/ceiling candidates where segmentation has split one element into several fragments.
 - A wall fragment above a beam may be recovered when its plane equation, wall-line support, and approximate boundary match the lower wall assembly.
 - Ceiling candidate routing must reject vertical orientation before any ceiling-height shortcut can apply.
-- Column context must record span ratio and wall support mode when a slender vertical element is routed to `Column` or column review.
-- Door/opening review may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` remains deferred in US2.
+- Mixed-orientation structural context must record why an over-merged segment was split or blocked from ceiling routing, including vertical-depth ratio or ceiling point-purity when available.
+- Column context must record span ratio and wall/boundary support mode when a slender vertical element is routed to `Column` or column review.
+- Door/opening review may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` is not emitted.
 - HVAC candidate routing must reject low horizontal furniture/floor-like patches before pipe/duct fitting.
 - `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
 - `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when reviewing a beam-like candidate.
@@ -243,6 +248,7 @@ Validation:
 - The artifact is inspection-only; JSON/CSV semantic label artifacts remain authoritative.
 - Identical input and configuration must produce identical point colors for the same labels.
 - Every color used in the XYZ output must exist in the paired palette mapping.
+- The paired palette mapping must not include `CableTray` for this feature.
 
 ## Registration Transform
 

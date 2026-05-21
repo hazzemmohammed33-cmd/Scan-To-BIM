@@ -43,11 +43,11 @@ Validation:
 - Wall/floor/ceiling structural-context recovery must run before `HvacCandidate`, `Beam`, `Door`, or `Window` refinement decisions.
 - Dominant ceiling spans may be recovered to `CeilingCandidate` using ceiling Z-band plus room-boundary/footprint support, but small overhead fixture segments must remain review/clutter.
 - Wall fragments around windows, beams, boards, and occlusions may be recovered to `WallCandidate` using thin-depth vertical extents plus wall-line/room-boundary support even when per-segment planarity is weak.
-- Vertical or near-vertical segments must not be emitted as `CeilingCandidate`; ceiling labels require horizontal orientation plus ceiling Z-band and footprint/boundary support.
+- Vertical, near-vertical, or mixed full-height wall/ceiling segments must not be emitted as `CeilingCandidate`; ceiling labels require horizontal orientation, bounded ceiling-like Z-depth or split-away vertical side evidence, plus ceiling Z-band and footprint/boundary support.
 - Coplanar neighboring structural fragments may be grouped into assemblies; final wall/floor/ceiling support gates apply to the assembly and isolated furniture/table fragments that cannot join an assembly remain clutter/review.
 - Wall-above-beam fragments may be recovered as wall candidates when they are coplanar with lower wall fragments and share approximate wall-line/boundary support.
-- `CableTray` must not be emitted by the active US2 office-scene classifier unless an explicit cable-tray MEP phase is enabled; cable-tray-like narrow vertical evidence can only support door/opening review.
-- Column-like candidates must include slender vertical geometry, floor-to-ceiling span evidence, and between-wall/adjacent-wall support before emitting `Column`; otherwise they remain `ReviewRequired` or `Clutter`.
+- `CableTray` must not be emitted as a label, review subtype, palette entry, or BIM category by this feature; cable-tray-like narrow vertical evidence can only support door/opening review or later door promotion.
+- Column-like candidates must include slender vertical geometry, floor-to-ceiling span evidence, and between-wall/adjacent-wall/room-boundary support before emitting `Column`; otherwise they remain `ReviewRequired` or `Clutter`.
 - Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by wall proximity must record nearest wall candidate IDs and clearance distance in `context_evidence`.
 - US2B beam-like candidates must remain `ReviewRequired` with beam evidence; direct `Beam` labels are deferred until stronger layout/wall validation exists.
@@ -76,13 +76,17 @@ Supported fields:
 - `coplanar_neighbor_ids`: array of segment IDs grouped into the same structural assembly.
 - `assembly_area_m2`: aggregate area used for assembly-level support checks.
 - `assembly_support_count`: aggregate point or segment support used for assembly checks.
+- `mixed_orientation_reason`: reason an over-merged segment was split or blocked from ceiling routing.
+- `ceiling_vertical_depth_ratio`: numeric ratio of segment vertical depth to floor-to-ceiling height when guarding ceiling labels.
+- `ceiling_point_purity`: numeric ratio of points or subsegment support belonging to the ceiling band when available.
 - `column_span_ratio`: numeric ratio of candidate vertical span to floor-to-ceiling height.
-- `column_support_mode`: `between_walls`, `adjacent_walls`, `partial_occlusion`, or `unsupported`.
+- `column_support_mode`: `between_walls`, `adjacent_walls`, `room_boundary`, `partial_occlusion`, or `unsupported`.
 - `ceiling_distance_m`: numeric distance used for beam candidates.
 - `beam_depth_z_m`: numeric vertical thickness/depth used to reject floor-to-ceiling or overly deep beam false positives.
 - `beam_bottom_height_m`: numeric elevation of the beam candidate bottom, used to reject furniture-height candidates.
 - `beam_span_mode`: `wall_to_wall`, `ceiling_side_wall_line`, or `missing_support`.
 - `span_wall_candidate_ids`: array of wall candidate IDs used for span evidence.
+- `post_beam_wall_source_ids`: array of lower wall/beam segment IDs used for post-beam wall recovery.
 - `color_contrast`: numeric RGB/intensity contrast when used for door/window review.
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`: numeric distance/offset to the associated wall plane.
