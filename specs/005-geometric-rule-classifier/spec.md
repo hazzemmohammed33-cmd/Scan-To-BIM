@@ -177,6 +177,8 @@ As a scan-to-BIM operator, I want to segment and classify indoor scan regions us
 18. **Given** a ceiling-dominant segment also contains a vertical wall/window side because region growing over-merged architectural surfaces, **When** classification runs, **Then** the mixed segment is split into orientation-compatible candidates or blocked from `CeilingCandidate` until the vertical points are separated.
 19. **Given** a wall fragment above a beam remains clutter after the first wall pass, **When** beam-adjacent wall recovery runs, **Then** the fragment is recovered as `WallCandidate` if it is coplanar with the wall below and shares the same wall line/boundary support.
 20. **Given** a wall/window region has strong RGB spread, glass/frame-like color evidence, plausible window dimensions, and wall-plane association or slight offset, **When** opening classification runs, **Then** it may emit `Window` with `classify.opening_color_depth_review` evidence; mixed wall/window/ceiling shells remain blocked from `CeilingCandidate` and their inspection-only XYZ colors must not mark vertical points as ceiling.
+21. **Given** visual QA is inspecting structural wall output, **When** a segment is labeled `Wall` or `WallCandidate`, **Then** both use the same wall inspection color while JSON/CSV labels preserve the promotion state for export safety.
+22. **Given** a mixed wall/window segment contains cool or dark floor-adjacent trim/strip points, **When** inspection-only window coloring runs, **Then** points below the configured sill-height guard remain wall/review colored and are not colored as `Window`.
 
 ---
 
@@ -269,6 +271,8 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - Beam-like candidates must be near the ceiling, have bounded vertical depth, have bottom elevation in the upper room band, and either span between wall candidates or run along a ceiling-side wall line; US2B must keep them review-only with context evidence until stronger layout validation exists, and elongated objects that fail ceiling/depth/span context must remain review/clutter rather than being forced to `Beam`.
 - Window/door candidates may use color contrast, wall-plane gap evidence, and slight wall-plane offset, but must be vertical wall-associated candidates with plausible opening dimensions; absence of offset alone must not block review because not all windows protrude from the wall plane.
 - Strong window candidates may use RGB spread/statistics, glass/frame color cues, plausible dimensions, and wall-plane association to emit `Window`; mixed over-merged shells may show inspection-only wall/window/ceiling point hints, but vertical point normals must never be colored as ceiling.
+- `WallCandidate` and `Wall` represent wall geometry at different promotion states; the inspection XYZ may color them identically, but JSON/CSV must keep the distinction for review and final-export gates.
+- Inspection-only window hints must satisfy a sill-height guard so low floor-adjacent strips on a window wall are not colored as windows.
 - Coplanar wall patches split by segmentation may remain separate candidates, but layout artifacts must make fragmentation visible.
 - Door, window, and stair labels must not be fabricated when geometry/color/topology evidence is insufficient; deferred or unknown is acceptable.
 - MEP/plumbing regions are candidate/review outputs unless fit support is strong enough for BIM handoff.
@@ -328,6 +332,8 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-043**: The system MUST identify column-like candidates using slender vertical geometry, floor-to-ceiling span evidence, and between-wall, adjacent-wall, or room-boundary support; supported columns MUST emit `Column`, while unsupported or furniture-like vertical segments MUST remain review/clutter.
 - **FR-044**: The system MUST detect over-merged mixed-orientation structural segments before final candidate coloring; when a segment contains both ceiling-like horizontal support and full-height wall/window side extents, it MUST be split into orientation-compatible candidates or blocked from `CeilingCandidate` until vertical points are separated.
 - **FR-045**: The inspection-only semantic XYZ split for mixed-orientation segments MUST use point normal orientation before applying ceiling color; vertical points in a mixed wall/window/ceiling segment MUST be colored as wall/window/review hints, never as ceiling or `CeilingCandidate`.
+- **FR-046**: The inspection-only semantic XYZ MUST color `Wall` and `WallCandidate` with the same wall color while preserving distinct authoritative labels and promotion states in JSON/CSV artifacts.
+- **FR-047**: The inspection-only mixed-segment window-color hint MUST apply a sill-height guard so floor-adjacent strips or base trim below plausible window height are not colored as `Window`.
 
 ### Key Entities
 
@@ -392,6 +398,8 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-034**: The representative office smoke run records zero `CeilingCandidate` segments whose `size_z` spans most of the room height or whose source points include unsplit wall/window side faces.
 - **SC-035**: The representative office smoke run recovers the wall fragment above the beam as `WallCandidate`/`Wall` or emits a targeted wall-above-beam review record with coplanar lower-wall evidence rather than generic `Clutter`.
 - **SC-036**: In the representative office smoke run, no vertical point in a mixed wall/window/ceiling segment is colored as ceiling in `*_semantic_candidates.xyz`; top-slice ceiling color is limited to horizontal-normal points, and vertical side points use wall/window/review inspection colors.
+- **SC-037**: In the representative office smoke run, `Wall` and `WallCandidate` share the same wall inspection color, while the segment classification JSON still distinguishes final `Wall` from candidate/review wall fragments.
+- **SC-038**: In the representative office smoke run, yellow window-colored points in mixed wall/window segments appear only above the sill-height guard; floor-adjacent lower strips on the window wall remain wall/review colored.
 
 ## Constitution Alignment *(mandatory)*
 

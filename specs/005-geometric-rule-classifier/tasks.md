@@ -352,6 +352,23 @@
 
 ---
 
+## Phase 14: User Story 2G - Unified Wall Visuals and Window Sill Guard (Priority: P1)
+
+**Goal**: Make wall visual QA easier by giving `Wall` and `WallCandidate` one shared wall color while preserving authoritative promotion labels, and prevent floor-adjacent trim/strips from being colored as window hints.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify `Wall`/`WallCandidate` share one wall inspection color in `*_semantic_candidates.xyz`, JSON labels remain distinct, and yellow window hints do not appear below the sill-height guard on the window wall.
+
+### Implementation for User Story 2G
+
+- [x] T165 [US2] Use a shared wall inspection RGB for `Wall` and `WallCandidate` while preserving distinct JSON labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T166 [US2] Add a sill-height guard for mixed-segment window point coloring so floor-adjacent strips remain wall/review colored in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T167 [US2] Update spec, plan, data model, contracts, quickstart, and canonical architecture for shared wall visual color and window sill guard
+- [x] T168 [US2] Run office-scene smoke validation for shared wall color, preserved wall labels, and no floor-adjacent window-colored strip using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA reads walls as one wall category, while downstream artifacts still retain candidate/final promotion safety.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -366,6 +383,7 @@
 - **US2D Structural Assemblies, Columns, and Door-Panel Review (Phase 11)**: depends on US2C outputs and blocks US3/US4 from consuming vertical ceiling false positives, isolated furniture wall candidates, and door/cabletray confusion.
 - **US2E Mixed-Orientation Split, Final Columns, and No CableTray (Phase 12)**: depends on US2D outputs and blocks US3/US4 from consuming over-merged ceiling/wall shells, review-only supported columns, and cabletray palette/label confusion.
 - **US2F Window-Aware Wall Review and Vertical-Safe Mixed Coloring (Phase 13)**: depends on US2E outputs and blocks US3/US4 from consuming window-wall review gaps or inspection artifacts where vertical wall/window points appear as ceiling.
+- **US2G Unified Wall Visuals and Window Sill Guard (Phase 14)**: depends on US2F outputs and blocks visual QA confusion between wall labels and false low window-colored strips.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -382,6 +400,7 @@
 - **US2D (P1)**: required before US3/US4 so structural assemblies, vertical ceiling rejection, column evidence, and door-panel review are corrected before layout and MEP fitting consume labels.
 - **US2E (P1)**: required before US3/US4 so mixed wall/ceiling shells, final columns, no-cabletray contracts, and wall-above-beam recovery are corrected before layout and BIM handoff consume labels.
 - **US2F (P1)**: required before US3/US4 so window-bearing wall evidence and vertical-safe mixed coloring are corrected before layout and BIM handoff consume labels.
+- **US2G (P1)**: required before US3/US4 so inspection artifacts show wall geometry consistently without losing authoritative candidate/final wall labels.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -456,10 +475,11 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 5. Add US2D structural assembly validation, vertical ceiling rejection, column evidence, and door-panel review.
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
-8. Add US3 layout reconstruction from geometry.
-9. Add US5 BIM handoff and final-export gating.
-10. Add US4 MEP/HVAC candidates.
-11. Add US6 optional learned comparison safeguards.
+8. Add US2G unified wall visuals and window sill guard.
+9. Add US3 layout reconstruction from geometry.
+10. Add US5 BIM handoff and final-export gating.
+11. Add US4 MEP/HVAC candidates.
+12. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -470,7 +490,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 164
+- Total tasks: 168
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -479,6 +499,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2D tasks: 11
 - US2E tasks: 12
 - US2F tasks: 9
+- US2G tasks: 4
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

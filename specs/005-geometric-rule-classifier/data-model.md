@@ -172,7 +172,8 @@ Validation:
 - Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
 - Door/window-like candidates must be vertical and wall-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and wall-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
 - Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged wall/window/ceiling shells are never colored as ceiling.
-- Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label.
+- Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `Wall` and `WallCandidate` may share the same inspection color while retaining distinct labels and promotion states.
+- Inspection-only window hints in mixed segments must apply a sill-height guard so low floor-adjacent strips are not colored as `Window`.
 
 ## Structural Context Record
 
@@ -251,6 +252,7 @@ Validation:
 - The artifact is inspection-only; JSON/CSV semantic label artifacts remain authoritative.
 - Identical input and configuration must produce identical point colors for the same labels.
 - Every color used in the XYZ output must exist in the paired palette mapping.
+- Multiple labels may intentionally share one inspection RGB color when documented, such as `Wall` and `WallCandidate`.
 - The paired palette mapping must not include `CableTray` for this feature.
 
 ## Registration Transform

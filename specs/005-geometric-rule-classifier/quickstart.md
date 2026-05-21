@@ -95,6 +95,11 @@ Validated US2F office-scene visual-QA expectation on 2026-05-21:
 - Mixed wall/window/ceiling review segments remain blocked from authoritative `CeilingCandidate`; in `*_semantic_candidates.xyz`, top-slice ceiling color is applied only to horizontal-normal points, while vertical-normal points use wall/window/review inspection colors.
 - A thin vertical patch on the window wall must not appear as ceiling-colored in the semantic XYZ.
 
+Validated US2G visual-QA expectation on 2026-05-21:
+
+- `Wall` and `WallCandidate` share the same wall inspection color in `*_semantic_candidates.xyz`, while the JSON/CSV labels remain distinct for promotion/export safety.
+- Window-colored hints in mixed wall/window segments are suppressed near the segment bottom; floor-adjacent lower strips on the window wall should remain wall/review colored rather than yellow.
+
 ## 3. E57 Ingest Smoke
 
 When an E57 sample is available:

@@ -21,6 +21,8 @@ The follow-up correction is mixed-orientation-first. Visual QA showed a large se
 
 The current visual-QA correction is window-aware. A wall with a large window may have weak wall support because glass/frame points change the color distribution and sit slightly off the wall plane. The classifier therefore records RGB spread statistics, allows strong wall-associated window candidates to emit `Window`, and keeps mixed wall/window/ceiling shells blocked from `CeilingCandidate`. The inspection-only mixed-segment XYZ split must use point normals: only horizontal top-slice points may receive ceiling color, while vertical side points use wall/window/review colors.
 
+The next visual-QA correction keeps semantic safety while reducing visual clutter. `Wall` and `WallCandidate` remain distinct authoritative JSON/CSV labels because they carry different promotion/export meanings, but they use one shared wall color in the inspection XYZ. Window-colored hints in mixed wall/window segments also apply a sill-height guard so cool/dark base strips near the floor are not displayed as windows.
+
 Visual QA color changes alone do not create or remove semantic categories. JSON/CSV labels remain authoritative. The inspection-only `*_semantic_candidates.xyz` may use `context_evidence.rule_outcome` or an equivalent review subtype to color `ReviewRequired` segments differently for beam-like review, opening review, HVAC downgrades, and generic review. Explicit label-contract changes, such as removing `CableTray`, must be reflected in spec, validation, palette metadata, and artifacts together.
 
 ## Technical Context
@@ -149,6 +151,8 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Door/window routing must require vertical wall-plane association, expected width/height/sill bands, and color/gap/offset evidence; strong RGB/plane-supported window candidates may emit `Window`, while door candidates remain review-only until layout opening detection. Horizontal furniture-like planes cannot become door/window candidates.
 - RGB features include average channel values plus RGB spread statistics so glass/frame color variation can be detected even when a wall/window segment has a beige average color.
 - Visual QA palette changes are inspection-only. They may use context evidence to color review subtypes differently while preserving authoritative JSON/CSV labels. Mixed-orientation point coloring must check point normals so vertical wall/window points are not colored as ceiling.
+- Wall and wall-candidate inspection colors are unified for visual QA, but their labels remain separate so later BIM export can distinguish final walls from review/candidate wall fragments.
+- Mixed-segment window coloring requires a minimum height above the segment bottom to avoid marking base trim or floor-adjacent strips as windows.
 - Multi-scan registration is in scope; reference-model alignment is deferred.
 - MEP/HVAC stays candidate/review gated, using cylinder, centerline, cross-section slice, joint, and duct profile rules.
 - Early HVAC candidate routing must reject architectural planes, low horizontal furniture/floor-like patches, and isolated short blocks by requiring duct/pipe-like extents and default horizontal-run bias before the dedicated MEP fitting stage runs.

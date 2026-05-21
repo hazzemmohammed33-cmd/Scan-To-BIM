@@ -56,6 +56,7 @@ Validation:
 - Door/window-like review or window labels must record vertical wall association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
+- `Wall` and `WallCandidate` may intentionally share one wall inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
 - Learned comparison records must not override geometric-primary labels.
 
 ## `context_evidence`
@@ -110,5 +111,6 @@ Rules:
 - The XYZ file is for visual inspection only; the JSON/CSV classification artifact is authoritative.
 - `ReviewRequired` points may use subtype-specific inspection colors derived from `context_evidence.review_subtype` or `context_evidence.rule_outcome`; this does not change the authoritative JSON/CSV label.
 - Mixed-orientation inspection coloring must use point normal orientation: top-slice ceiling color is allowed only for horizontal-normal points, while vertical-normal points use wall/window/review colors.
+- Mixed-orientation window-color hints must be suppressed below the sill-height guard so floor-adjacent strips remain wall/review colored.
 - Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
 - Identical inputs and configuration must produce identical candidate colors for the same labels and review subtypes.
