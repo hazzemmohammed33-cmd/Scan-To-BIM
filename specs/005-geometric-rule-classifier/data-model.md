@@ -157,36 +157,38 @@ Validation:
 - Geometric-primary mode must promote geometric labels for handoff.
 - Learned comparison output cannot override final geometric labels.
 - Unknown, clutter, review/deferred, and low-confidence states must be explicit.
-- `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` are valid review/candidate labels for fragmented architectural planes that should not be forced to final structural labels or misrouted to MEP/HVAC.
+- `FinishSurfaceCandidate`, `FloorCandidate`, and `CeilingCandidate` are valid review/candidate labels for fragmented visible architectural surfaces that should not be forced to hidden-structure labels or misrouted to MEP/HVAC.
 - `HvacCandidate` requires duct/pipe-like extent checks, default horizontal-run bias, and must not be assigned to large architectural planes or isolated short fixture-like blocks.
-- Structural context must be computed before HVAC, beam, and opening refinements so recovered wall/floor/ceiling candidates can prevent false MEP/beam/window labels.
-- Flat wall/floor/ceiling fragments, including coplanar wall patches below final wall area thresholds, must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
+- Finish-surface context must be computed before HVAC/opening refinements so recovered finish/floor/ceiling candidates can prevent false MEP/window labels.
+- Flat finish/floor/ceiling fragments, including coplanar finish-surface patches below final area thresholds, must be recoverable from generic clutter into architectural candidate labels when geometry and scene context support it.
 - Dominant ceiling spans must use room-boundary/footprint support and ceiling Z-band evidence; small overhead fixture segments without such support must remain review/clutter rather than `CeilingCandidate`.
-- Low-planarity wall fragments around windows, beams, boards, and occluding furniture must be recoverable into `WallCandidate` when thin-depth vertical extents align to a wall line or room boundary.
-- Vertical, near-vertical, or mixed full-height wall/ceiling segments must never be emitted as `CeilingCandidate`; ceiling candidates require horizontal orientation, bounded ceiling-like Z-depth or point/subsegment evidence that vertical side faces were split away, plus ceiling Z-band and footprint/room-boundary support.
-- Coplanar neighboring wall/floor/ceiling fragments may be grouped into structural assemblies; final structural area/support gates apply to the assembly so isolated table/furniture fragments do not become wall/floor/ceiling candidates.
-- Wall-above-beam fragments must be recoverable when coplanar with lower wall fragments and supported by the same wall line or approximate boundary.
+- Low-planarity finish fragments around windows, openings, boards, and occluding furniture must be recoverable into `FinishSurfaceCandidate` when thin-depth vertical extents align to a nearby finish plane or room boundary.
+- Active `Beam` and `Column` semantic promotion is retired for this phase; beam-like and column-like geometry can only emit `FinishSurface`/`FinishSurfaceCandidate` when visible finish-plane evidence passes, otherwise it remains clutter/review.
+- Horizontal finish faces above door/opening frames and below the ceiling band are finish candidates when planar and associated with an adjacent finish/opening span.
+- Vertical, near-vertical, or mixed full-height finish/ceiling segments must never be emitted as `CeilingCandidate`; ceiling candidates require horizontal orientation, bounded ceiling-like Z-depth or point/subsegment evidence that vertical side faces were split away, plus ceiling Z-band and footprint/room-boundary support.
+- Coplanar neighboring finish/floor/ceiling fragments may be grouped into assemblies; final area/support gates apply to the assembly so isolated table/furniture fragments do not become finish/floor/ceiling candidates.
+- Upper finish fragments above beam-like obstructions must be recoverable when coplanar with lower finish fragments and supported by the same finish line or approximate boundary.
 - `CableTray` is not a supported output label, palette entry, review subtype, or BIM category for this feature; cable-tray-like narrow vertical evidence may support door/opening review or later door promotion only.
-- Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-wall, adjacent-wall, or room-boundary support before emitting final `Column`.
+- Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-finish, adjacent-finish, or room-boundary support before emitting `FinishSurfaceCandidate`; active `Column` output is retired.
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
-- Beam-like candidates remain review-only in US2B even when beam checks pass; direct `Beam` labeling is deferred until stronger layout/wall validation exists.
-- Door/window-like candidates must be vertical and wall-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and wall-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
-- Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged wall/window/ceiling shells are never colored as ceiling.
-- Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `Wall` and `WallCandidate` may share the same inspection color while retaining distinct labels and promotion states.
+- Beam-like candidates remain review/clutter unless visible finish-surface evidence passes; active `Beam` output is retired.
+- Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
+- Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged finish/window/ceiling shells are never colored as ceiling.
+- Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `FinishSurface` and `FinishSurfaceCandidate` may share the same inspection color while retaining distinct labels and promotion states.
 - Inspection-only window hints in mixed segments must apply a sill-height guard so low floor-adjacent strips are not colored as `Window`.
 
-## Structural Context Record
+## Finish/Structural Context Record
 
 Fields:
 
 - `structural_context_id`
 - `source_segment_ids`
-- `recovered_wall_candidate_ids`
+- `recovered_finish_candidate_ids`
 - `recovered_floor_candidate_ids`
 - `recovered_ceiling_candidate_ids`
 - `room_boundary_support`
 - `footprint_coverage_ratio`
-- `wall_line_support`
+- `finish_line_support`
 - `coplanar_assembly_id`
 - `coplanar_neighbor_ids`
 - `assembly_area_m2`
@@ -198,20 +200,20 @@ Fields:
 - `ceiling_vertical_depth_ratio`
 - `ceiling_point_purity`
 - `wall_clearance_m`
-- `nearest_wall_candidate_ids`
+- `nearest_finish_candidate_ids`
 - `column_span_ratio`
-- `column_support_mode`: `between_walls`, `adjacent_walls`, `room_boundary`, `partial_occlusion`, or `unsupported`.
+- `column_support_mode`: `between_finishes`, `adjacent_finishes`, `room_boundary`, `partial_occlusion`, or `unsupported`.
 - `ceiling_distance_m`
 - `beam_depth_z_m`
 - `beam_bottom_height_m`
 - `beam_span_mode`: `wall_to_wall`, `ceiling_side_wall_line`, or `missing_support`.
-- `span_wall_candidate_ids`
-- `post_beam_wall_source_ids`
+- `span_finish_candidate_ids`
+- `post_beam_finish_source_ids`
 - `color_contrast`
 - `rgb_std_dev`
 - `rgb_range`
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
-- `wall_plane_association_m`
+- `finish_plane_association_m`
 - `plane_offset_m`
 - `review_subtype`: optional inspection-only subtype such as `beam_like_review`, `opening_review`, `hvac_downgrade`, or `generic_review`.
 - `method_ids`
@@ -219,20 +221,20 @@ Fields:
 Validation:
 
 - Context records must be deterministic for identical input/configuration.
-- Wall/floor/ceiling recovery must run before HVAC wall-clearance, beam span, and opening review rules.
+- Finish/floor/ceiling recovery must run before HVAC clearance, beam-like span, and opening review rules.
 - Ceiling recovery requires ceiling Z-band plus footprint/room-boundary support for dominant spans; tiny overhead fixtures must not become ceiling candidates by height alone.
-- Wall fragment recovery may accept weak per-segment planarity when the segment is thin, vertical, and supported by wall-line or room-boundary context.
-- Structural assembly validation must run before trusting final wall/floor/ceiling candidates where segmentation has split one element into several fragments.
-- A wall fragment above a beam may be recovered when its plane equation, wall-line support, and approximate boundary match the lower wall assembly.
+- Finish fragment recovery may accept weak per-segment planarity when the segment is thin, vertical, and supported by finish-line or room-boundary context.
+- Assembly validation must run before trusting final finish/floor/ceiling candidates where segmentation has split one visible element into several fragments.
+- A finish fragment above a beam-like obstruction may be recovered when its plane equation, finish-line support, and approximate boundary match the lower finish assembly.
 - Ceiling candidate routing must reject vertical orientation before any ceiling-height shortcut can apply.
-- Mixed-orientation structural context must record why an over-merged segment was split or blocked from ceiling routing, including vertical-depth ratio or ceiling point-purity when available.
-- Column context must record span ratio and wall/boundary support mode when a slender vertical element is routed to `Column` or column review.
+- Mixed-orientation context must record why an over-merged segment was split or blocked from ceiling routing, including vertical-depth ratio or ceiling point-purity when available.
+- Column-like context must record span ratio and finish/boundary support mode when a slender vertical element is routed to `FinishSurfaceCandidate` or review.
 - Door/opening review may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` is not emitted.
 - HVAC candidate routing must reject low horizontal furniture/floor-like patches before pipe/duct fitting.
-- `wall_clearance_m` is required when rejecting or downgrading a wall-adjacent `HvacCandidate`.
-- `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/wall-line evidence are required when reviewing a beam-like candidate.
+- `wall_clearance_m` is retained as the historical field name and is required when rejecting or downgrading a finish-adjacent `HvacCandidate`.
+- `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/finish-line evidence are required when reviewing a beam-like candidate.
 - Deep floor-to-ceiling, overly deep, or furniture-height elongated segments must remain review/clutter and must record why beam checks failed when reviewed.
-- `opening_orientation`, `color_contrast` or RGB spread fields, wall association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
+- `opening_orientation`, `color_contrast` or RGB spread fields, finish association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 
@@ -252,7 +254,7 @@ Validation:
 - The artifact is inspection-only; JSON/CSV semantic label artifacts remain authoritative.
 - Identical input and configuration must produce identical point colors for the same labels.
 - Every color used in the XYZ output must exist in the paired palette mapping.
-- Multiple labels may intentionally share one inspection RGB color when documented, such as `Wall` and `WallCandidate`.
+- Multiple labels may intentionally share one inspection RGB color when documented, such as `FinishSurface` and `FinishSurfaceCandidate`.
 - The paired palette mapping must not include `CableTray` for this feature.
 
 ## Ground Truth Scene

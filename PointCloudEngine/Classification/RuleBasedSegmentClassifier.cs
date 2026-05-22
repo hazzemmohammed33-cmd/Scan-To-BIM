@@ -228,17 +228,17 @@ namespace PointCloudEngine.Classification
                 IReadOnlyList<string>? methods = supportedWallAssembly == null
                     ? null
                     : ["classify.structural_context_pass", "classify.coplanar_structural_assembly"];
-                return Candidate(f, SegmentLabel.Wall, ConfidenceFrom(planarity, _thresholds.WallPlanarityMin), string.Empty, evidence, methods);
+                return Candidate(f, SegmentLabel.FinishSurface, ConfidenceFrom(planarity, _thresholds.WallPlanarityMin), string.Empty, evidence, methods);
             }
 
             if (verticalPlane && f.SizeZ >= _thresholds.PartialWallMinHeightM)
             {
                 return Candidate(
                     f,
-                    SegmentLabel.WallCandidate,
+                    SegmentLabel.FinishSurfaceCandidate,
                     0.62f,
-                    "vertical_wall_fragment_below_final_height_threshold",
-                    supportedWallAssembly == null ? null : BuildAssemblyEvidence(f, supportedWallAssembly, "wall_fragment_supported_by_coplanar_assembly"),
+                    "vertical_finish_surface_fragment_below_final_height_threshold",
+                    supportedWallAssembly == null ? null : BuildAssemblyEvidence(f, supportedWallAssembly, "finish_surface_fragment_supported_by_coplanar_assembly"),
                     supportedWallAssembly == null ? null : ["classify.structural_context_pass", "classify.coplanar_structural_assembly"]);
             }
 
@@ -246,12 +246,12 @@ namespace PointCloudEngine.Classification
             {
                 return Candidate(
                     f,
-                    SegmentLabel.WallCandidate,
+                    SegmentLabel.FinishSurfaceCandidate,
                     0.66f,
-                    "structural_context_recovered_wall_fragment",
+                    "structural_context_recovered_finish_surface_fragment",
                     supportedWallAssembly == null
-                        ? ContextFor(f, "classify.structural_context_pass", "wall_recovered", orientation: OrientationFor(f))
-                        : BuildAssemblyEvidence(f, supportedWallAssembly, "wall_recovered_by_coplanar_assembly"),
+                        ? ContextFor(f, "classify.structural_context_pass", "finish_surface_recovered", orientation: OrientationFor(f))
+                        : BuildAssemblyEvidence(f, supportedWallAssembly, "finish_surface_recovered_by_coplanar_assembly"),
                     supportedWallAssembly == null
                         ? ["classify.structural_context_pass"]
                         : ["classify.structural_context_pass", "classify.coplanar_structural_assembly"]);
@@ -261,9 +261,9 @@ namespace PointCloudEngine.Classification
             {
                 return Candidate(
                     f,
-                    SegmentLabel.WallCandidate,
+                    SegmentLabel.FinishSurfaceCandidate,
                     0.63f,
-                    "structural_context_recovered_coplanar_wall_fragment",
+                    "structural_context_recovered_coplanar_finish_surface_fragment",
                     wallFragmentEvidence,
                     ["classify.structural_context_pass"]);
             }
@@ -272,9 +272,9 @@ namespace PointCloudEngine.Classification
             {
                 return Candidate(
                     f,
-                    SegmentLabel.WallCandidate,
+                    SegmentLabel.FinishSurfaceCandidate,
                     0.64f,
-                    "structural_context_recovered_wall_line_fragment",
+                    "structural_context_recovered_finish_surface_line_fragment",
                     wallLineEvidence,
                     ["classify.structural_context_pass"]);
             }
@@ -282,6 +282,11 @@ namespace PointCloudEngine.Classification
             if (TryPostBeamWallRecovery(f, context, out ClassificationDecision? postBeamWallDecision))
             {
                 return postBeamWallDecision!;
+            }
+
+            if (TryHorizontalFinishSurfaceAboveOpening(f, context, out ClassificationDecision? horizontalFinishDecision))
+            {
+                return horizontalFinishDecision!;
             }
 
             if (TryBeamCandidate(f, context, out ClassificationDecision? beamDecision))
@@ -766,11 +771,72 @@ namespace PointCloudEngine.Classification
 
             decision = Candidate(
                 feature,
-                SegmentLabel.WallCandidate,
+                SegmentLabel.FinishSurfaceCandidate,
                 0.63f,
-                "post_beam_wall_fragment_recovered_from_clutter",
+                "upper_finish_surface_fragment_recovered_from_clutter",
                 evidence,
                 ["classify.structural_context_pass", "classify.post_beam_wall_recovery"]);
+            return true;
+        }
+
+        private bool TryHorizontalFinishSurfaceAboveOpening(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            float absNormalZ = Math.Abs(Safe(feature.NormalZ));
+            if (absNormalZ < 0.65f)
+            {
+                return false;
+            }
+
+            float heightAboveFloor = Safe(feature.CentroidZ) - _zBands.Floor.High;
+            float ceilingClearance = _zBands.Ceiling.Low - Safe(feature.MaxZ);
+            if (heightAboveFloor < 1.75f ||
+                ceilingClearance < _thresholds.ZBandToleranceM ||
+                ceilingClearance > _thresholds.BeamMaxCeilingDistanceM)
+            {
+                return false;
+            }
+
+            (float shortest, float middle, float longest) = SortedExtents(feature);
+            if (longest < 0.45f ||
+                middle < 0.08f ||
+                Math.Max(0f, Safe(feature.AreaM2)) < 0.04f ||
+                Safe(feature.Planarity) < 0.05f)
+            {
+                return false;
+            }
+
+            IReadOnlyList<string> nearbyFinishSurfaces = FindNearbyWallSupportIds(
+                feature,
+                context,
+                _thresholds.BeamCeilingSideWallDistanceM);
+            if (nearbyFinishSurfaces.Count == 0)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence evidence = ContextFor(
+                feature,
+                "classify.structural_context_pass",
+                "horizontal_finish_surface_above_opening_recovered",
+                nearestWallIds: nearbyFinishSurfaces,
+                orientation: "horizontal",
+                ceilingDistance: ceilingClearance,
+                beamDepthZ: Math.Max(0f, Safe(feature.SizeZ)),
+                beamBottomHeight: Safe(feature.MinZ),
+                beamSpanMode: "visible_finish_surface",
+                spanWallIds: nearbyFinishSurfaces);
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.FinishSurfaceCandidate,
+                Math.Clamp(0.60f + Safe(feature.Planarity) * 0.18f, 0.60f, 0.78f),
+                "horizontal_finish_surface_above_opening_recovered",
+                evidence,
+                ["classify.structural_context_pass", "classify.beam_span_ceiling_context"]);
             return true;
         }
 
@@ -911,10 +977,10 @@ namespace PointCloudEngine.Classification
                                   supportingWalls.Count >= _thresholds.ColumnMinWallSupportCount;
             decision = Candidate(
                 feature,
-                completeEnough ? SegmentLabel.Column : SegmentLabel.ReviewRequired,
-                completeEnough ? 0.66f : 0.58f,
+                completeEnough ? SegmentLabel.FinishSurfaceCandidate : SegmentLabel.ReviewRequired,
+                completeEnough ? 0.64f : 0.58f,
                 completeEnough
-                    ? "column_candidate_floor_to_ceiling_supported"
+                    ? "vertical_finish_surface_strip_supported_by_wall_context"
                     : "column_like_vertical_candidate_requires_review",
                 evidence,
                 ["classify.structural_context_pass", "classify.column_context_pass"]);

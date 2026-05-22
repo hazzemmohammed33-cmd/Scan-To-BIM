@@ -43,30 +43,30 @@ Expected artifacts:
 
 The semantic candidate XYZ uses `X Y Z R G B` where RGB encodes candidate type from the deterministic palette recorded in the segment classification artifact. The JSON/CSV classification artifact remains the authoritative label source.
 
-Visual QA should confirm that broad horizontal/vertical planes are not colored as `HvacCandidate`. Fragmented architectural surfaces should appear as final structural labels when enough support exists, or as `FloorCandidate`, `CeilingCandidate`, `WallCandidate`, `ReviewRequired`, or `Clutter` when they are not yet safe to promote.
+Visual QA should confirm that broad horizontal/vertical planes are not colored as `HvacCandidate`. Fragmented architectural surfaces should appear as final visible-surface labels when enough support exists, or as `FloorCandidate`, `CeilingCandidate`, `FinishSurfaceCandidate`, `ReviewRequired`, or `Clutter` when they are not yet safe to promote.
 
-For the structural-context refinement smoke, inspect the semantic XYZ and classification JSON for these checks:
+For the finish/structural-context refinement smoke, inspect the semantic XYZ and classification JSON for these checks:
 
-- Obvious flat wall/floor fragments, including coplanar wall patches below final wall thresholds, are recovered from generic `Clutter` into wall/floor/ceiling candidate states when scene context supports them.
+- Obvious flat finish/floor fragments, including coplanar finish patches below final thresholds, are recovered from generic `Clutter` into finish/floor/ceiling candidate states when scene context supports them.
 - Dominant ceiling spans are recovered using ceiling Z-band plus room-boundary/footprint support; small lamp/fixture segments are not promoted to `CeilingCandidate` by height alone.
-- Major wall fragments around windows, beams, boards, and furniture occlusions are recovered using wall-line/thin-depth support even when per-segment planarity is weak.
-- No vertical, near-vertical, or mixed full-height wall/ceiling segment is promoted to `CeilingCandidate`; vertical top-side or window/wall side fragments must be split or route to wall, column, opening review, or clutter/review.
-- Coplanar neighboring wall fragments are grouped into wall assemblies before final wall trust checks; isolated small table/furniture fragments must not survive as wall candidates without assembly support.
-- Wall fragments above beams are recovered when they are coplanar with the lower wall and share approximate wall boundaries or wall-line support, including a post-beam retry before final clutter routing.
-- Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when wall-associated; `CableTray` must be absent from labels and inspection palette metadata.
-- Slender floor-to-ceiling vertical strips between or adjacent to wall/room-boundary support are routed to `Column` with context evidence; unsupported or incomplete verticals remain clutter/review.
-- Wall-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
+- Major finish fragments around windows, beams, boards, and furniture occlusions are recovered using finish-line/thin-depth support even when per-segment planarity is weak.
+- No vertical, near-vertical, or mixed full-height finish/ceiling segment is promoted to `CeilingCandidate`; vertical top-side or window/finish side fragments must be split or route to finish surface, opening review, or clutter/review.
+- Coplanar neighboring finish fragments are grouped into assemblies before final finish trust checks; isolated small table/furniture fragments must not survive as finish candidates without assembly support.
+- Finish fragments above beam-like obstructions are recovered when they are coplanar with the lower finish surface and share approximate boundaries or finish-line support, including a retry before final clutter routing.
+- Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when finish-associated; `CableTray` must be absent from labels and inspection palette metadata.
+- Slender floor-to-ceiling vertical strips between or adjacent to finish/room-boundary support are routed to `FinishSurfaceCandidate` when visible finish evidence passes; unsupported or incomplete verticals remain clutter/review.
+- Finish-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
 - Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
-- Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and wall-to-wall or ceiling-side wall-line span evidence, but remain `ReviewRequired` in US2B. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
-- Door/window-like review candidates include vertical wall association plus color/intensity contrast, opening-size evidence, or optional wall-plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` in US2B. Horizontal flat furniture-like surfaces must not become door/window candidates.
+- Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and finish-surface span evidence, but remain `ReviewRequired`/`Clutter` unless visible finish evidence passes. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
+- Door/window-like review candidates include vertical finish association plus color/intensity contrast, opening-size evidence, or optional plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` until layout validation. Horizontal flat furniture-like surfaces must not become door/window candidates.
 - Review subtype colors in `*_semantic_candidates.xyz` are inspection-only. Confirm the paired JSON/CSV label remains authoritative and records the context evidence explaining subtype colors.
 
 Validated office-scene smoke on 2026-05-20:
 
 - Input: `D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1 - Copy.xyz`
 - Command: default runner with `--output-dir .\.tmp\005-geometric-rule-classifier --run-segment-classification true`.
-- Result: `HvacCandidate` count is 0 for the no-HVAC office scene; near-wall elongated candidates are routed to `ReviewRequired` with wall-clearance `context_evidence`.
-- Result: recovered structural labels include `FloorCandidate`, `CeilingCandidate`, and `WallCandidate` records with `classify.structural_context_pass` evidence.
+- Result: `HvacCandidate` count is 0 for the no-HVAC office scene; near-finish elongated candidates are routed to `ReviewRequired` with clearance `context_evidence`.
+- Result: recovered labels include `FloorCandidate`, `CeilingCandidate`, and `FinishSurfaceCandidate` records with `classify.structural_context_pass` evidence.
 
 Validated US2D office-scene smoke on 2026-05-21:
 
@@ -74,31 +74,39 @@ Validated US2D office-scene smoke on 2026-05-21:
 - Command: runner with `--output-dir .\.tmp\005-geometric-rule-classifier --write-feature-csv --run-segment-classification` plus SOR, radius-outlier, and Z conditional filtering.
 - Result: active `CableTray` and `HvacCandidate` counts are 0 for the no-HVAC office scene.
 - Result: no vertical segment is emitted as `CeilingCandidate`; the dominant ceiling span remains the only ceiling candidate in this smoke.
-- Result: isolated small wall-like/table-like fragments are routed to `ReviewRequired` with `isolated_wall_fragment_rejected_by_assembly_support` and coplanar assembly evidence instead of surviving as trusted wall candidates.
+- Result: isolated small finish-like/table-like fragments are routed to `ReviewRequired` with assembly rejection evidence instead of surviving as trusted finish candidates.
 - Result: the narrow vertical door-panel-like segment is routed to `DoorOpeningReview` with `door_panel_opening_review` evidence instead of `CableTray`.
-- Result: column-like vertical strips are routed to `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest wall candidate evidence.
+- Result: column-like vertical strips are routed to `FinishSurfaceCandidate` or `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest finish candidate evidence.
 
 Validated US2E office-scene smoke on 2026-05-21:
 
 - Input: `D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1 - Copy.xyz`
 - Command: runner with `--output-dir .\.tmp\005-geometric-rule-classifier --write-feature-csv --run-segment-classification` plus SOR, radius-outlier, and Z conditional filtering.
 - Result: active `CableTray`, `HvacCandidate`, and `CeilingCandidate` counts are 0 for the no-HVAC office scene because the formerly blue side/window/ceiling shell is blocked as mixed orientation instead of being emitted as a ceiling candidate.
-- Result: the mixed wall/window/ceiling shell remains authoritative JSON `ReviewRequired` with `mixed_orientation_ceiling_blocked`, `ceiling_vertical_depth_ratio`, `ceiling_point_purity`, and `mixed_orientation_reason` evidence. In the inspection-only semantic XYZ, only the top slice may use ceiling-candidate color to make the split visible; the JSON/CSV label remains authoritative.
-- Result: the visible slender floor-to-ceiling strip with room-boundary support is promoted to final `Column` with `column_span_ratio`, `column_support_mode`, and support IDs.
-- Result: the upper wall fragment above the beam is recovered as `WallCandidate` with `post_beam_wall_fragment_recovered` and `post_beam_wall_source_ids` evidence instead of generic clutter.
+- Result: the mixed finish/window/ceiling shell remains authoritative JSON `ReviewRequired` with `mixed_orientation_ceiling_blocked`, `ceiling_vertical_depth_ratio`, `ceiling_point_purity`, and `mixed_orientation_reason` evidence. In the inspection-only semantic XYZ, only the top slice may use ceiling-candidate color to make the split visible; the JSON/CSV label remains authoritative.
+- Result: the visible slender floor-to-ceiling strip with room-boundary support is promoted to `FinishSurfaceCandidate` with `column_span_ratio`, `column_support_mode`, and support IDs.
+- Result: the upper finish fragment above the beam-like obstruction is recovered as `FinishSurfaceCandidate` with upper-finish recovery evidence instead of generic clutter.
 - Result: the narrow vertical door-panel-like segment remains `DoorOpeningReview`; no `CableTray` palette or review-subtype color is emitted.
 
 Validated US2F office-scene visual-QA expectation on 2026-05-21:
 
 - RGB spread columns `rgb_std_dev` and `rgb_range` are present in the segment feature CSV for window/glass-frame evidence.
-- Strong wall-associated window candidates may emit yellow `Window` when plausible dimensions, RGB spread/glass-frame evidence, and wall-plane association are present.
-- Mixed wall/window/ceiling review segments remain blocked from authoritative `CeilingCandidate`; in `*_semantic_candidates.xyz`, top-slice ceiling color is applied only to horizontal-normal points, while vertical-normal points use wall/window/review inspection colors.
-- A thin vertical patch on the window wall must not appear as ceiling-colored in the semantic XYZ.
+- Strong finish-associated window candidates may emit yellow `Window` when plausible dimensions, RGB spread/glass-frame evidence, and finish-plane association are present.
+- Mixed finish/window/ceiling review segments remain blocked from authoritative `CeilingCandidate`; in `*_semantic_candidates.xyz`, top-slice ceiling color is applied only to horizontal-normal points, while vertical-normal points use finish/window/review inspection colors.
+- A thin vertical patch on the window finish surface must not appear as ceiling-colored in the semantic XYZ.
 
 Validated US2G visual-QA expectation on 2026-05-21:
 
-- `Wall` and `WallCandidate` share the same wall inspection color in `*_semantic_candidates.xyz`, while the JSON/CSV labels remain distinct for promotion/export safety.
-- Window-colored hints in mixed wall/window segments are suppressed near the segment bottom; floor-adjacent lower strips on the window wall should remain wall/review colored rather than yellow.
+- `FinishSurface` and `FinishSurfaceCandidate` share the same finish inspection color in `*_semantic_candidates.xyz`, while the JSON/CSV labels remain distinct for promotion/export safety.
+- Window-colored hints in mixed finish/window segments are suppressed near the segment bottom; floor-adjacent lower strips on the window finish surface should remain finish/review colored rather than yellow.
+
+Finish-surface-first classifier expectation:
+
+- Active wall-surface outputs are replaced by `FinishSurface`/`FinishSurfaceCandidate`; prior `Wall`/`WallCandidate` outputs are retired from the active classifier contract.
+- Active `Beam` and `Column` labels are not emitted. Beam-like or column-like geometry is only a finish surface when visible finish-plane evidence passes; otherwise it remains `Clutter` or `ReviewRequired`.
+- The horizontal finish surface above the door frame and below the ceiling band is recovered as `FinishSurfaceCandidate`/`FinishSurface` when planar and associated with the adjacent finish/opening span.
+- Small vertical finish strips are recovered as `FinishSurfaceCandidate` when their plane equation, orientation, and proximity fit an existing finish plane.
+- The previously false beam/clutter element remains `Clutter` or review unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke
 
@@ -195,10 +203,10 @@ Expected:
 
 - `evaluation_report.json` records input paths, label-map version, matching method, and matched/unmatched counts.
 - `segment_comparisons.csv` answers: segment X is labelled as Y by our pipeline but researcher-majority label is Z.
-- `filtered_segment_comparisons.csv` defaults to only `classification_mismatch` rows; use `--comparison-status-filter all` and/or `--comparison-category-filter wall,beam,window` to focus the table.
+- `filtered_segment_comparisons.csv` defaults to only `classification_mismatch` rows; use `--comparison-status-filter all` and/or `--comparison-category-filter finish_surface,window` to focus the table.
 - `segmentation_diagnostics.csv` separates over-segmentation, under-segmentation, mixed-label, and unmatched cases from pure classifier mistakes.
 - `category_metrics.csv` and `confusion_matrix.csv` show per-category errors and top predicted-versus-actual confusions.
-- Researcher board, chair, table, and bookcase labels normalize to `furniture`; pipeline `Clutter`, `ReviewRequired`, or `Unknown` is acceptable for furniture, while structural labels remain mismatches.
+- Researcher board, chair, table, and bookcase labels normalize to `furniture`; pipeline `Clutter`, `ReviewRequired`, or `Unknown` is acceptable for furniture, while false finish/structural promotions remain mismatches.
 - `*_semantic_candidates.xyz` is not used as the label source because it is inspection-only.
 
 ## 7. Contract Validation

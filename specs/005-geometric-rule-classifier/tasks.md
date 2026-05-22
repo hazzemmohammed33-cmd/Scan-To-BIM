@@ -129,6 +129,8 @@
 
 ## Phase 5B: User Story 2B - Wall-First Beam and Opening Correction (Priority: P1)
 
+> Superseded active vocabulary note: Phase 16 replaces active `Wall`/`WallCandidate`/`Beam`/`Column` outputs with `FinishSurface`/`FinishSurfaceCandidate` or review/clutter. Completed tasks in earlier phases are historical implementation steps and should be read through that finish-surface policy.
+
 **Goal**: Improve visual QA reliability by recovering fragmented wall patches before beam/opening rules, rejecting deep or low furniture-like beam false positives, keeping beam/opening-like candidates review-only in US2B, and ensuring door/window candidates are vertical wall-associated regions.
 
 **Independent Test**: Run segmentation/classification on the representative office scan and verify grey coplanar wall patches move out of generic clutter where wall context supports them, no floor-to-ceiling/deep/furniture-height element is labeled `Beam`, true beam-like ceiling-side spans remain `ReviewRequired` with depth/span evidence, door/window-like regions remain review-only with opening evidence, and horizontal furniture-like planes are not labeled door/window/opening.
@@ -263,21 +265,21 @@
 
 **Goal**: Recover dominant ceiling spans and major wall fragments before clutter/HVAC routing, while keeping lamps and low horizontal furniture/floor-like patches out of ceiling/HVAC labels.
 
-**Independent Test**: Run segmentation/classification on the representative office scan and verify the dominant ceiling span is `CeilingCandidate`/`Ceiling`, tiny lamp/fixture segments are not `CeilingCandidate`, major wall-line fragments around windows/beams become `WallCandidate`/`Wall`, and low horizontal furniture-like patches are not `HvacCandidate`.
+**Independent Test**: Run segmentation/classification on the representative office scan and verify the dominant ceiling span is `CeilingCandidate`/`Ceiling`, tiny lamp/fixture segments are not `CeilingCandidate`, major finish-line fragments around windows/beams become `FinishSurfaceCandidate`/`FinishSurface`, and low horizontal furniture-like patches are not `HvacCandidate`.
 
 ### Implementation for User Story 2C
 
 - [x] T124 [P] [US2] Add ceiling footprint/boundary support, wall-line grouping, and low-horizontal-HVAC rejection thresholds in `config/geometric_rules.yaml`
 - [x] T125 [P] [US2] Extend structural context evidence with footprint coverage, room-boundary support, and wall-line support fields in `PointCloudEngine/Classification/SegmentClassification.cs`
-- [x] T126 [US2] Build room boundary context from recovered floor/ceiling/wall candidates for classification rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T126 [US2] Build room boundary context from recovered floor/ceiling/finish candidates for classification rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T127 [US2] Recover large ceiling spans from clutter using ceiling Z-band plus footprint/boundary support before wall/beam/HVAC routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T128 [US2] Prevent tiny overhead lamp/fixture segments from becoming `CeilingCandidate` unless attached to dominant ceiling support in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [x] T129 [US2] Recover low-planarity thin vertical wall-line fragments around windows/beams/occlusions into `WallCandidate` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T129 [US2] Recover low-planarity thin vertical finish-line fragments around windows/beams/occlusions into `FinishSurfaceCandidate` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T130 [US2] Reject low, flat, short, furniture/floor-like horizontal patches from `HvacCandidate` before MEP fitting in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T131 [US2] Validate ceiling footprint, wall-line, and low-horizontal-HVAC evidence in `ml/validate_artifacts.py`
 - [x] T132 [US2] Run office-scene smoke validation for ceiling recovery, lamp rejection, wall-fragment recovery, and no low-horizontal `HvacCandidate` using `specs/005-geometric-rule-classifier/quickstart.md`
 
-**Checkpoint**: Boundary-supported ceiling/wall candidates are reliable enough for later layout extraction to consume them instead of generic clutter.
+**Checkpoint**: Boundary-supported ceiling/finish candidates are reliable enough for later layout extraction to consume them instead of generic clutter.
 
 ---
 
@@ -285,7 +287,7 @@
 
 **Goal**: Use grouped structural assemblies and orientation gates to fix remaining wall/ceiling/door/column visual QA issues without reintroducing furniture false positives.
 
-**Independent Test**: Run segmentation/classification on the representative office scan and verify vertical segments are never `CeilingCandidate`, coplanar wall fragments above/below beams assemble into wall candidates, isolated table fragments do not remain wall candidates, door-panel-like yellow/cable-tray-shaped segments route to opening review instead of `CableTray`, and slender floor-to-ceiling strips between wall candidates route to `Column` or column review with evidence.
+**Independent Test**: Run segmentation/classification on the representative office scan and verify vertical segments are never `CeilingCandidate`, coplanar finish fragments above/below beam-like obstructions assemble into finish candidates, isolated table fragments do not remain finish candidates, door-panel-like yellow/cable-tray-shaped segments route to opening review instead of `CableTray`, and slender floor-to-ceiling strips between finish candidates route to `FinishSurfaceCandidate` or review with evidence.
 
 ### Implementation for User Story 2D
 
@@ -293,23 +295,23 @@
 - [x] T134 [P] [US2] Extend structural context evidence with orientation, coplanar assembly ID, coplanar neighbor IDs, assembly area/support, column span ratio, and column support mode in `PointCloudEngine/Classification/SegmentClassification.cs`
 - [x] T135 [US2] Build deterministic coplanar structural assemblies from neighboring wall/floor/ceiling candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T136 [US2] Apply final wall/floor/ceiling area/support thresholds to assemblies and demote isolated furniture/table-like structural fragments in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [x] T137 [US2] Recover wall-above-beam fragments when coplanar with lower wall assemblies and supported by matching wall boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T137 [US2] Recover upper finish fragments when coplanar with lower finish assemblies and supported by matching boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T138 [US2] Add explicit vertical-orientation rejection before any `CeilingCandidate` routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to `DoorOpeningReview`/opening review in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [x] T140 [US2] Add column context routing for slender vertical floor-to-ceiling candidates between or adjacent to wall candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T140 [US2] Add column-like context routing for slender vertical floor-to-ceiling candidates between or adjacent to finish candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T141 [US2] Validate assembly, orientation, cabletray-disable, and column evidence in `ml/validate_artifacts.py`
-- [x] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, wall-above-beam recovery, no isolated table wall candidates, zero active `CableTray`, and column evidence using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, upper-finish recovery, no isolated table finish candidates, zero active `CableTray`, and column-like evidence using `specs/005-geometric-rule-classifier/quickstart.md`
 - [x] T143 [US2] Update canonical architecture implementation status and visual QA notes after US2D implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
 
 **Checkpoint**: Structural labels are assembly-aware and orientation-safe enough for layout extraction to consume them without obvious vertical ceiling, table-as-wall, or door-as-cabletray errors.
 
 ---
 
-## Phase 12: User Story 2E - Mixed-Orientation Split, Final Columns, and No CableTray (Priority: P1)
+## Phase 12: User Story 2E - Mixed-Orientation Split, Column-Like Evidence, and No CableTray (Priority: P1)
 
-**Goal**: Fix the remaining visual QA failures by preventing over-merged wall/window/ceiling shells from becoming ceiling candidates, promoting supported columns to purple `Column`, removing `CableTray` from all outputs, and recovering the wall fragment above the beam.
+**Goal**: Fix the remaining visual QA failures by preventing over-merged finish/window/ceiling shells from becoming ceiling candidates, routing supported column-like visible surfaces with context evidence, removing `CableTray` from all outputs, and recovering the upper finish fragment above the beam-like obstruction.
 
-**Independent Test**: Run segmentation/classification on the representative office scan and verify the blue side/window segment is no longer `CeilingCandidate`, the visible column is `Column`, `CableTray` is absent from labels and palette metadata, the door-panel-like strip is door/opening review or door evidence, and the wall above the beam is `WallCandidate`/`Wall` or targeted wall-above-beam review rather than generic clutter.
+**Independent Test**: Run segmentation/classification on the representative office scan and verify the blue side/window segment is no longer `CeilingCandidate`, the visible column-like surface is `FinishSurfaceCandidate` or review with context evidence, `CableTray` is absent from labels and palette metadata, the door-panel-like strip is door/opening review or door evidence, and the finish surface above the beam-like obstruction is `FinishSurfaceCandidate`/`FinishSurface` or targeted upper-finish review rather than generic clutter.
 
 ### Implementation for User Story 2E
 
@@ -317,13 +319,13 @@
 - [x] T145 [P] [US2] Extend structural context evidence with mixed-orientation split/block reason, ceiling vertical-depth ratio, ceiling point-purity, and post-beam wall recovery source IDs in `PointCloudEngine/Classification/SegmentClassification.cs`
 - [x] T146 [US2] Implement mixed-orientation shell detection before ceiling routing, using full-room `size_z`, ceiling-band point purity or subsegment evidence, and vertical side extent checks in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T147 [US2] Split or block over-merged wall/window/ceiling segments so vertical side/window points cannot inherit `CeilingCandidate` color from a ceiling-dominant segment in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [x] T148 [US2] Promote supported slender floor-to-ceiling columns to final `Column` when adjacent-wall, between-wall, or room-boundary support exists, even if one neighboring wall is still only candidate/review context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T148 [US2] Route supported slender floor-to-ceiling column-like visible surfaces to `FinishSurfaceCandidate` when adjacent-finish, between-finish, or room-boundary support exists, even if one neighboring finish surface is still only candidate/review context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T149 [US2] Remove `CableTray` from active classifier labels, candidate palette metadata, review subtype colors, and semantic XYZ output contracts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [x] T150 [US2] Keep cabletray-shaped narrow vertical evidence only as door/opening evidence and ensure the observed door-panel-like strip routes to `DoorOpeningReview` or later `Door` evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T151 [US2] Implement post-beam wall recovery retry for cluttered upper wall fragments using beam-adjacent lower wall plane, shared wall-line/boundary support, and coplanar assembly evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T152 [US2] Update artifact validation to fail any `CableTray` label/palette entry, any full-room-depth `CeilingCandidate`, and any supported column routed only to generic `ReviewRequired` in `ml/validate_artifacts.py`
-- [x] T153 [US2] Update visual QA quickstart expected results for mixed-orientation ceiling split, final `Column`, no `CableTray` palette, and wall-above-beam recovery in `specs/005-geometric-rule-classifier/quickstart.md`
-- [x] T154 [US2] Run office-scene smoke validation for no mixed vertical `CeilingCandidate`, final purple `Column`, no `CableTray`, door/opening evidence, and wall-above-beam recovery using `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T153 [US2] Update visual QA quickstart expected results for mixed-orientation ceiling split, column-like finish-surface routing, no `CableTray` palette, and upper-finish recovery in `specs/005-geometric-rule-classifier/quickstart.md`
+- [x] T154 [US2] Run office-scene smoke validation for no mixed vertical `CeilingCandidate`, column-like finish-surface routing, no `CableTray`, door/opening evidence, and upper-finish recovery using `specs/005-geometric-rule-classifier/quickstart.md`
 - [x] T155 [US2] Update canonical architecture implementation status after US2E implementation in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
 
 **Checkpoint**: The representative office visual QA no longer has blue vertical/window walls, pink supported columns, yellow cabletray confusion, or generic-clutter upper wall fragments above the beam.
@@ -354,13 +356,13 @@
 
 ## Phase 14: User Story 2G - Unified Wall Visuals and Window Sill Guard (Priority: P1)
 
-**Goal**: Make wall visual QA easier by giving `Wall` and `WallCandidate` one shared wall color while preserving authoritative promotion labels, and prevent floor-adjacent trim/strips from being colored as window hints.
+**Goal**: Make finish-surface visual QA easier by giving `FinishSurface` and `FinishSurfaceCandidate` one shared finish color while preserving authoritative promotion labels, and prevent floor-adjacent trim/strips from being colored as window hints.
 
-**Independent Test**: Run segmentation/classification on the representative office scan and verify `Wall`/`WallCandidate` share one wall inspection color in `*_semantic_candidates.xyz`, JSON labels remain distinct, and yellow window hints do not appear below the sill-height guard on the window wall.
+**Independent Test**: Run segmentation/classification on the representative office scan and verify `FinishSurface`/`FinishSurfaceCandidate` share one finish inspection color in `*_semantic_candidates.xyz`, JSON labels remain distinct, and yellow window hints do not appear below the sill-height guard on the window finish surface.
 
 ### Implementation for User Story 2G
 
-- [x] T165 [US2] Use a shared wall inspection RGB for `Wall` and `WallCandidate` while preserving distinct JSON labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T165 [US2] Use a shared finish inspection RGB for `FinishSurface` and `FinishSurfaceCandidate` while preserving distinct JSON labels in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [x] T166 [US2] Add a sill-height guard for mixed-segment window point coloring so floor-adjacent strips remain wall/review colored in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
 - [x] T167 [US2] Update spec, plan, data model, contracts, quickstart, and canonical architecture for shared wall visual color and window sill guard
 - [x] T168 [US2] Run office-scene smoke validation for shared wall color, preserved wall labels, and no floor-adjacent window-colored strip using `specs/005-geometric-rule-classifier/quickstart.md`
@@ -399,6 +401,35 @@
 
 ---
 
+## Phase 16: User Story 2H - Finish-Surface-First Classification (Priority: P1)
+
+**Goal**: Retire unreliable hidden structural beam/column semantics and classify visible finish surfaces as `FinishSurface`/`FinishSurfaceCandidate`.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify active outputs contain no final `Beam` or `Column` labels, prior `Wall`/`WallCandidate` outputs are replaced by `FinishSurface`/`FinishSurfaceCandidate`, the horizontal finish surface above the door frame and below the ceiling is recovered as finish surface, small vertical coplanar strips are recovered as finish surface, and the previously false beam/clutter element remains clutter/review unless visible finish-surface evidence passes.
+
+### Tests for User Story 2H
+
+- [x] T183 [P] [US2] Add artifact validation that fails active `Beam`, `Column`, `Wall`, or `WallCandidate` labels after the finish-surface pivot in `ml/validate_artifacts.py`
+- [x] T184 [P] [US2] Add/extend office-scene smoke assertions for finish-surface recovery above door frame, small vertical finish strips, and false-beam clutter preservation in `specs/005-geometric-rule-classifier/quickstart.md`
+
+### Implementation for User Story 2H
+
+- [x] T185 [US2] Add `FinishSurface` and `FinishSurfaceCandidate` labels while retiring active `Wall`, `WallCandidate`, `Beam`, and `Column` emissions in `PointCloudEngine/Classification/SegmentLabel.cs`
+- [x] T186 [US2] Rename wall-surface routing/evidence to finish-surface routing/evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T187 [US2] Remove active beam promotion/review routing and keep beam-like geometry clutter/review unless finish-plane evidence passes in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T188 [US2] Remove active column promotion/routing and keep column-like geometry as finish surface only when visible finish-plane evidence passes in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T189 [US2] Recover horizontal finish surfaces above door/opening frames and below the ceiling band using planar support plus adjacent finish/opening span evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T190 [US2] Recover small vertical finish strips when plane equation, orientation, and proximity match a nearby finish plane in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T191 [US2] Update semantic candidate palette and metadata for shared `FinishSurface`/`FinishSurfaceCandidate` inspection color in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [x] T192 [US2] Update classification artifact writer/validator expectations for finish-surface labels and retired hidden-structure labels in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs` and `ml/validate_artifacts.py`
+- [x] T193 [US2] Update evaluation label map so researcher `wall`/`beam`/`column` compare to pipeline `finish_surface` policy rather than retired hidden-structure labels in `config/evaluation_label_map.yaml`
+- [x] T194 [US2] Update spec, plan, data model, contracts, quickstart, tasks, and canonical architecture after finish-surface-first implementation
+- [x] T195 [US2] Run office-scene smoke validation and ground-truth evaluation after finish-surface pivot using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: The classifier describes visible finish surfaces without claiming hidden beams or columns, and the ground-truth mismatch report is focused on finish/floor/ceiling/opening/window/clutter behavior.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -408,13 +439,14 @@
 - **US1 Clean/Downsample (Phase 3)**: depends on foundational work.
 - **US2 Segmentation/Classification (Phase 4)**: depends on US1 artifacts and foundational models.
 - **US2A Structural Context Refinement (Phase 5)**: depends on US2 outputs and blocks reliable HVAC/beam/opening refinement.
-- **US2B Wall-First Beam and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable wall/beam/opening candidates.
+- **US2B Finish-First Beam-Like and Opening Correction (Phase 5B)**: depends on US2A outputs and blocks US3/US4 from consuming unreliable finish/beam-like/opening candidates.
 - **US2C Boundary-Supported Ceiling and Wall Recovery (Phase 10)**: depends on US2B outputs and blocks US3/US4 from consuming unreliable ceiling/wall/HVAC candidates.
-- **US2D Structural Assemblies, Columns, and Door-Panel Review (Phase 11)**: depends on US2C outputs and blocks US3/US4 from consuming vertical ceiling false positives, isolated furniture wall candidates, and door/cabletray confusion.
-- **US2E Mixed-Orientation Split, Final Columns, and No CableTray (Phase 12)**: depends on US2D outputs and blocks US3/US4 from consuming over-merged ceiling/wall shells, review-only supported columns, and cabletray palette/label confusion.
+- **US2D Finish Assemblies, Column-Like Evidence, and Door-Panel Review (Phase 11)**: depends on US2C outputs and blocks US3/US4 from consuming vertical ceiling false positives, isolated furniture finish candidates, and door/cabletray confusion.
+- **US2E Mixed-Orientation Split, Column-Like Finish Routing, and No CableTray (Phase 12)**: depends on US2D outputs and blocks US3/US4 from consuming over-merged ceiling/finish shells, review-only supported column-like surfaces, and cabletray palette/label confusion.
 - **US2F Window-Aware Wall Review and Vertical-Safe Mixed Coloring (Phase 13)**: depends on US2E outputs and blocks US3/US4 from consuming window-wall review gaps or inspection artifacts where vertical wall/window points appear as ceiling.
 - **US2G Unified Wall Visuals and Window Sill Guard (Phase 14)**: depends on US2F outputs and blocks visual QA confusion between wall labels and false low window-colored strips.
 - **US7 Ground-Truth Evaluation (Phase 15)**: depends on US2 classification artifacts and converted researcher labels; it is not required for geometric-primary delivery but is required for repeatable benchmark feedback.
+- **US2H Finish-Surface-First Classification (Phase 16)**: depends on US7 evaluation feedback and supersedes active beam/column/wall semantics before more layout/BIM work consumes classifier labels.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -429,9 +461,10 @@
 - **US2B (P1)**: required before US3/US4 so fragmented wall recovery, beam depth/span rules, and vertical opening association are corrected before layout and MEP fitting consume labels.
 - **US2C (P1)**: required before US3/US4 so dominant ceiling spans, wall-line fragments, and low-horizontal false HVAC candidates are corrected before layout and MEP fitting consume labels.
 - **US2D (P1)**: required before US3/US4 so structural assemblies, vertical ceiling rejection, column evidence, and door-panel review are corrected before layout and MEP fitting consume labels.
-- **US2E (P1)**: required before US3/US4 so mixed wall/ceiling shells, final columns, no-cabletray contracts, and wall-above-beam recovery are corrected before layout and BIM handoff consume labels.
+- **US2E (P1)**: required before US3/US4 so mixed finish/ceiling shells, column-like finish routing, no-cabletray contracts, and upper-finish recovery are corrected before layout and BIM handoff consume labels.
 - **US2F (P1)**: required before US3/US4 so window-bearing wall evidence and vertical-safe mixed coloring are corrected before layout and BIM handoff consume labels.
 - **US2G (P1)**: required before US3/US4 so inspection artifacts show wall geometry consistently without losing authoritative candidate/final wall labels.
+- **US2H (P1)**: required before US3/US4 so downstream stages consume visible `FinishSurface`/`FinishSurfaceCandidate` surfaces rather than unreliable hidden `Beam`/`Column` structural claims.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.

@@ -194,7 +194,7 @@ namespace PointCloudEngine.Classification
 
         private void BuildSemanticCandidates(DenseSemanticField field)
         {
-            foreach (string label in new[] { "Wall", "Floor", "Ceiling" })
+            foreach (string label in new[] { "FinishSurface", "Floor", "Ceiling" })
             {
                 List<DensePointSemanticRecord> records = field.Points
                     .Where(p => !p.IsResidual && p.Label.Equals(label, StringComparison.OrdinalIgnoreCase))

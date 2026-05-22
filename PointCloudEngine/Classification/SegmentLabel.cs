@@ -1,9 +1,9 @@
 namespace PointCloudEngine.Classification
 {
     /// <summary>
-    /// Shared semantic label vocabulary for structural and future HVAC-oriented segments.
-    /// Tier-B predicts the core structural labels and HvacCandidate; later
-    /// HVAC fitting can specialize candidates into Pipe or Duct.
+    /// Shared semantic label vocabulary for visible surfaces and future HVAC-oriented segments.
+    /// Tier-B predicts visible finish surfaces, floor/ceiling surfaces, and HvacCandidate; later
+    /// stages can specialize candidates into richer BIM or MEP objects.
     /// </summary>
     public enum SegmentLabel
     {
@@ -27,6 +27,8 @@ namespace PointCloudEngine.Classification
         Deferred = 16,
         WallCandidate = 17,
         FloorCandidate = 18,
-        CeilingCandidate = 19
+        CeilingCandidate = 19,
+        FinishSurface = 20,
+        FinishSurfaceCandidate = 21
     }
 }

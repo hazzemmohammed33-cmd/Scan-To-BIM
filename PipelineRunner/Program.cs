@@ -82,7 +82,7 @@ namespace PipelineRunner
         private static void PrintBanner()
         {
             Console.WriteLine("==============================================");
-            Console.WriteLine("  PointCloudPipeline - Active Structural Flow ");
+            Console.WriteLine("  PointCloudPipeline - Active Finish-Surface Flow ");
             Console.WriteLine("==============================================");
             Console.WriteLine();
         }

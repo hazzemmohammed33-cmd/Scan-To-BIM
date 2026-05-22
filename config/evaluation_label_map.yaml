@@ -1,5 +1,5 @@
 schema_version: "1.0"
-map_version: "1.1.0"
+map_version: "1.2.0"
 unmapped_policy: warn
 candidate_policy: normalize_with_original_label
 
@@ -7,11 +7,11 @@ acceptable_category_matches:
   furniture: clutter|review|unknown
 
 researcher_labels:
-  wall: wall
+  wall: finish_surface
   floor: floor
   ceiling: ceiling
-  column: column
-  beam: beam
+  column: finish_surface
+  beam: finish_surface
   board: furniture
   bookcase: furniture
   chair: furniture
@@ -27,14 +27,16 @@ researcher_labels:
   hvac: mep
 
 pipeline_labels:
-  Wall: wall
-  WallCandidate: wall
+  FinishSurface: finish_surface
+  FinishSurfaceCandidate: finish_surface
+  Wall: finish_surface
+  WallCandidate: finish_surface
   Floor: floor
   FloorCandidate: floor
   Ceiling: ceiling
   CeilingCandidate: ceiling
-  Column: column
-  Beam: beam
+  Column: finish_surface
+  Beam: finish_surface
   Door: door_or_opening
   DoorOpeningReview: door_or_opening
   Window: window

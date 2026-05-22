@@ -70,6 +70,8 @@ KNOWN_METHOD_IDS = {
     "bim.ifc_revit_handoff",
 }
 
+RETIRED_ACTIVE_SEGMENT_LABELS = {"Beam", "Column", "Wall", "WallCandidate"}
+
 
 def load_json(path: Path) -> dict[str, Any]:
     try:
@@ -131,6 +133,10 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
         raise ValueError(f"{path}: palette must be an object")
     if "CableTray" in palette:
         raise ValueError(f"{path}: palette must not include CableTray for this feature")
+    retired_palette_labels = RETIRED_ACTIVE_SEGMENT_LABELS.intersection(palette)
+    if retired_palette_labels:
+        labels = ", ".join(sorted(retired_palette_labels))
+        raise ValueError(f"{path}: palette contains retired active label(s): {labels}")
     review_subtype_palette = data.get("review_subtype_palette")
     if review_subtype_palette is not None and not isinstance(review_subtype_palette, dict):
         raise ValueError(f"{path}: review_subtype_palette must be an object")
@@ -146,6 +152,8 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
         color = item.get("palette_color_rgb")
         if not isinstance(label, str) or not label:
             raise ValueError(f"{path}: classifications[{index}].label must be a non-empty string")
+        if label in RETIRED_ACTIVE_SEGMENT_LABELS:
+            raise ValueError(f"{path}: classifications[{index}] emits retired active label '{label}'")
         if label not in palette:
             raise ValueError(f"{path}: classifications[{index}] label '{label}' missing from palette")
         if not isinstance(color, list) or len(color) != 3 or not all(isinstance(v, int) for v in color):
@@ -253,8 +261,8 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         for key in ("room_boundary_support", "wall_line_support"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for wall-line recovery")
-        if label not in {"Wall", "WallCandidate"}:
-            raise ValueError(f"{path}: classifications[{index}] wall-line recovery must emit Wall/WallCandidate")
+        if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] wall-line recovery must emit FinishSurface/FinishSurfaceCandidate")
 
     if outcome == "low_horizontal_furniture_like_rejected_from_hvac" and label == "HvacCandidate":
         raise ValueError(f"{path}: classifications[{index}] low-horizontal rejection must not emit HvacCandidate")
@@ -276,6 +284,8 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "wall_validated_by_coplanar_assembly",
         "wall_fragment_supported_by_coplanar_assembly",
         "wall_recovered_by_coplanar_assembly",
+        "finish_surface_fragment_supported_by_coplanar_assembly",
+        "finish_surface_recovered_by_coplanar_assembly",
         "isolated_wall_fragment_rejected_by_assembly_support",
     }:
         for key in ("coplanar_assembly_id", "assembly_area_m2", "assembly_support_count"):
@@ -286,17 +296,24 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         for key in ("column_span_ratio", "column_support_mode", "nearest_wall_candidate_ids"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for column evidence")
-        if label not in {"Column", "ReviewRequired"}:
-            raise ValueError(f"{path}: classifications[{index}] column context must emit Column or ReviewRequired")
+        if label not in {"FinishSurfaceCandidate", "ReviewRequired"}:
+            raise ValueError(f"{path}: classifications[{index}] column context must emit FinishSurfaceCandidate or ReviewRequired")
         if evidence.get("column_span_ratio", 0) >= 0.82 and evidence.get("nearest_wall_candidate_ids"):
-            if label != "Column":
-                raise ValueError(f"{path}: classifications[{index}] supported full-height column must emit Column")
+            if label != "FinishSurfaceCandidate":
+                raise ValueError(f"{path}: classifications[{index}] supported full-height column context must emit FinishSurfaceCandidate")
 
     if outcome == "post_beam_wall_fragment_recovered":
         if "post_beam_wall_source_ids" not in evidence:
             raise ValueError(f"{path}: classifications[{index}].context_evidence missing post_beam_wall_source_ids for post-beam wall recovery")
-        if label not in {"Wall", "WallCandidate"}:
-            raise ValueError(f"{path}: classifications[{index}] post-beam wall recovery must emit Wall/WallCandidate")
+        if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] post-beam wall recovery must emit FinishSurface/FinishSurfaceCandidate")
+
+    if outcome == "horizontal_finish_surface_above_opening_recovered":
+        for key in ("nearest_wall_candidate_ids", "ceiling_distance_m", "orientation"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for horizontal finish recovery")
+        if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] horizontal finish recovery must emit FinishSurface/FinishSurfaceCandidate")
 
     if label == "CableTray":
         raise ValueError(f"{path}: classifications[{index}] CableTray is not emitted by this feature")

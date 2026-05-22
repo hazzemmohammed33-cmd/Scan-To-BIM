@@ -11,13 +11,13 @@ namespace PointCloudEngine.Classification
         {
             return classId switch
             {
-                0 => "Wall",
+                0 => "FinishSurface",
                 1 => "Floor",
                 2 => "Ceiling",
                 3 => "Door",
                 4 => "Window",
-                5 => "Beam",
-                6 => "Column",
+                5 => "FinishSurface",
+                6 => "FinishSurface",
                 7 => "Stair",
                 _ => "Unknown"
             };
@@ -38,12 +38,12 @@ namespace PointCloudEngine.Classification
             string normalized = className.Trim().ToLowerInvariant();
             return normalized switch
             {
-                "wall" => "Wall",
+                "wall" => "FinishSurface",
                 "floor" => "Floor",
                 "roof" => "Ceiling",
                 "ceiling" => "Ceiling",
-                "beam" => "Beam",
-                "column" => "Column",
+                "beam" => "FinishSurface",
+                "column" => "FinishSurface",
                 "door" => "Door",
                 "window" => "Window",
                 "stair" => "Stair",
@@ -67,9 +67,10 @@ namespace PointCloudEngine.Classification
 
         public static bool TryMapDensePromotedLabel(string label, out SegmentLabel segmentLabel)
         {
-            if (label.Equals("Wall", StringComparison.OrdinalIgnoreCase))
+            if (label.Equals("Wall", StringComparison.OrdinalIgnoreCase) ||
+                label.Equals("FinishSurface", StringComparison.OrdinalIgnoreCase))
             {
-                segmentLabel = SegmentLabel.Wall;
+                segmentLabel = SegmentLabel.FinishSurface;
                 return true;
             }
 
@@ -85,15 +86,10 @@ namespace PointCloudEngine.Classification
                 return true;
             }
 
-            if (label.Equals("Beam", StringComparison.OrdinalIgnoreCase))
+            if (label.Equals("Beam", StringComparison.OrdinalIgnoreCase) ||
+                label.Equals("Column", StringComparison.OrdinalIgnoreCase))
             {
-                segmentLabel = SegmentLabel.Beam;
-                return true;
-            }
-
-            if (label.Equals("Column", StringComparison.OrdinalIgnoreCase))
-            {
-                segmentLabel = SegmentLabel.Column;
+                segmentLabel = SegmentLabel.FinishSurface;
                 return true;
             }
 
@@ -106,7 +102,7 @@ namespace PointCloudEngine.Classification
             switch (classId)
             {
                 case 0:
-                    label = SegmentLabel.Wall;
+                    label = SegmentLabel.FinishSurface;
                     return true;
                 case 1:
                     label = SegmentLabel.Floor;
@@ -122,10 +118,8 @@ namespace PointCloudEngine.Classification
                     label = SegmentLabel.Clutter;
                     return true;
                 case 5:
-                    label = SegmentLabel.Beam;
-                    return true;
                 case 6:
-                    label = SegmentLabel.Column;
+                    label = SegmentLabel.FinishSurface;
                     return true;
                 default:
                     label = SegmentLabel.Unknown;
