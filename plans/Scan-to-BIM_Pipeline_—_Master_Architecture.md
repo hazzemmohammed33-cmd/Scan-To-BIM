@@ -129,6 +129,8 @@ Beam-like candidates are checked with ceiling proximity, bounded vertical depth,
 
 RGB/intensity are not mandatory for every scan, but when present they must be available to the classifier and review artifacts. Door/wall separation and window/wall separation are the first target use cases. The classification stage must also write `*_semantic_candidates.xyz`, an inspection-only XYZ/RGB artifact colored by candidate type with a deterministic palette recorded in the authoritative segment classification artifact. The XYZ may use context-evidence review-subtype colors for visual QA, and mixed-orientation review segments may use an inspection-only top-slice ceiling color only for horizontal-normal points; vertical side/window points are colored as wall/window/review hints and remain blocked from authoritative `CeilingCandidate` labels. `Wall` and `WallCandidate` intentionally share one wall inspection color while JSON/CSV preserve distinct promotion labels, and mixed-segment window hints are suppressed below a sill-height guard so base trim or floor-adjacent strips do not appear as windows. The paired JSON artifact records palette metadata, but JSON/CSV labels remain authoritative.
 
+Researcher-labelled TXT annotations can be used as ground truth for classifier/segmenter evaluation. `ml/s3dis_converter.py` converts supported researcher room annotations into ordered `scene.xyz`, `scene.labels.csv`, and `scene.metadata.json` sidecars. A deterministic evaluator should compare those labels with authoritative segment/classification artifacts, not semantic inspection colors, using a versioned label map to normalize researcher classes and pipeline final/candidate/review labels. Researcher board, chair, table, bookcase, and similar non-permanent objects normalize to `furniture`; pipeline clutter/review/unknown handling is acceptable for furniture, but structural labels on furniture remain mismatches. The evaluator must produce per-segment "pipeline label Y versus researcher label Z" comparisons, segmentation split/merge diagnostics, category metrics, confusion rows, matched/unmatched point counts, and fail-fast warnings for unmapped labels or incompatible scenes.
+
 ### Stage 5 - Registration and Layout Reconstruction
 
 **Target files:** `PointCloudEngine/Pipeline/Stages/RegistrationStage.cs`, `PointCloudEngine/Pipeline/Stages/LayoutReconstructionStage.cs`
@@ -189,6 +191,8 @@ Exports layout and MEP candidates into a stable BIM handoff contract. IFC4 is th
 - `segments.json`
 - `*_segment_classifications.json`
 - `*_semantic_candidates.xyz`
+- `*_ground_truth_evaluation.json` or `evaluation_report.json` when researcher labels are supplied
+- `segment_comparisons.csv`, `segmentation_diagnostics.csv`, `category_metrics.csv`, and `confusion_matrix.csv` when researcher labels are supplied
 - `*_registration_report.json`
 - `*_slab_candidates.json`
 - `*_storey_cloud_index.json`

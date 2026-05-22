@@ -1,0 +1,48 @@
+schema_version: "1.0"
+map_version: "1.1.0"
+unmapped_policy: warn
+candidate_policy: normalize_with_original_label
+
+acceptable_category_matches:
+  furniture: clutter|review|unknown
+
+researcher_labels:
+  wall: wall
+  floor: floor
+  ceiling: ceiling
+  column: column
+  beam: beam
+  board: furniture
+  bookcase: furniture
+  chair: furniture
+  door: door_or_opening
+  window: window
+  stair: stair
+  stairs: stair
+  table: furniture
+  clutter: clutter
+  unknown: unknown
+  pipe: mep
+  duct: mep
+  hvac: mep
+
+pipeline_labels:
+  Wall: wall
+  WallCandidate: wall
+  Floor: floor
+  FloorCandidate: floor
+  Ceiling: ceiling
+  CeilingCandidate: ceiling
+  Column: column
+  Beam: beam
+  Door: door_or_opening
+  DoorOpeningReview: door_or_opening
+  Window: window
+  Stair: stair
+  Pipe: mep
+  Duct: mep
+  HvacCandidate: mep
+  ReviewRequired: review
+  Deferred: review
+  Clutter: clutter
+  Unknown: unknown

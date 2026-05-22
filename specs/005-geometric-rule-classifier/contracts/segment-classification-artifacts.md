@@ -114,3 +114,50 @@ Rules:
 - Mixed-orientation window-color hints must be suppressed below the sill-height guard so floor-adjacent strips remain wall/review colored.
 - Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
 - Identical inputs and configuration must produce identical candidate colors for the same labels and review subtypes.
+
+## Ground-Truth Evaluation Artifacts
+
+Ground-truth evaluation compares researcher-labelled room/scan annotations with the authoritative pipeline segmentation/classification artifacts.
+
+Inputs:
+
+- `scene.xyz` or equivalent ordered researcher point cloud.
+- `scene.labels.csv` with `point_index`, `semantic_class`, `instance_id`, and `source_file`.
+- `scene.metadata.json` with point counts, source paths, class counts, and conversion warnings.
+- Pipeline segment membership artifact with stable `segment_id` references.
+- `*_segment_classifications.json` or `*_segment_classifications.csv`.
+- A versioned evaluation label map that normalizes researcher labels and pipeline final/candidate/review labels.
+- Acceptable non-target category matches, such as researcher `furniture` accepted as pipeline `clutter`, `review`, or `unknown`.
+
+Required evaluation report outputs:
+
+- `evaluation_report.json`: machine-readable summary with `schema_version`, `artifact_type`, input paths, label-map metadata, matching method, matched/unmatched counts, segment comparisons, category metrics, confusion rows, segmentation diagnostics, and warnings.
+- `segment_comparisons.csv`: per-segment table answering pipeline label versus researcher label.
+- `category_metrics.csv`: per-category true positive, false positive, false negative, precision, recall, and F1-style metrics.
+- `confusion_matrix.csv`: researcher category by pipeline category counts, including `status` values of `match`, `acceptable`, or `mismatch`.
+- `segmentation_diagnostics.csv`: over-segmentation, under-segmentation, mixed-label, unmatched pipeline segment, and unmatched researcher instance records.
+- `summary.md`: human-readable overview and worst mismatches.
+
+Required `segment_comparisons.csv` fields:
+
+- `segment_id`
+- `pipeline_label`
+- `pipeline_category`
+- `researcher_majority_label`
+- `researcher_majority_category`
+- `matched_point_count`
+- `segment_point_count`
+- `majority_point_count`
+- `purity`
+- `coverage`
+- `status`
+- `secondary_researcher_labels`
+- `evidence_summary`
+
+Validation:
+
+- Evaluation must never use `*_semantic_candidates.xyz` RGB values as authoritative labels.
+- Original researcher labels and original pipeline labels must remain visible even when normalized categories match.
+- Acceptable non-target matches must remain visible as `acceptable`, not hidden as direct category matches.
+- Strict mode must fail on missing files, malformed rows, incompatible scene identity, low matched-point coverage, or unmapped labels.
+- Categories with no researcher support must be marked `not_applicable`, not perfect or failed.

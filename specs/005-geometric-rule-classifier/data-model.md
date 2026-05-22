@@ -255,6 +255,70 @@ Validation:
 - Multiple labels may intentionally share one inspection RGB color when documented, such as `Wall` and `WallCandidate`.
 - The paired palette mapping must not include `CableTray` for this feature.
 
+## Ground Truth Scene
+
+Fields:
+
+- `scene_id`
+- `source_xyz_path`
+- `labels_path`
+- `metadata_path`
+- `point_count`
+- `semantic_classes`
+- `instance_ids`
+- `warnings`
+
+Validation:
+
+- Every label row references a valid point index.
+- Unknown or missing researcher labels are explicit.
+- Duplicate points are allowed only when point order or duplicate disambiguation remains deterministic.
+
+## Evaluation Label Map
+
+Fields:
+
+- `schema_version`
+- `map_version`
+- `researcher_labels`
+- `pipeline_labels`
+- `unmapped_policy`: `warn` or `fail`.
+- `candidate_policy`: rule for scoring final, candidate, and review labels.
+- `acceptable_category_matches`: normalized researcher categories that may be accepted as one or more different pipeline categories, such as `furniture` accepted as `clutter`, `review`, or `unknown`.
+
+Validation:
+
+- Every active pipeline label maps to a normalized category, explicit ignore category, or explicit deferred category.
+- Strict mode requires every encountered researcher class to map to a normalized category.
+- Normalized categories are stable names suitable for confusion tables.
+
+## Ground Truth Evaluation Report
+
+Fields:
+
+- `schema_version`
+- `artifact_type`: `ground_truth_evaluation`.
+- `scene_id`
+- `created_at_utc`
+- `inputs`
+- `label_map`
+- `matching`
+- `summary`
+- `category_metrics`
+- `confusion_matrix`
+- `segment_comparisons`
+- `segmentation_diagnostics`
+- `warnings`
+
+Validation:
+
+- Reports state matched and unmatched point counts.
+- `segment_comparisons` preserve `segment_id`, original pipeline label, normalized pipeline category, researcher-majority label, normalized researcher category, purity, coverage, and status.
+- `segmentation_diagnostics` distinguish over-segmentation, under-segmentation, mixed-label segments, unmatched pipeline segments, and unmatched researcher instances.
+- Category metrics mark categories with no researcher support as `not_applicable`.
+- Acceptable non-target matches are counted separately from direct true positives.
+- Evaluation uses authoritative JSON/CSV labels, never inspection-only RGB colors.
+
 ## Registration Transform
 
 Fields:

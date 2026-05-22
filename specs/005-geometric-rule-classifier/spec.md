@@ -254,6 +254,25 @@ As a researcher evaluating methods, I want geometric classification to remain au
 1. **Given** learned prediction is available but geometric-primary mode is enabled, **When** results are produced, **Then** handoff-oriented architectural labels follow geometric rules.
 2. **Given** learned prediction is unavailable, **When** the same configuration runs, **Then** geometric classification completes successfully without configuration changes.
 
+---
+
+### User Story 7 - Evaluate Against Researcher Ground Truth (Priority: P3)
+
+As a scan-to-BIM developer, I want to compare the pipeline's segmentation and classification outputs against researcher-labelled TXT annotations so that I can see where our classifier says segment X is Y but the researcher ground truth says Z.
+
+**Why this priority**: Visual QA tells us what looks wrong, but researcher-labelled data gives a repeatable benchmark for improving the rule-based segmenter/classifier.
+
+**Independent Test**: Convert one researcher-labelled room into ordered XYZ/label sidecars, run the pipeline on the matching raw input, then generate an evaluation report with per-segment predicted labels, researcher-majority labels, overlap metrics, segmentation diagnostics, and category confusion summaries.
+
+**Acceptance Scenarios**:
+
+1. **Given** a pipeline segment classification artifact and matching researcher labels, **When** ground-truth evaluation runs, **Then** every matched pipeline segment reports segment id, pipeline label, researcher-majority label, normalized categories, point support, purity, coverage, and match/mismatch status.
+2. **Given** a pipeline segment whose normalized label differs from the researcher-majority category, **When** evaluation runs, **Then** the report includes a row showing segment id, pipeline label Y, researcher label Z, supporting point counts, and available classifier evidence.
+3. **Given** one researcher instance is split across multiple pipeline segments, **When** evaluation runs, **Then** the report flags over-segmentation and lists the contributing segment ids.
+4. **Given** one pipeline segment contains multiple researcher classes or instances, **When** evaluation runs, **Then** the report flags under-segmentation or mixed-label segmentation and lists dominant and secondary researcher labels.
+5. **Given** pipeline candidate/review labels such as `WallCandidate`, `DoorOpeningReview`, or `ReviewRequired`, **When** evaluation runs, **Then** the configured evaluation label map normalizes categories for scoring while preserving the original pipeline label in detailed output.
+6. **Given** researcher labels for non-permanent furniture-like objects such as board, chair, table, or bookcase, **When** evaluation runs, **Then** those labels normalize to `furniture` and may be accepted as pipeline `Clutter`, `ReviewRequired`, or `Unknown` while still flagging false structural labels.
+
 ### Edge Cases
 
 - Scans with missing or unreliable floor/ceiling structure must not invent false horizontal labels.
@@ -282,6 +301,12 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - Conditional filters must be explicit and reproducible; hidden manual cropping is not acceptable.
 - Large scans above 50M raw points must use spatial partitioning, voxelization, or equivalent bounded-memory processing rather than all-pairs point operations.
 - Classification must remain deterministic: identical inputs and configuration produce identical labels and artifacts.
+- Researcher annotations may contain duplicate coordinates or repeated XYZ/RGB rows; evaluation must preserve point order or deterministic duplicate disambiguation.
+- Researcher classes may use names that do not exactly match pipeline labels, such as lowercase S3DIS-style labels or annotation instance suffixes.
+- Pipeline downsampling or filtering may remove points; evaluation must report matched, omitted, and unavailable points rather than forcing false one-to-one scores.
+- Candidate/review labels represent uncertainty and must be scored through an explicit label map without hiding their original promotion state.
+- Non-permanent furniture-like researcher labels may be evaluated as `furniture`; clutter/review/unknown handling is acceptable for that category, but structural promotion remains a mismatch.
+- `*_semantic_candidates.xyz` colors are inspection-only and must not be treated as the authoritative source for ground-truth evaluation.
 
 ## Requirements *(mandatory)*
 
@@ -334,6 +359,15 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **FR-045**: The inspection-only semantic XYZ split for mixed-orientation segments MUST use point normal orientation before applying ceiling color; vertical points in a mixed wall/window/ceiling segment MUST be colored as wall/window/review hints, never as ceiling or `CeilingCandidate`.
 - **FR-046**: The inspection-only semantic XYZ MUST color `Wall` and `WallCandidate` with the same wall color while preserving distinct authoritative labels and promotion states in JSON/CSV artifacts.
 - **FR-047**: The inspection-only mixed-segment window-color hint MUST apply a sill-height guard so floor-adjacent strips or base trim below plausible window height are not colored as `Window`.
+- **FR-048**: The system MUST support deterministic evaluation against researcher-labelled TXT-derived ground truth for a matching raw scan or room.
+- **FR-049**: Ground-truth evaluation MUST compare authoritative pipeline segment classification artifacts against researcher labels rather than relying on inspection-only colors.
+- **FR-050**: Ground-truth evaluation MUST use an explicit evaluation label map that normalizes researcher classes and pipeline final/candidate/review labels into comparable categories while preserving original labels.
+- **FR-050A**: Ground-truth evaluation MUST support acceptable non-target category matches so researcher `furniture` labels such as board, chair, table, and bookcase can be accepted as pipeline `Clutter`, `ReviewRequired`, or `Unknown` without hiding false structural promotions.
+- **FR-051**: Ground-truth evaluation MUST report per-segment comparison rows containing segment id, pipeline label, researcher-majority label, normalized categories, matched point count, purity, coverage, and match/mismatch status.
+- **FR-052**: Ground-truth evaluation MUST report segmentation diagnostics for over-segmentation, under-segmentation, mixed-label segments, unmatched pipeline segments, and unmatched researcher instances.
+- **FR-053**: Ground-truth evaluation MUST report point/category confusion counts and per-category metrics for categories present in pipeline output or researcher labels.
+- **FR-054**: Ground-truth evaluation MUST fail fast with clear diagnostics when required inputs are missing, malformed, refer to different scenes, fall below the configured match threshold, or contain unmapped labels in strict mode.
+- **FR-055**: Ground-truth evaluation MUST record ground-truth source paths, pipeline artifact paths, label-map version, point matching method, matched/unmatched counts, and evaluation parameters in the report.
 
 ### Key Entities
 
@@ -355,6 +389,11 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **Residual Routing Summary**: Aggregated view of unknown, clutter, low-confidence, review-required, and out-of-scope regions.
 - **Structural Context Record**: Lightweight per-run or per-segment context linking recovered wall, floor, ceiling, beam, and opening candidates to source segments, nearby support surfaces, clearance distances, and rule evidence used before secondary labels are assigned.
 - **Structural Assembly**: A deterministic grouping of coplanar neighboring candidate fragments with aggregate area, support counts, plane equation, boundary support, and source segment IDs used to validate walls, floors, ceilings, and wall-above-beam fragments.
+- **Ground Truth Scene**: Researcher-labelled room or scan with source points, semantic class labels, optional instance identifiers, and source annotation provenance.
+- **Evaluation Label Map**: Versioned mapping between researcher labels, pipeline labels, candidate/review labels, and normalized evaluation categories.
+- **Segment Comparison**: Per-segment evaluation record containing predicted label, researcher-majority label, normalized categories, overlap counts, purity, coverage, status, and evidence summary.
+- **Segmentation Diagnostic**: Ground-truth comparison record that identifies split, merge, mixed-label, or unmatched segment/instance cases.
+- **Ground Truth Evaluation Report**: Human-readable and machine-readable artifact summarizing point, segment, segmentation, and category-level agreement against researcher labels.
 - **BIM Handoff Object**: Revit/IFC-ready object with category, placement, geometry, parameters, provenance, and method IDs.
 - **Industry Standard Reference**: Standards citation or documentation link attached to input/output artifacts, including ASTM E57/E2807 for raw scan exchange, buildingSMART/ISO IFC for BIM exchange, and Autodesk ReCap/Revit documentation for Revit point-cloud links.
 
@@ -400,6 +439,10 @@ As a researcher evaluating methods, I want geometric classification to remain au
 - **SC-036**: In the representative office smoke run, no vertical point in a mixed wall/window/ceiling segment is colored as ceiling in `*_semantic_candidates.xyz`; top-slice ceiling color is limited to horizontal-normal points, and vertical side points use wall/window/review inspection colors.
 - **SC-037**: In the representative office smoke run, `Wall` and `WallCandidate` share the same wall inspection color, while the segment classification JSON still distinguishes final `Wall` from candidate/review wall fragments.
 - **SC-038**: In the representative office smoke run, yellow window-colored points in mixed wall/window segments appear only above the sill-height guard; floor-adjacent lower strips on the window wall remain wall/review colored.
+- **SC-039**: For a labelled room with at least 95% matchable points, ground-truth evaluation produces per-segment comparison rows for 100% of pipeline segments that contain matched points.
+- **SC-040**: Ground-truth evaluation identifies top predicted-versus-actual category confusions for every category with at least 100 matched researcher points.
+- **SC-041**: Ground-truth evaluation distinguishes classifier disagreements from segmentation split/merge diagnostics for every segment whose researcher-majority category differs from the normalized pipeline category.
+- **SC-042**: A developer can answer "segment X is labelled as Y by our pipeline but actually Z according to researchers" from the detailed evaluation report without opening the point cloud viewer.
 
 ## Constitution Alignment *(mandatory)*
 

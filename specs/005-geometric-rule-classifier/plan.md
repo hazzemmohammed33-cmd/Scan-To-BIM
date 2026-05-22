@@ -25,6 +25,8 @@ The next visual-QA correction keeps semantic safety while reducing visual clutte
 
 Visual QA color changes alone do not create or remove semantic categories. JSON/CSV labels remain authoritative. The inspection-only `*_semantic_candidates.xyz` may use `context_evidence.rule_outcome` or an equivalent review subtype to color `ReviewRequired` segments differently for beam-like review, opening review, HVAC downgrades, and generic review. Explicit label-contract changes, such as removing `CableTray`, must be reflected in spec, validation, palette metadata, and artifacts together.
 
+The next evaluation correction compares the rule-based classifier against researcher-labelled ground truth. Researcher segmented/labelled TXT files are converted into ordered XYZ and label sidecars, then compared with authoritative pipeline segmentation/classification artifacts. The evaluator reports per-segment "pipeline label Y versus researcher label Z" rows, segmentation split/merge diagnostics, point/category confusion counts, and label-map warnings. Inspection-only semantic XYZ colors remain excluded from scoring.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -116,6 +118,8 @@ PointCloudEngine/
 
 ml/
 |-- scan_quality_preflight.py
+|-- s3dis_converter.py                  # researcher TXT conversion to XYZ/labels
+|-- evaluate_ground_truth.py            # planned researcher ground-truth evaluator
 |-- hvac_fit.py                         # new deterministic MEP sidecar
 |-- ifc_export.py                       # new deterministic IFC exporter
 |-- validate_artifacts.py               # contract validator
@@ -126,6 +130,7 @@ config/
 |-- scan_quality_thresholds.yaml
 |-- tier_b_thresholds.yaml
 |-- geometric_rules.yaml
+|-- evaluation_label_map.yaml            # planned evaluation category normalization
 |-- layout_rules.yaml
 `-- bim_export.yaml
 
@@ -162,6 +167,9 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Ceiling recovery must reject over-merged mixed-orientation shells: full-room vertical depth, wall/window side extents, or insufficient ceiling-band point purity block `CeilingCandidate` even when dominant PCA normal is horizontal.
 - Column evidence uses slender vertical geometry, floor-to-ceiling span ratio, and between-wall/adjacent-wall/room-boundary support; supported column-like segments emit final `Column`, while incomplete support remains review/clutter.
 - Post-beam wall recovery must retry cluttered upper wall fragments using beam-adjacent lower wall planes and shared wall-line/boundary support.
+- Researcher-labelled TXT annotations are treated as ground truth for evaluation, with `ml/s3dis_converter.py` available to produce ordered `scene.xyz`, `scene.labels.csv`, and metadata sidecars when the source follows the supported dataset layout.
+- Ground-truth evaluation must use authoritative segment/classification JSON or CSV artifacts, not semantic inspection colors, and must normalize pipeline and researcher vocabularies through a versioned label map while preserving original labels.
+- Evaluation output is per-room first: detailed segment comparisons, segmentation diagnostics, category metrics, and confusion tables can later be aggregated without changing the per-room report contract.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

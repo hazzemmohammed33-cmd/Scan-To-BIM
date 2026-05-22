@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "artifact_type": "segment_classifications",
+  "classifications": [
+    {
+      "segment_id": "segment_000000",
+      "segment_index": 0,
+      "label": "WallCandidate",
+      "confidence": 0.66,
+      "context_evidence": {
+        "rule_outcome": "wall_recovered"
+      }
+    },
+    {
+      "segment_id": "segment_000001",
+      "segment_index": 1,
+      "label": "WallCandidate",
+      "confidence": 0.66,
+      "context_evidence": {
+        "rule_outcome": "wall_recovered"
+      }
+    },
+    {
+      "segment_id": "segment_000002",
+      "segment_index": 2,
+      "label": "DoorOpeningReview",
+      "confidence": 0.58,
+      "context_evidence": {
+        "review_subtype": "opening_review",
+        "rule_outcome": "door_opening_review"
+      }
+    },
+    {
+      "segment_id": "segment_000003",
+      "segment_index": 3,
+      "label": "FloorCandidate",
+      "confidence": 0.72,
+      "context_evidence": {
+        "rule_outcome": "floor_recovered"
+      }
+    },
+    {
+      "segment_id": "segment_000004",
+      "segment_index": 4,
+      "label": "CeilingCandidate",
+      "confidence": 0.62,
+      "context_evidence": {
+        "rule_outcome": "ceiling_recovered"
+      }
+    },
+    {
+      "segment_id": "segment_000005",
+      "segment_index": 5,
+      "label": "ReviewRequired",
+      "confidence": 0.51,
+      "context_evidence": {
+        "rule_outcome": "non_structural_review"
+      }
+    }
+  ]
+}

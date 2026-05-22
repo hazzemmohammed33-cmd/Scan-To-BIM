@@ -369,6 +369,36 @@
 
 ---
 
+## Phase 15: User Story 7 - Researcher Ground-Truth Evaluation (Priority: P3)
+
+**Goal**: Compare pipeline segmentation/classification output against researcher segmented/labelled TXT-derived ground truth and produce actionable mismatch reports.
+
+**Independent Test**: Convert one labelled researcher room, run the pipeline on the matching raw input, and verify the evaluator reports segment id, pipeline label, researcher-majority label, point support, purity, coverage, split/merge diagnostics, and category confusion rows.
+
+### Tests for User Story 7
+
+- [x] T169 [P] [US7] Add ground-truth evaluator fixture data in `tests/evaluation/fixtures/`
+- [x] T170 [P] [US7] Add per-segment predicted-versus-actual fixture test in `tests/evaluation/test_ground_truth_evaluator.py`
+- [x] T171 [P] [US7] Add segmentation split/merge and mixed-label fixture test in `tests/evaluation/test_ground_truth_evaluator.py`
+- [x] T172 [P] [US7] Add unmapped-label and strict-mode fail-fast fixture test in `tests/evaluation/test_ground_truth_evaluator.py`
+
+### Implementation for User Story 7
+
+- [x] T173 [US7] Create evaluation label map for researcher labels and pipeline final/candidate/review labels in `config/evaluation_label_map.yaml`
+- [x] T174 [US7] Implement deterministic ground-truth evaluator CLI, input loading, label-map validation, and fail-fast diagnostics in `ml/evaluate_ground_truth.py`
+- [x] T175 [US7] Implement point matching, per-segment researcher-majority label calculation, purity, coverage, and match/mismatch status in `ml/evaluate_ground_truth.py`
+- [x] T176 [US7] Implement over-segmentation, under-segmentation, mixed-label, unmatched-pipeline, and unmatched-ground-truth diagnostics in `ml/evaluate_ground_truth.py`
+- [x] T177 [US7] Implement category metrics and confusion matrix outputs in `ml/evaluate_ground_truth.py`
+- [x] T178 [US7] Write `evaluation_report.json`, `segment_comparisons.csv`, `segmentation_diagnostics.csv`, `category_metrics.csv`, `confusion_matrix.csv`, and `summary.md` from `ml/evaluate_ground_truth.py`
+- [x] T179 [US7] Update `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md` with final evaluation field names if implementation changes them
+- [x] T180 [US7] Update `specs/005-geometric-rule-classifier/quickstart.md` with the final runnable ground-truth evaluation command
+- [x] T181 [US7] Update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` if evaluator artifacts, CLI flags, config defaults, or project layout changed
+- [x] T182 [US7] Run ground-truth evaluation smoke using `ml/s3dis_converter.py`, current pipeline artifacts, and `.tmp/005-geometric-rule-classifier/ground_truth_eval/`
+
+**Checkpoint**: The report answers "segment X is labelled as Y by our pipeline but actually Z according to researchers" without opening the point cloud viewer.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -384,6 +414,7 @@
 - **US2E Mixed-Orientation Split, Final Columns, and No CableTray (Phase 12)**: depends on US2D outputs and blocks US3/US4 from consuming over-merged ceiling/wall shells, review-only supported columns, and cabletray palette/label confusion.
 - **US2F Window-Aware Wall Review and Vertical-Safe Mixed Coloring (Phase 13)**: depends on US2E outputs and blocks US3/US4 from consuming window-wall review gaps or inspection artifacts where vertical wall/window points appear as ceiling.
 - **US2G Unified Wall Visuals and Window Sill Guard (Phase 14)**: depends on US2F outputs and blocks visual QA confusion between wall labels and false low window-colored strips.
+- **US7 Ground-Truth Evaluation (Phase 15)**: depends on US2 classification artifacts and converted researcher labels; it is not required for geometric-primary delivery but is required for repeatable benchmark feedback.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -405,6 +436,7 @@
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
 - **US6 (P3)**: comparison only and not required for geometric-primary delivery.
+- **US7 (P3)**: evaluation only and can run after US2 artifacts exist; it can use existing researcher TXT conversion via `ml/s3dis_converter.py`.
 
 ---
 

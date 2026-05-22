@@ -161,7 +161,47 @@ Expected artifacts:
 - `building.ifc` when final export is requested and validated high-confidence objects exist.
 - `*_revit_bim_qa.json`
 
-## 6. Contract Validation
+## 6. Researcher Ground-Truth Evaluation Smoke
+
+When researcher segmented/labelled TXT annotations are available, first convert them into ordered scene sidecars:
+
+```powershell
+python .\ml\s3dis_converter.py `
+  --input-root "D:\path\to\researcher_dataset_root" `
+  --output-root .\.tmp\005-geometric-rule-classifier\ground_truth `
+  --areas "Area_1" `
+  --rooms "office_1" `
+  --overwrite `
+  --strict
+```
+
+Run evaluation:
+
+```powershell
+python .\ml\evaluate_ground_truth.py `
+  --ground-truth-labels .\.tmp\005-geometric-rule-classifier\ground_truth\Area_1\office_1\scene.labels.csv `
+  --ground-truth-metadata .\.tmp\005-geometric-rule-classifier\ground_truth\Area_1\office_1\scene.metadata.json `
+  --pipeline-segments ".\.tmp\005-geometric-rule-classifier\office_1 - Copy_segmented.xyz" `
+  --pipeline-classifications ".\.tmp\005-geometric-rule-classifier\office_1 - Copy_segment_classifications.json" `
+  --label-map .\config\evaluation_label_map.yaml `
+  --output-dir .\.tmp\005-geometric-rule-classifier\ground_truth_eval\office_1 `
+  --matching-method nearest_xyz `
+  --match-tolerance 0.005 `
+  --comparison-status-filter classification_mismatch `
+  --strict
+```
+
+Expected:
+
+- `evaluation_report.json` records input paths, label-map version, matching method, and matched/unmatched counts.
+- `segment_comparisons.csv` answers: segment X is labelled as Y by our pipeline but researcher-majority label is Z.
+- `filtered_segment_comparisons.csv` defaults to only `classification_mismatch` rows; use `--comparison-status-filter all` and/or `--comparison-category-filter wall,beam,window` to focus the table.
+- `segmentation_diagnostics.csv` separates over-segmentation, under-segmentation, mixed-label, and unmatched cases from pure classifier mistakes.
+- `category_metrics.csv` and `confusion_matrix.csv` show per-category errors and top predicted-versus-actual confusions.
+- Researcher board, chair, table, and bookcase labels normalize to `furniture`; pipeline `Clutter`, `ReviewRequired`, or `Unknown` is acceptable for furniture, while structural labels remain mismatches.
+- `*_semantic_candidates.xyz` is not used as the label source because it is inspection-only.
+
+## 7. Contract Validation
 
 Run the artifact validator once implemented:
 
@@ -178,7 +218,7 @@ Expected:
 - review-only candidates are excluded from final IFC/Revit elements.
 - BIM handoff objects include source coordinate metadata and project/local transform.
 
-## 7. Required Failure Checks
+## 8. Required Failure Checks
 
 These failures must stop before final BIM export:
 
@@ -188,3 +228,4 @@ These failures must stop before final BIM export:
 - malformed durable artifact schema.
 - low-confidence or unsupported candidate selected for final IFC/Revit export.
 - multi-scan registration requested but failed without review status.
+- strict ground-truth evaluation requested with missing labels, unmapped classes, incompatible scene identity, or matched-point coverage below threshold.

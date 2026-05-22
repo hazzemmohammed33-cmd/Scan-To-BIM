@@ -1,0 +1,14 @@
+point_index,semantic_class,instance_id,source_file
+0,wall,wall_1,Annotations/wall_1.txt
+1,wall,wall_1,Annotations/wall_1.txt
+2,wall,wall_1,Annotations/wall_1.txt
+3,wall,wall_1,Annotations/wall_1.txt
+4,door,door_1,Annotations/door_1.txt
+5,window,window_1,Annotations/window_1.txt
+6,door,door_1,Annotations/door_1.txt
+7,floor,floor_1,Annotations/floor_1.txt
+8,floor,floor_1,Annotations/floor_1.txt
+9,floor,floor_1,Annotations/floor_1.txt
+10,wall,wall_2,Annotations/wall_2.txt
+11,wall,wall_2,Annotations/wall_2.txt
+12,chair,chair_1,Annotations/chair_1.txt
