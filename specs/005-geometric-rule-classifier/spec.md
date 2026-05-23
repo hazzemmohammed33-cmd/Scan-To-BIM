@@ -74,6 +74,11 @@
 - Q: What should `ReviewRequired` mean after visual QA showed furniture and lamp fragments mixed with true uncertain building elements? -> A: `ReviewRequired` is reserved for segments with plausible evidence for a target BIM category that are blocked by conflicting or insufficient evidence. Obvious furniture, lamp fragments, low flat furniture-like patches, unsupported generic geometry, and non-target residuals should route to `Clutter` with a residual reason rather than review.
 - Q: How should beam-like review output be handled now that active `Beam` labels are retired? -> A: Beam-like geometry near the ceiling or above openings should emit `FinishSurfaceCandidate` when it has visible finish-plane/assembly/span evidence. Unsupported beam-like geometry should route to `Clutter`; a generic "maybe beam" review bucket should not remain in the active output.
 
+### Session 2026-05-24
+
+- Q: How should remaining furniture-like review segments below the room midpoint be handled? -> A: A segment whose full Z extent is below the scan/scene mid-height must not emit `ReviewRequired`; it must become `Clutter` unless an explicit non-review target label has already been assigned.
+- Q: How should lamp/fixture strips above the ceiling level be handled? -> A: A segment whose full Z extent is above the detected ceiling level must not emit `ReviewRequired`; it must become `Clutter` rather than review.
+
 ## Research-Informed Workflow (Target Behavior)
 
 The workflow below synthesizes the newer 2024-2026 review/layout notes with older foundational scan-to-BIM papers. Newer sources are weighted more strongly for active stage ordering and layout decisions; older sources provide algorithmic foundations.
@@ -392,6 +397,7 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **FR-063**: Window-neighborhood promotion MUST require a plausible window anchor plus local color/glass/frame or frame-shape evidence; pure proximity to a `Window`/opening-like segment MUST NOT be sufficient to relabel clutter/review points as `Window`.
 - **FR-064**: `ReviewRequired` MUST be reserved for segments with plausible evidence for an active target category (`FinishSurface`, `Floor`, `Ceiling`, `DoorOpeningReview`, `Window`, MEP candidate, layout/opening candidate) that cannot be safely promoted because evidence is conflicting or incomplete; non-target furniture/lamp/fixture residuals MUST route to `Clutter`.
 - **FR-065**: Beam-like review routing MUST be retired from active output. Beam-like geometry with visible finish-plane, ceiling-side finish-line, above-opening, or connected assembly evidence MUST route to `FinishSurfaceCandidate`; beam-like geometry without such visible finish evidence MUST route to `Clutter`.
+- **FR-066**: The classifier MUST suppress `ReviewRequired` for segments whose entire Z extent is below the scene mid-height or above the detected ceiling level, routing those cases to `Clutter` with explicit suppression evidence.
 
 ### Key Entities
 
@@ -474,6 +480,7 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **SC-047**: Window-neighborhood recovery emits `Window` only with window-anchor evidence, RGB/color/frame evidence, vertical opening orientation, and wall/anchor association context; unsupported nearby fragments remain finish/review/clutter.
 - **SC-048**: In the representative office smoke run, furniture/lamp-like low horizontal, flat horizontal, and unsupported generic residuals are `Clutter` rather than `ReviewRequired`, while differently colored or isolated wall-like fragments remain reviewable only when they preserve plausible finish/opening/layout evidence.
 - **SC-049**: In the representative office smoke run, no active segment uses `beam_like_review` or a "maybe beam" review bucket; beam-like visible finish faces become `FinishSurfaceCandidate` with finish evidence, and unsupported beam-like fragments become `Clutter`.
+- **SC-050**: In the representative office smoke run, no `ReviewRequired` segment has its full Z extent below scene mid-height or fully above the detected ceiling level; those rows emit `Clutter` with `review_required_suppressed_below_scene_mid_height` or `review_required_suppressed_above_ceiling_band` evidence.
 
 ## Constitution Alignment *(mandatory)*
 

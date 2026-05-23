@@ -158,6 +158,7 @@ Validation:
 - Learned comparison output cannot override final geometric labels.
 - Unknown, clutter, review/deferred, and low-confidence states must be explicit.
 - `ReviewRequired` is reserved for plausible target-category candidates blocked by conflicting or insufficient evidence; furniture, lamp fragments, loose fixtures, low flat furniture-like patches, and unsupported generic residuals are `Clutter`.
+- A residual `ReviewRequired` decision is suppressed to `Clutter` when the segment's full Z extent is below scene mid-height or above the detected ceiling level.
 - `FinishSurfaceCandidate`, `FloorCandidate`, and `CeilingCandidate` are valid review/candidate labels for fragmented visible architectural surfaces that should not be forced to hidden-structure labels or misrouted to MEP/HVAC.
 - `HvacCandidate` requires duct/pipe-like extent checks, default horizontal-run bias, and must not be assigned to large architectural planes or isolated short fixture-like blocks.
 - Finish-surface context must be computed before HVAC/opening refinements so recovered finish/floor/ceiling candidates can prevent false MEP/window labels.
@@ -241,6 +242,7 @@ Validation:
 - `opening_orientation`, `color_contrast` or RGB spread fields, finish association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
 - Window-neighborhood labels must record the window anchor support IDs plus local RGB/color/frame evidence; unsupported nearby fragments remain finish labels only when finish evidence applies, otherwise target-category review or `Clutter`.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
+- `review_required_suppressed_below_scene_mid_height` and `review_required_suppressed_above_ceiling_band` outcomes must emit `Clutter`, not `ReviewRequired`.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 
 ## Candidate-Type Colored Point Cloud

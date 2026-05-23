@@ -33,6 +33,8 @@ The latest visual-QA correction is connected-finish recovery. Door-frame sides, 
 
 The next visual-QA correction tightens residual routing. `ReviewRequired` is no longer a generic uncertainty bucket for furniture, lamps, loose fixtures, or unsupported small residuals. It is reserved for segments that still have plausible evidence for an active target category but are blocked by conflicting or incomplete evidence, such as differently colored finish patches, isolated wall-like fragments with possible finish support, mixed finish/window/ceiling shells, or opening-like regions. Low flat furniture-like patches, flat horizontal non-ceiling/non-floor rejects, and unsupported generic geometry should route to `Clutter` with explicit residual reasons. The retired beam-like review path is also folded into finish-surface semantics: beam-like ceiling-side or above-opening surfaces become `FinishSurfaceCandidate` when visible finish-plane/span/assembly evidence passes; unsupported beam-like geometry becomes `Clutter`, not a "maybe Beam" review segment.
 
+The follow-up visual-QA correction adds vertical-band review suppression. After normal target-category rules run, any segment that would still emit `ReviewRequired` is demoted to `Clutter` when its entire Z extent is below the scene mid-height or fully above the detected ceiling level. This targets low furniture remnants and lamp/fixture strips without changing already-supported finish/window/opening labels.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -183,6 +185,7 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Window-neighborhood recovery requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence before promoting nearby clutter/review segments to `Window`.
 - Review-required routing is target-category-only: furniture/lamp/fixture residuals, low flat furniture-like rejects, and unsupported generic geometry become `Clutter`; only plausible but blocked finish/floor/ceiling/opening/window/MEP/layout candidates remain `ReviewRequired`.
 - Beam-like review output is retired. Beam-like visible finish faces become `FinishSurfaceCandidate` when finish-plane/span/assembly evidence passes; unsupported beam-like geometry becomes `Clutter`.
+- Review suppression is applied after classification for residual review decisions: full-segment below-scene-mid-height or above-ceiling-level review candidates become `Clutter` with explicit suppression evidence.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

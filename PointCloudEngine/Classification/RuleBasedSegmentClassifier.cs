@@ -36,6 +36,7 @@ namespace PointCloudEngine.Classification
             foreach (SegmentFeatures feature in features)
             {
                 ClassificationDecision decision = ClassifyOne(feature, structuralContext);
+                decision = SuppressReviewOutsideArchitecturalZBand(feature, structuralContext, decision);
                 results.Add(new SegmentClassification
                 {
                     SegmentIndex = feature.SegmentIndex,
@@ -53,6 +54,65 @@ namespace PointCloudEngine.Classification
             }
 
             return results;
+        }
+
+        private ClassificationDecision SuppressReviewOutsideArchitecturalZBand(
+            SegmentFeatures feature,
+            StructuralContext context,
+            ClassificationDecision decision)
+        {
+            if (decision.Label != SegmentLabel.ReviewRequired)
+            {
+                return decision;
+            }
+
+            float maxZ = Safe(feature.MaxZ);
+            float minZ = Safe(feature.MinZ);
+            float midZ = context.Bounds.MidZ;
+            if (maxZ <= midZ)
+            {
+                return SuppressReviewAsClutter(
+                    feature,
+                    decision,
+                    "review_required_suppressed_below_scene_mid_height",
+                    "below_scene_mid_height");
+            }
+
+            if (minZ >= _zBands.Ceiling.Low)
+            {
+                return SuppressReviewAsClutter(
+                    feature,
+                    decision,
+                    "review_required_suppressed_above_ceiling_band",
+                    "above_ceiling_band");
+            }
+
+            return decision;
+        }
+
+        private ClassificationDecision SuppressReviewAsClutter(
+            SegmentFeatures feature,
+            ClassificationDecision decision,
+            string reason,
+            string zRelation)
+        {
+            StructuralContextEvidence evidence = (decision.ContextEvidence ?? ContextFor(
+                feature,
+                "classify.structural_context_pass",
+                reason,
+                zRelation: zRelation)) with
+            {
+                RuleOutcome = reason,
+                ZBandRelation = zRelation,
+                ReviewSubtype = null
+            };
+
+            return decision with
+            {
+                Label = SegmentLabel.Clutter,
+                Reason = reason,
+                ContextEvidence = evidence
+            };
         }
 
         public static PreflightReport LoadPreflightReport(string path)
@@ -2028,21 +2088,24 @@ namespace PointCloudEngine.Classification
             IReadOnlyList<string> Ids,
             float? MinDistanceM);
 
-        private sealed record SceneBounds(float MinX, float MaxX, float MinY, float MaxY)
+        private sealed record SceneBounds(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ)
         {
             public float FootprintAreaM2 => Math.Max(0.01f, (MaxX - MinX) * (MaxY - MinY));
+            public float MidZ => MinZ + ((MaxZ - MinZ) * 0.5f);
 
             public static SceneBounds From(IReadOnlyList<SegmentFeatures> features)
             {
                 if (features.Count == 0)
                 {
-                    return new SceneBounds(0f, 1f, 0f, 1f);
+                    return new SceneBounds(0f, 1f, 0f, 1f, 0f, 1f);
                 }
 
                 float minX = features.Min(f => Safe(f.MinX));
                 float maxX = features.Max(f => Safe(f.MaxX));
                 float minY = features.Min(f => Safe(f.MinY));
                 float maxY = features.Max(f => Safe(f.MaxY));
+                float minZ = features.Min(f => Safe(f.MinZ));
+                float maxZ = features.Max(f => Safe(f.MaxZ));
 
                 if (maxX <= minX)
                 {
@@ -2054,7 +2117,12 @@ namespace PointCloudEngine.Classification
                     maxY = minY + 1f;
                 }
 
-                return new SceneBounds(minX, maxX, minY, maxY);
+                if (maxZ <= minZ)
+                {
+                    maxZ = minZ + 1f;
+                }
+
+                return new SceneBounds(minX, maxX, minY, maxY, minZ, maxZ);
             }
         }
 
