@@ -47,7 +47,7 @@ class GroundTruthEvaluatorTests(unittest.TestCase):
         self.assertEqual(comparisons["segment_000004"]["pipeline_label"], "CeilingCandidate")
         self.assertEqual(comparisons["segment_000004"]["researcher_majority_label"], "wall")
         self.assertEqual(comparisons["segment_000004"]["status"], "classification_mismatch")
-        self.assertEqual(comparisons["segment_000005"]["pipeline_label"], "ReviewRequired")
+        self.assertEqual(comparisons["segment_000005"]["pipeline_label"], "Clutter")
         self.assertEqual(comparisons["segment_000005"]["researcher_majority_category"], "furniture")
         self.assertEqual(comparisons["segment_000005"]["status"], "acceptable_non_target")
         self.assertTrue((output_dir / "segment_comparisons.csv").exists())

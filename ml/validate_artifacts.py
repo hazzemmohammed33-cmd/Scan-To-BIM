@@ -142,6 +142,8 @@ def validate_segment_classifications(path: Path, data: dict[str, Any]) -> None:
         raise ValueError(f"{path}: review_subtype_palette must be an object")
     if isinstance(review_subtype_palette, dict) and "CableTray" in review_subtype_palette:
         raise ValueError(f"{path}: review_subtype_palette must not include CableTray for this feature")
+    if isinstance(review_subtype_palette, dict) and "beam_like_review" in review_subtype_palette:
+        raise ValueError(f"{path}: review_subtype_palette must not include retired beam_like_review for active artifacts")
     semantic_xyz = data.get("semantic_xyz_path")
     if semantic_xyz is not None and not isinstance(semantic_xyz, str):
         raise ValueError(f"{path}: semantic_xyz_path must be a string")
@@ -227,11 +229,17 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
     outcome = evidence.get("rule_outcome")
     subtype = evidence.get("review_subtype")
     if outcome in {"beam_like_review", "beam_review_missing_wall_span"} or subtype == "beam_like_review":
+        raise ValueError(f"{path}: classifications[{index}] uses retired beam_like_review active routing")
+
+    if outcome == "beam_like_visible_finish_surface_candidate":
         for key in ("ceiling_distance_m", "beam_depth_z_m", "beam_bottom_height_m", "beam_span_mode"):
             if key not in evidence:
-                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for beam review")
-        if label == "Beam":
-            raise ValueError(f"{path}: classifications[{index}] must not emit final Beam in US2B review mode")
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for beam-like finish evidence")
+        if label != "FinishSurfaceCandidate":
+            raise ValueError(f"{path}: classifications[{index}] beam-like visible finish evidence must emit FinishSurfaceCandidate")
+
+    if outcome == "beam_like_candidate_missing_finish_span_context" and label != "Clutter":
+        raise ValueError(f"{path}: classifications[{index}] unsupported beam-like candidate must emit Clutter")
 
     if outcome in {"door_opening_review", "window_opening_review", "window_color_plane_candidate", "window_neighbor_candidate_promoted"} or subtype == "opening_review":
         for key in ("opening_orientation", "wall_plane_association", "color_contrast"):
@@ -264,8 +272,11 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
             raise ValueError(f"{path}: classifications[{index}] wall-line recovery must emit FinishSurface/FinishSurfaceCandidate")
 
-    if outcome == "low_horizontal_furniture_like_rejected_from_hvac" and label == "HvacCandidate":
-        raise ValueError(f"{path}: classifications[{index}] low-horizontal rejection must not emit HvacCandidate")
+    if outcome == "low_horizontal_furniture_like_rejected_from_hvac" and label != "Clutter":
+        raise ValueError(f"{path}: classifications[{index}] low-horizontal furniture-like rejection must emit Clutter")
+
+    if outcome == "flat_horizontal_surface_rejected_from_hvac" and label != "Clutter":
+        raise ValueError(f"{path}: classifications[{index}] flat-horizontal non-HVAC rejection must emit Clutter")
 
     if label == "CeilingCandidate" and evidence.get("orientation") == "vertical":
         raise ValueError(f"{path}: classifications[{index}] vertical segment cannot emit CeilingCandidate")

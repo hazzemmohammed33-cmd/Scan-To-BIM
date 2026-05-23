@@ -306,28 +306,27 @@ namespace PointCloudEngine.Classification
 
             if (horizontalPlane)
             {
-                return Candidate(f, SegmentLabel.ReviewRequired, 0.55f, "horizontal_plane_outside_floor_ceiling_bands");
+                return Candidate(f, SegmentLabel.Clutter, 0.55f, "horizontal_plane_outside_floor_ceiling_bands");
             }
 
             if (LooksLikeLowHorizontalNonHvacSurface(f))
             {
                 return Candidate(
                     f,
-                    SegmentLabel.ReviewRequired,
+                    SegmentLabel.Clutter,
                     0.54f,
                     "low_horizontal_furniture_like_rejected_from_hvac",
                     ContextFor(
                         f,
                         "classify.structural_context_pass",
                         "low_horizontal_furniture_like_rejected_from_hvac",
-                        zRelation: "near_floor_or_low_band",
-                        reviewSubtype: "generic_review"),
+                        zRelation: "near_floor_or_low_band"),
                     ["classify.structural_context_pass"]);
             }
 
             if (LooksLikeFlatHorizontalNonHvacSurface(f))
             {
-                return Candidate(f, SegmentLabel.ReviewRequired, 0.54f, "flat_horizontal_surface_rejected_from_hvac");
+                return Candidate(f, SegmentLabel.Clutter, 0.54f, "flat_horizontal_surface_rejected_from_hvac");
             }
 
             if (IsHvacCandidate(f, _thresholds))
@@ -1336,23 +1335,24 @@ namespace PointCloudEngine.Classification
             StructuralContextEvidence evidence = ContextFor(
                 feature,
                 "classify.structural_context_pass",
-                spanMode == "missing_support" ? "beam_review_missing_wall_span" : "beam_like_review",
+                spanMode == "missing_support"
+                    ? "beam_like_candidate_missing_finish_span_context"
+                    : "beam_like_visible_finish_surface_candidate",
                 ceilingDistance: ceilingDistance,
                 beamDepthZ: beamDepthZ,
                 beamBottomHeight: beamBottomHeight,
                 beamSpanMode: spanMode,
-                spanWallIds: evidenceWalls,
-                reviewSubtype: "beam_like_review");
+                spanWallIds: evidenceWalls);
 
             if (spanMode != "missing_support")
             {
                 decision = Candidate(
                     feature,
-                    SegmentLabel.ReviewRequired,
+                    SegmentLabel.FinishSurfaceCandidate,
                     Math.Clamp(0.60f + Safe(feature.Linearity) * 0.22f, 0.60f, 0.82f),
                     spanMode == "wall_to_wall"
-                        ? "beam_like_candidate_near_ceiling_with_wall_span_context_requires_review"
-                        : "beam_like_candidate_near_ceiling_side_wall_line_requires_review",
+                        ? "beam_like_visible_finish_surface_with_wall_span_context"
+                        : "beam_like_visible_finish_surface_with_ceiling_side_wall_line",
                     evidence,
                     ["classify.structural_context_pass", "classify.beam_span_ceiling_context"]);
                 return true;
@@ -1362,9 +1362,9 @@ namespace PointCloudEngine.Classification
             {
                 decision = Candidate(
                     feature,
-                    SegmentLabel.ReviewRequired,
+                    SegmentLabel.Clutter,
                     0.57f,
-                    "elongated_near_ceiling_candidate_missing_wall_span_context",
+                    "unsupported_elongated_near_ceiling_candidate_missing_finish_span_context",
                     evidence,
                     ["classify.structural_context_pass", "classify.beam_span_ceiling_context"]);
                 return true;

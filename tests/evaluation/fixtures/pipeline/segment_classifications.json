@@ -51,10 +51,10 @@
     {
       "segment_id": "segment_000005",
       "segment_index": 5,
-      "label": "ReviewRequired",
+      "label": "Clutter",
       "confidence": 0.51,
       "context_evidence": {
-        "rule_outcome": "non_structural_review"
+        "rule_outcome": "non_structural_clutter"
       }
     }
   ]

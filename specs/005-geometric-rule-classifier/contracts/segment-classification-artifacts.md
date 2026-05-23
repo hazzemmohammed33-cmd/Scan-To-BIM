@@ -41,25 +41,26 @@ Validation:
 - Architectural fragment labels such as `FinishSurfaceCandidate`, `FloorCandidate`, and `CeilingCandidate` must remain distinct from `HvacCandidate` for visual QA.
 - `HvacCandidate` records must represent duct/pipe-scale geometry with default horizontal-run bias, not broad floor/ceiling/finish planes or isolated short fixture-like blocks.
 - Finish-surface/floor/ceiling context recovery must run before `HvacCandidate`, `Door`, or `Window` refinement decisions.
-- Dominant ceiling spans may be recovered to `CeilingCandidate` using ceiling Z-band plus room-boundary/footprint support, but small overhead fixture segments must remain review/clutter.
+- Dominant ceiling spans may be recovered to `CeilingCandidate` using ceiling Z-band plus room-boundary/footprint support, but small overhead fixture segments must become `Clutter` unless independent target-category evidence justifies review.
 - Finish-surface fragments around windows, openings, boards, and occlusions may be recovered to `FinishSurfaceCandidate` using thin-depth vertical extents plus nearby finish-plane/room-boundary support even when per-segment planarity is weak.
-- Active `Beam` and `Column` labels must not be emitted by this phase. Beam-like or column-like geometry may be used only as finish-plane evidence when visible finish-surface criteria pass; otherwise it remains `Clutter` or `ReviewRequired`.
+- Active `Beam` and `Column` labels must not be emitted by this phase. Beam-like geometry may be used only as finish-plane evidence when visible finish-surface criteria pass; otherwise it must be `Clutter` unless another active target-category review reason applies.
 - Horizontal finish surfaces above door/opening frames and below the ceiling band may be recovered to `FinishSurfaceCandidate` when planar and associated with an adjacent finish/opening span.
 - Small vertical finish strips may be recovered to `FinishSurfaceCandidate` when their plane equation, orientation, and proximity fit an existing finish plane.
 - Vertical, near-vertical, or mixed full-height finish/ceiling segments must not be emitted as `CeilingCandidate`; ceiling labels require horizontal orientation, bounded ceiling-like Z-depth or split-away vertical side evidence, plus ceiling Z-band and footprint/boundary support.
-- Coplanar neighboring finish/floor/ceiling fragments may be grouped into assemblies; final support gates apply to the assembly and isolated furniture/table fragments that cannot join an assembly remain clutter/review.
+- Coplanar neighboring finish/floor/ceiling fragments may be grouped into assemblies; final support gates apply to the assembly and isolated furniture/table fragments that cannot join an assembly remain `Clutter`.
 - Finish fragments above beam-like obstructions may be recovered as finish candidates when they are coplanar with lower finish fragments and share approximate finish-line/boundary support.
 - `CableTray` must not be emitted as a label, review subtype, palette entry, or BIM category by this feature; cable-tray-like narrow vertical evidence can only support door/opening review or later door promotion.
 - Column-like candidates must include slender vertical geometry, floor-to-ceiling span evidence, and between-finish/adjacent-finish/room-boundary support before emitting `FinishSurfaceCandidate`; otherwise they remain `ReviewRequired` or `Clutter`.
 - Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by finish-surface proximity must record nearest candidate IDs and clearance distance in `context_evidence`.
-- Beam-like candidates must remain `ReviewRequired`/`Clutter` unless visible finish-surface evidence passes; direct `Beam` labels are retired.
+- Beam-like candidates must become `FinishSurfaceCandidate` when visible finish-surface evidence passes; otherwise they must become `Clutter`. Direct `Beam` labels and generic beam-like review output are retired.
 - Door-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence until layout validation; strong window candidates may emit `Window` when vertical finish association, plausible window dimensions, RGB spread/glass-frame evidence, and optional plane offset support the label.
-- Retired beam-like review evidence must not promote `Beam`; any retained evidence is advisory only for finish-surface recovery or clutter/review diagnostics.
+- Retired beam-like review evidence must not promote `Beam`; any retained evidence is advisory only for finish-surface recovery or clutter diagnostics.
 - Door/window-like review or window labels must record vertical finish-surface association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
 - Connected finish recovery outcomes must record nearest finish support IDs, orientation, `assembly_area_m2`, and `assembly_support_count`; labels must be `FinishSurface` or `FinishSurfaceCandidate`.
 - Window-neighborhood recovery must record anchor/support IDs, RGB/color evidence, vertical opening orientation, and wall/anchor association; labels must be `Window` only when this evidence is present.
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
+- `ReviewRequired` must indicate plausible active target-category evidence blocked by conflicting or incomplete evidence. Furniture, lamp fragments, loose fixtures, low flat furniture-like rejects, and unsupported generic residuals must be `Clutter`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - `FinishSurface` and `FinishSurfaceCandidate` may intentionally share one finish inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
 - Learned comparison records must not override geometric-primary labels.
@@ -99,7 +100,7 @@ Supported fields:
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`: historical field name for numeric distance/offset to the associated finish plane.
 - `plane_offset_m`: numeric finish-plane inset/outset distance when available.
-- `review_subtype`: optional inspection-only subtype such as `beam_like_review`, `opening_review`, `hvac_downgrade`, or `generic_review`.
+- `review_subtype`: optional inspection-only subtype such as `opening_review`, `hvac_downgrade`, or `generic_review`; `beam_like_review` is historical only and not active after beam-like finish routing.
 - `rule_outcome`: concise reason for promotion, rejection, downgrade, or review.
 
 ## `*_semantic_candidates.xyz`
@@ -132,7 +133,7 @@ Inputs:
 - Pipeline segment membership artifact with stable `segment_id` references.
 - `*_segment_classifications.json` or `*_segment_classifications.csv`.
 - A versioned evaluation label map that normalizes researcher labels and pipeline final/candidate/review labels.
-- Acceptable non-target category matches, such as researcher `furniture` accepted as pipeline `clutter`, `review`, or `unknown`.
+- Acceptable non-target category matches, such as researcher `furniture` accepted primarily as pipeline `clutter`; pipeline `review` is acceptable for furniture only when context evidence shows a plausible target-category ambiguity.
 
 Required evaluation report outputs:
 

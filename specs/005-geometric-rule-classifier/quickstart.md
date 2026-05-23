@@ -50,14 +50,14 @@ For the finish/structural-context refinement smoke, inspect the semantic XYZ and
 - Obvious flat finish/floor fragments, including coplanar finish patches below final thresholds, are recovered from generic `Clutter` into finish/floor/ceiling candidate states when scene context supports them.
 - Dominant ceiling spans are recovered using ceiling Z-band plus room-boundary/footprint support; small lamp/fixture segments are not promoted to `CeilingCandidate` by height alone.
 - Major finish fragments around windows, beams, boards, and furniture occlusions are recovered using finish-line/thin-depth support even when per-segment planarity is weak.
-- No vertical, near-vertical, or mixed full-height finish/ceiling segment is promoted to `CeilingCandidate`; vertical top-side or window/finish side fragments must be split or route to finish surface, opening review, or clutter/review.
+- No vertical, near-vertical, or mixed full-height finish/ceiling segment is promoted to `CeilingCandidate`; vertical top-side or window/finish side fragments must be split or route to finish surface, opening review, target-category review, or clutter.
 - Coplanar neighboring finish fragments are grouped into assemblies before final finish trust checks; isolated small table/furniture fragments must not survive as finish candidates without assembly support.
 - Finish fragments above beam-like obstructions are recovered when they are coplanar with the lower finish surface and share approximate boundaries or finish-line support, including a retry before final clutter routing.
 - Narrow vertical panel segments that look cable-tray-like in geometry are routed to door/opening review when finish-associated; `CableTray` must be absent from labels and inspection palette metadata.
-- Slender floor-to-ceiling vertical strips between or adjacent to finish/room-boundary support are routed to `FinishSurfaceCandidate` when visible finish evidence passes; unsupported or incomplete verticals remain clutter/review.
+- Slender floor-to-ceiling vertical strips between or adjacent to finish/room-boundary support are routed to `FinishSurfaceCandidate` when visible finish evidence passes; unsupported or incomplete verticals become clutter unless plausible target-category evidence remains.
 - Finish-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
 - Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
-- Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and finish-surface span evidence, but remain `ReviewRequired`/`Clutter` unless visible finish evidence passes. Floor-to-ceiling, overly deep, or furniture-height elongated elements must remain review/clutter.
+- Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and finish-surface span evidence, but become `FinishSurfaceCandidate` only when visible finish evidence passes. Floor-to-ceiling, overly deep, or furniture-height elongated elements become `Clutter`.
 - Door/window-like review candidates include vertical finish association plus color/intensity contrast, opening-size evidence, or optional plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` until layout validation. Horizontal flat furniture-like surfaces must not become door/window candidates.
 - Review subtype colors in `*_semantic_candidates.xyz` are inspection-only. Confirm the paired JSON/CSV label remains authoritative and records the context evidence explaining subtype colors.
 
@@ -103,12 +103,13 @@ Validated US2G visual-QA expectation on 2026-05-21:
 Finish-surface-first classifier expectation:
 
 - Active wall-surface outputs are replaced by `FinishSurface`/`FinishSurfaceCandidate`; prior `Wall`/`WallCandidate` outputs are retired from the active classifier contract.
-- Active `Beam` and `Column` labels are not emitted. Beam-like or column-like geometry is only a finish surface when visible finish-plane evidence passes; otherwise it remains `Clutter` or `ReviewRequired`.
+- Active `Beam` and `Column` labels are not emitted. Beam-like geometry is `FinishSurfaceCandidate` when visible finish-plane/span/assembly evidence passes; unsupported beam-like geometry is `Clutter`, not generic "maybe beam" review.
 - The horizontal finish surface above the door frame and below the ceiling band is recovered as `FinishSurfaceCandidate`/`FinishSurface` when planar and associated with the adjacent finish/opening span.
 - Small vertical finish strips are recovered as `FinishSurfaceCandidate` when their plane equation, orientation, and proximity fit an existing finish plane.
 - Connected horizontal finish slices and thin vertical strips recovered from clutter/review include aggregate finish support evidence (`assembly_area_m2`, `assembly_support_count`, support IDs, and orientation); the 4 m2 threshold is checked on the supported assembly, not on raw proximity alone.
 - Window-neighborhood recovery emits `Window` only when a plausible window anchor and local RGB/glass/frame or frame-shape evidence are present; nearby unsupported clutter/review fragments remain non-window labels.
-- The previously false beam/clutter element remains `Clutter` or review unless it satisfies visible finish-plane evidence.
+- `ReviewRequired` is reserved for plausible target-category ambiguities such as unusual finish patches, mixed finish/window/ceiling shells, or opening-like regions. Furniture, lamp fragments, low flat furniture-like rejects, and unsupported generic residuals should be `Clutter`.
+- The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke
 
@@ -208,7 +209,7 @@ Expected:
 - `filtered_segment_comparisons.csv` defaults to only `classification_mismatch` rows; use `--comparison-status-filter all` and/or `--comparison-category-filter finish_surface,window` to focus the table.
 - `segmentation_diagnostics.csv` separates over-segmentation, under-segmentation, mixed-label, and unmatched cases from pure classifier mistakes.
 - `category_metrics.csv` and `confusion_matrix.csv` show per-category errors and top predicted-versus-actual confusions.
-- Researcher board, chair, table, and bookcase labels normalize to `furniture`; pipeline `Clutter`, `ReviewRequired`, or `Unknown` is acceptable for furniture, while false finish/structural promotions remain mismatches.
+- Researcher board, chair, table, and bookcase labels normalize to `furniture`; pipeline `Clutter` is the preferred match, `ReviewRequired` is acceptable only with explicit target-category ambiguity evidence, and false finish/structural promotions remain mismatches.
 - `*_semantic_candidates.xyz` is not used as the label source because it is inspection-only.
 
 ## 7. Contract Validation
