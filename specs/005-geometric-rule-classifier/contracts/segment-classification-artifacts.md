@@ -57,6 +57,8 @@ Validation:
 - Door-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence until layout validation; strong window candidates may emit `Window` when vertical finish association, plausible window dimensions, RGB spread/glass-frame evidence, and optional plane offset support the label.
 - Retired beam-like review evidence must not promote `Beam`; any retained evidence is advisory only for finish-surface recovery or clutter/review diagnostics.
 - Door/window-like review or window labels must record vertical finish-surface association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
+- Connected finish recovery outcomes must record nearest finish support IDs, orientation, `assembly_area_m2`, and `assembly_support_count`; labels must be `FinishSurface` or `FinishSurfaceCandidate`.
+- Window-neighborhood recovery must record anchor/support IDs, RGB/color evidence, vertical opening orientation, and wall/anchor association; labels must be `Window` only when this evidence is present.
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - `FinishSurface` and `FinishSurfaceCandidate` may intentionally share one finish inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.

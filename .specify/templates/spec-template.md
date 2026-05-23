@@ -121,6 +121,7 @@
 - **Fail-fast gates**: [Quality/config/schema checks that stop misleading output]
 - **Canonical docs impact**: [Whether `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated]
 - **Local/offline behavior**: [How the feature works without cloud services or learned sidecars]
+- **Runtime defaults/source of truth**: [Code/config/CLI/docs/artifact reports checked for any default, threshold, or validation behavior changes]
 
 ## Assumptions
 

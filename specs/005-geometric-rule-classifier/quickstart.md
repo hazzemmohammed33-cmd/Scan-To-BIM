@@ -22,7 +22,7 @@ Expected: build succeeds without requiring BIM-Net or cloud services.
 ```powershell
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   .\room.xyz `
-  0.05 `
+  0.02 `
   --output-dir .\.tmp\005-geometric-rule-classifier\xyz-smoke `
   --sor true `
   --sor-mean-k 20 `
@@ -106,6 +106,8 @@ Finish-surface-first classifier expectation:
 - Active `Beam` and `Column` labels are not emitted. Beam-like or column-like geometry is only a finish surface when visible finish-plane evidence passes; otherwise it remains `Clutter` or `ReviewRequired`.
 - The horizontal finish surface above the door frame and below the ceiling band is recovered as `FinishSurfaceCandidate`/`FinishSurface` when planar and associated with the adjacent finish/opening span.
 - Small vertical finish strips are recovered as `FinishSurfaceCandidate` when their plane equation, orientation, and proximity fit an existing finish plane.
+- Connected horizontal finish slices and thin vertical strips recovered from clutter/review include aggregate finish support evidence (`assembly_area_m2`, `assembly_support_count`, support IDs, and orientation); the 4 m2 threshold is checked on the supported assembly, not on raw proximity alone.
+- Window-neighborhood recovery emits `Window` only when a plausible window anchor and local RGB/glass/frame or frame-shape evidence are present; nearby unsupported clutter/review fragments remain non-window labels.
 - The previously false beam/clutter element remains `Clutter` or review unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke
@@ -115,7 +117,7 @@ When an E57 sample is available:
 ```powershell
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   D:\path\to\sample.e57 `
-  0.05 `
+  0.02 `
   --output-dir .\.tmp\005-geometric-rule-classifier\e57-smoke `
   --run-segment-classification true
 ```
@@ -134,7 +136,7 @@ For inputs above 50M raw points, configure partitioned/bounded-memory processing
 ```powershell
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   D:\path\to\floor-or-zone.e57 `
-  0.05 `
+  0.02 `
   --output-dir .\.tmp\005-geometric-rule-classifier\partition-smoke `
   --run-segment-classification true
 ```
@@ -152,7 +154,7 @@ After layout and handoff stages are implemented:
 ```powershell
 dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
   D:\path\to\room-or-zone.e57 `
-  0.05 `
+  0.02 `
   --output-dir .\.tmp\005-geometric-rule-classifier\bim-smoke `
   --run-segment-classification true `
   --export-mode ifc

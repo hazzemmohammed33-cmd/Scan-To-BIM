@@ -200,6 +200,11 @@ namespace PointCloudEngine.Classification
                 return openingDecision!;
             }
 
+            if (TryWindowNeighborPromotion(f, context, out ClassificationDecision? windowNeighborDecision))
+            {
+                return windowNeighborDecision!;
+            }
+
             if (TryColumnCandidate(f, context, out ClassificationDecision? columnDecision))
             {
                 return columnDecision!;
@@ -287,6 +292,11 @@ namespace PointCloudEngine.Classification
             if (TryHorizontalFinishSurfaceAboveOpening(f, context, out ClassificationDecision? horizontalFinishDecision))
             {
                 return horizontalFinishDecision!;
+            }
+
+            if (TryConnectedFinishSurfaceRecovery(f, context, out ClassificationDecision? connectedFinishDecision))
+            {
+                return connectedFinishDecision!;
             }
 
             if (TryBeamCandidate(f, context, out ClassificationDecision? beamDecision))
@@ -803,17 +813,18 @@ namespace PointCloudEngine.Classification
             (float shortest, float middle, float longest) = SortedExtents(feature);
             if (longest < 0.45f ||
                 middle < 0.08f ||
-                Math.Max(0f, Safe(feature.AreaM2)) < 0.04f ||
-                Safe(feature.Planarity) < 0.05f)
+                Math.Max(0f, Safe(feature.AreaM2)) < 0.04f)
             {
                 return false;
             }
 
-            IReadOnlyList<string> nearbyFinishSurfaces = FindNearbyWallSupportIds(
+            FinishSupport connectedSupport = FindConnectedFinishSupport(
                 feature,
                 context,
-                _thresholds.BeamCeilingSideWallDistanceM);
-            if (nearbyFinishSurfaces.Count == 0)
+                _thresholds.ConnectedFinishSupportGapM);
+            float aggregateArea = connectedSupport.AreaM2 + Math.Max(0f, Safe(feature.AreaM2));
+            if (connectedSupport.Ids.Count == 0 ||
+                (Safe(feature.Planarity) < 0.05f && aggregateArea < _thresholds.ConnectedFinishAssemblyMinAreaM2))
             {
                 return false;
             }
@@ -822,13 +833,16 @@ namespace PointCloudEngine.Classification
                 feature,
                 "classify.structural_context_pass",
                 "horizontal_finish_surface_above_opening_recovered",
-                nearestWallIds: nearbyFinishSurfaces,
+                nearestWallIds: connectedSupport.Ids,
+                wallClearance: connectedSupport.MinDistanceM,
                 orientation: "horizontal",
                 ceilingDistance: ceilingClearance,
                 beamDepthZ: Math.Max(0f, Safe(feature.SizeZ)),
                 beamBottomHeight: Safe(feature.MinZ),
                 beamSpanMode: "visible_finish_surface",
-                spanWallIds: nearbyFinishSurfaces);
+                spanWallIds: connectedSupport.Ids,
+                assemblyAreaM2: aggregateArea,
+                assemblySupportCount: connectedSupport.Count + 1);
 
             decision = Candidate(
                 feature,
@@ -838,6 +852,298 @@ namespace PointCloudEngine.Classification
                 evidence,
                 ["classify.structural_context_pass", "classify.beam_span_ceiling_context"]);
             return true;
+        }
+
+        private bool TryConnectedFinishSurfaceRecovery(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            if (feature.PointCount < 32)
+            {
+                return false;
+            }
+
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+            float absNormalZ = Math.Abs(Safe(feature.NormalZ));
+            float zAboveFloor = Safe(feature.CentroidZ) - _zBands.Floor.High;
+            float ceilingClearance = _zBands.Ceiling.Low - Safe(feature.MaxZ);
+            (float shortest, float middle, float longest) = SortedExtents(feature);
+
+            bool horizontalFinishFragment =
+                absNormalZ >= _thresholds.ConnectedFinishHorizontalNormalZMin &&
+                zAboveFloor >= _thresholds.ConnectedFinishHorizontalMinHeightAboveFloorM &&
+                ceilingClearance >= _thresholds.ZBandToleranceM &&
+                longest >= _thresholds.ConnectedFinishHorizontalMinLongExtentM &&
+                middle >= _thresholds.ConnectedFinishHorizontalMinMiddleExtentM &&
+                area >= _thresholds.ConnectedFinishMinAreaM2;
+
+            bool thinVerticalFinishFragment =
+                (absNormalZ <= _thresholds.ConnectedFinishVerticalMaxAbsNormalZ ||
+                 IsVerticalDominantExtent(feature, longest)) &&
+                Math.Max(0f, Safe(feature.SizeZ)) >= _thresholds.ConnectedFinishVerticalMinHeightM &&
+                shortest <= _thresholds.ConnectedFinishMaxThicknessM &&
+                longest >= _thresholds.ConnectedFinishVerticalMinLongExtentM &&
+                area >= _thresholds.ConnectedFinishMinAreaM2;
+
+            if (!horizontalFinishFragment && !thinVerticalFinishFragment)
+            {
+                return false;
+            }
+
+            if (horizontalFinishFragment && LooksLikeLowHorizontalNonHvacSurface(feature))
+            {
+                return false;
+            }
+
+            FinishSupport connectedSupport = FindConnectedFinishSupport(
+                feature,
+                context,
+                _thresholds.ConnectedFinishSupportGapM);
+            float aggregateArea = connectedSupport.AreaM2 + area;
+            if (connectedSupport.Count == 0 ||
+                aggregateArea < _thresholds.ConnectedFinishAssemblyMinAreaM2)
+            {
+                return false;
+            }
+
+            string orientation = horizontalFinishFragment ? "horizontal" : "vertical";
+            string outcome = horizontalFinishFragment
+                ? "connected_horizontal_finish_surface_recovered"
+                : "connected_thin_finish_surface_strip_recovered";
+            StructuralContextEvidence evidence = ContextFor(
+                feature,
+                "classify.connected_finish_surface_recovery",
+                outcome,
+                nearestWallIds: connectedSupport.Ids,
+                wallClearance: connectedSupport.MinDistanceM,
+                orientation: orientation,
+                assemblyAreaM2: aggregateArea,
+                assemblySupportCount: connectedSupport.Count + 1,
+                reviewSubtype: "generic_review");
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.FinishSurfaceCandidate,
+                horizontalFinishFragment ? 0.62f : 0.61f,
+                outcome,
+                evidence,
+                ["classify.structural_context_pass"]);
+            return true;
+        }
+
+        private bool TryWindowNeighborPromotion(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            if (!_thresholds.EnableDoorWindowColorReview ||
+                !_thresholds.EmitWindowCandidates ||
+                !feature.HasRgb ||
+                feature.PointCount < 24)
+            {
+                return false;
+            }
+
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            if (height < _thresholds.WindowNeighborMinHeightM ||
+                height > _thresholds.WindowMaxHeightM + 0.75f ||
+                width > _thresholds.WindowMaxWidthM + 0.75f ||
+                zAboveFloor <= _thresholds.OpeningMinSillHeightM)
+            {
+                return false;
+            }
+
+            float colorContrast = ColorContrast(feature);
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
+            bool localWindowEvidence =
+                colorContrast >= _thresholds.DoorWindowColorDeltaMin ||
+                rgbStdDev >= _thresholds.WindowMinRgbStdDev * 0.6f ||
+                rgbRange >= _thresholds.WindowMinRgbRange * 0.5f ||
+                IsCoolOrDarkGlassColor(feature);
+            bool frameLikeShape =
+                height >= _thresholds.WindowNeighborMinHeightM &&
+                Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY))) <= _thresholds.WindowNeighborMaxFrameThicknessM;
+            if (!localWindowEvidence && !frameLikeShape)
+            {
+                return false;
+            }
+
+            WindowSupport support = FindWindowNeighborSupport(feature, context);
+            if (support.Ids.Count == 0)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence evidence = ContextFor(
+                feature,
+                "classify.window_neighbor_recovery",
+                "window_neighbor_candidate_promoted",
+                nearestWallIds: support.Ids,
+                wallClearance: support.MinDistanceM,
+                colorContrast: colorContrast,
+                rgbStdDev: rgbStdDev,
+                rgbRange: rgbRange,
+                planeOffset: support.MinDistanceM,
+                openingOrientation: "vertical",
+                wallPlaneAssociation: "near_window_anchor",
+                orientation: "vertical",
+                reviewSubtype: "opening_review");
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.Window,
+                0.63f,
+                "window_neighbor_candidate_promoted",
+                evidence,
+                ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
+            return true;
+        }
+
+        private FinishSupport FindConnectedFinishSupport(
+            SegmentFeatures feature,
+            StructuralContext context,
+            float maxGap)
+        {
+            var supports = new List<(string Id, float AreaM2, float DistanceM)>();
+            foreach (SegmentFeatures wall in context.WallCandidates)
+            {
+                if (wall.SegmentIndex == feature.SegmentIndex)
+                {
+                    continue;
+                }
+
+                float planeDistance = DistanceToWallPlane(feature, wall, _thresholds.WallAssemblyOverlapToleranceM);
+                float boxDistance = BoundingBoxDistance(feature, wall);
+                float distance = Math.Min(
+                    float.IsFinite(planeDistance) ? planeDistance : float.PositiveInfinity,
+                    boxDistance);
+                if (!float.IsFinite(distance) || distance > maxGap)
+                {
+                    continue;
+                }
+
+                bool verticalOverlap = RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    wall.MinZ,
+                    wall.MaxZ,
+                    _thresholds.ConnectedFinishSupportGapM);
+                bool planOverlap = RangesOverlap(
+                    feature.MinX,
+                    feature.MaxX,
+                    wall.MinX,
+                    wall.MaxX,
+                    _thresholds.ConnectedFinishSupportGapM) ||
+                    RangesOverlap(
+                        feature.MinY,
+                        feature.MaxY,
+                        wall.MinY,
+                        wall.MaxY,
+                        _thresholds.ConnectedFinishSupportGapM);
+                if (!verticalOverlap && !planOverlap)
+                {
+                    continue;
+                }
+
+                supports.Add((SegmentId(wall.SegmentIndex), Math.Max(0f, Safe(wall.AreaM2)), distance));
+            }
+
+            var ordered = supports
+                .OrderBy(item => item.DistanceM)
+                .ThenByDescending(item => item.AreaM2)
+                .Take(6)
+                .ToArray();
+            return new FinishSupport(
+                ordered.Select(item => item.Id).Distinct(StringComparer.Ordinal).ToArray(),
+                ordered.Sum(item => item.AreaM2),
+                ordered.Length,
+                ordered.Length == 0 ? null : ordered.Min(item => item.DistanceM));
+        }
+
+        private WindowSupport FindWindowNeighborSupport(SegmentFeatures feature, StructuralContext context)
+        {
+            var supports = new List<(string Id, float DistanceM)>();
+            foreach (SegmentFeatures candidate in context.AllFeatures)
+            {
+                if (candidate.SegmentIndex == feature.SegmentIndex ||
+                    !IsWindowAnchorCandidate(candidate, context))
+                {
+                    continue;
+                }
+
+                float distance = BoundingBoxDistance(feature, candidate);
+                if (distance > _thresholds.WindowNeighborMaxDistanceM)
+                {
+                    continue;
+                }
+
+                bool zOverlap = RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    candidate.MinZ,
+                    candidate.MaxZ,
+                    _thresholds.WindowNeighborMaxDistanceM);
+                if (!zOverlap)
+                {
+                    continue;
+                }
+
+                supports.Add((SegmentId(candidate.SegmentIndex), distance));
+            }
+
+            var ordered = supports
+                .OrderBy(item => item.DistanceM)
+                .Take(4)
+                .ToArray();
+            return new WindowSupport(
+                ordered.Select(item => item.Id).Distinct(StringComparer.Ordinal).ToArray(),
+                ordered.Length == 0 ? null : ordered.Min(item => item.DistanceM));
+        }
+
+        private bool IsWindowAnchorCandidate(SegmentFeatures feature, StructuralContext context)
+        {
+            if (!feature.HasRgb ||
+                Math.Abs(Safe(feature.NormalZ)) > _thresholds.StructuralWallRecoveryNormalZAbsMax)
+            {
+                return false;
+            }
+
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            if (height < _thresholds.WindowMinHeightM ||
+                height > _thresholds.WindowMaxHeightM ||
+                width < _thresholds.WindowMinWidthM ||
+                width > _thresholds.WindowMaxWidthM ||
+                zAboveFloor <= _thresholds.OpeningMinSillHeightM ||
+                zAboveFloor > _thresholds.OpeningMaxSillHeightM)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence wallEvidence = BuildWallEvidence(
+                feature,
+                context,
+                _thresholds.OpeningWallAssociationM + _thresholds.WindowNeighborMaxPlaneOffsetM,
+                _thresholds.HvacWallOverlapToleranceM);
+            if (!wallEvidence.WallClearanceM.HasValue)
+            {
+                return false;
+            }
+
+            float contrast = ColorContrast(feature);
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
+            return contrast >= _thresholds.WindowColorContrastMin ||
+                   rgbStdDev >= _thresholds.WindowMinRgbStdDev ||
+                   rgbRange >= _thresholds.WindowMinRgbRange ||
+                   IsCoolOrDarkGlassColor(feature);
         }
 
         private IReadOnlyList<string> FindNearbyBeamLikeSourceIds(SegmentFeatures feature, StructuralContext context)
@@ -1397,6 +1703,29 @@ namespace PointCloudEngine.Classification
             return Math.Max(minA, minB) <= Math.Min(maxA, maxB) + safeTolerance;
         }
 
+        private static float BoundingBoxDistance(SegmentFeatures a, SegmentFeatures b)
+        {
+            float dx = AxisGap(a.MinX, a.MaxX, b.MinX, b.MaxX);
+            float dy = AxisGap(a.MinY, a.MaxY, b.MinY, b.MaxY);
+            float dz = AxisGap(a.MinZ, a.MaxZ, b.MinZ, b.MaxZ);
+            return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        private static float AxisGap(float minA, float maxA, float minB, float maxB)
+        {
+            if (maxA < minB)
+            {
+                return minB - maxA;
+            }
+
+            if (maxB < minA)
+            {
+                return minA - maxB;
+            }
+
+            return 0f;
+        }
+
         private static float FootprintCoverage(SegmentFeatures feature, StructuralContext context)
         {
             return FootprintCoverage(feature, context.RoomFootprintAreaM2);
@@ -1689,6 +2018,16 @@ namespace PointCloudEngine.Classification
             int SupportCount,
             bool IsValid);
 
+        private sealed record FinishSupport(
+            IReadOnlyList<string> Ids,
+            float AreaM2,
+            int Count,
+            float? MinDistanceM);
+
+        private sealed record WindowSupport(
+            IReadOnlyList<string> Ids,
+            float? MinDistanceM);
+
         private sealed record SceneBounds(float MinX, float MaxX, float MinY, float MaxY)
         {
             public float FootprintAreaM2 => Math.Max(0.01f, (MaxX - MinX) * (MaxY - MinY));
@@ -1903,6 +2242,17 @@ namespace PointCloudEngine.Classification
         public float PostBeamWallMinLongExtentM { get; set; } = 0.9f;
         public float PostBeamWallMaxThicknessM { get; set; } = 0.4f;
         public float PostBeamWallMinZRatio { get; set; } = 0.62f;
+        public float ConnectedFinishAssemblyMinAreaM2 { get; set; } = 4.0f;
+        public float ConnectedFinishSupportGapM { get; set; } = 0.30f;
+        public float ConnectedFinishMinAreaM2 { get; set; } = 0.04f;
+        public float ConnectedFinishMaxThicknessM { get; set; } = 0.35f;
+        public float ConnectedFinishHorizontalNormalZMin { get; set; } = 0.65f;
+        public float ConnectedFinishHorizontalMinHeightAboveFloorM { get; set; } = 1.55f;
+        public float ConnectedFinishHorizontalMinLongExtentM { get; set; } = 0.45f;
+        public float ConnectedFinishHorizontalMinMiddleExtentM { get; set; } = 0.08f;
+        public float ConnectedFinishVerticalMaxAbsNormalZ { get; set; } = 0.45f;
+        public float ConnectedFinishVerticalMinHeightM { get; set; } = 0.35f;
+        public float ConnectedFinishVerticalMinLongExtentM { get; set; } = 0.75f;
         public float HvacWallClearanceM { get; set; } = 0.35f;
         public float HvacWallOverlapToleranceM { get; set; } = 0.2f;
         public float BeamMaxCeilingDistanceM { get; set; } = 0.75f;
@@ -1928,6 +2278,10 @@ namespace PointCloudEngine.Classification
         public float OpeningMinSillHeightM { get; set; } = 0.4f;
         public float OpeningMaxSillHeightM { get; set; } = 1.25f;
         public float OpeningMinVerticalHeightM { get; set; } = 0.4f;
+        public float WindowNeighborMaxDistanceM { get; set; } = 0.25f;
+        public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
+        public float WindowNeighborMinHeightM { get; set; } = 0.25f;
+        public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
 
         public TierBThresholds Validate()
         {
@@ -2016,6 +2370,17 @@ namespace PointCloudEngine.Classification
             RequirePositive(PostBeamWallMinLongExtentM, nameof(PostBeamWallMinLongExtentM));
             RequirePositive(PostBeamWallMaxThicknessM, nameof(PostBeamWallMaxThicknessM));
             RequireUnitInterval(PostBeamWallMinZRatio, nameof(PostBeamWallMinZRatio));
+            RequirePositive(ConnectedFinishAssemblyMinAreaM2, nameof(ConnectedFinishAssemblyMinAreaM2));
+            RequirePositive(ConnectedFinishSupportGapM, nameof(ConnectedFinishSupportGapM));
+            RequirePositive(ConnectedFinishMinAreaM2, nameof(ConnectedFinishMinAreaM2));
+            RequirePositive(ConnectedFinishMaxThicknessM, nameof(ConnectedFinishMaxThicknessM));
+            RequireFinite(ConnectedFinishHorizontalNormalZMin, nameof(ConnectedFinishHorizontalNormalZMin));
+            RequirePositive(ConnectedFinishHorizontalMinHeightAboveFloorM, nameof(ConnectedFinishHorizontalMinHeightAboveFloorM));
+            RequirePositive(ConnectedFinishHorizontalMinLongExtentM, nameof(ConnectedFinishHorizontalMinLongExtentM));
+            RequirePositive(ConnectedFinishHorizontalMinMiddleExtentM, nameof(ConnectedFinishHorizontalMinMiddleExtentM));
+            RequireFinite(ConnectedFinishVerticalMaxAbsNormalZ, nameof(ConnectedFinishVerticalMaxAbsNormalZ));
+            RequirePositive(ConnectedFinishVerticalMinHeightM, nameof(ConnectedFinishVerticalMinHeightM));
+            RequirePositive(ConnectedFinishVerticalMinLongExtentM, nameof(ConnectedFinishVerticalMinLongExtentM));
             RequirePositive(HvacWallClearanceM, nameof(HvacWallClearanceM));
             RequirePositive(HvacWallOverlapToleranceM, nameof(HvacWallOverlapToleranceM));
             RequirePositive(BeamMaxCeilingDistanceM, nameof(BeamMaxCeilingDistanceM));
@@ -2044,6 +2409,10 @@ namespace PointCloudEngine.Classification
             if (!float.IsFinite(OpeningMaxSillHeightM) || OpeningMaxSillHeightM < OpeningMinSillHeightM)
                 throw new InvalidOperationException($"{nameof(OpeningMaxSillHeightM)} must be finite and >= {nameof(OpeningMinSillHeightM)}.");
             RequirePositive(OpeningMinVerticalHeightM, nameof(OpeningMinVerticalHeightM));
+            RequirePositive(WindowNeighborMaxDistanceM, nameof(WindowNeighborMaxDistanceM));
+            RequirePositive(WindowNeighborMaxPlaneOffsetM, nameof(WindowNeighborMaxPlaneOffsetM));
+            RequirePositive(WindowNeighborMinHeightM, nameof(WindowNeighborMinHeightM));
+            RequirePositive(WindowNeighborMaxFrameThicknessM, nameof(WindowNeighborMaxFrameThicknessM));
 
             return this;
         }
@@ -2159,6 +2528,17 @@ namespace PointCloudEngine.Classification
                 PostBeamWallMinLongExtentM = Classification.StructuralContext.PostBeamWallMinLongExtentM,
                 PostBeamWallMaxThicknessM = Classification.StructuralContext.PostBeamWallMaxThicknessM,
                 PostBeamWallMinZRatio = Classification.StructuralContext.PostBeamWallMinZRatio,
+                ConnectedFinishAssemblyMinAreaM2 = Classification.StructuralContext.ConnectedFinishAssemblyMinAreaM2,
+                ConnectedFinishSupportGapM = Classification.StructuralContext.ConnectedFinishSupportGapM,
+                ConnectedFinishMinAreaM2 = Classification.StructuralContext.ConnectedFinishMinAreaM2,
+                ConnectedFinishMaxThicknessM = Classification.StructuralContext.ConnectedFinishMaxThicknessM,
+                ConnectedFinishHorizontalNormalZMin = Classification.StructuralContext.ConnectedFinishHorizontalMinNormalZ,
+                ConnectedFinishHorizontalMinHeightAboveFloorM = Classification.StructuralContext.ConnectedFinishHorizontalMinHeightAboveFloorM,
+                ConnectedFinishHorizontalMinLongExtentM = Classification.StructuralContext.ConnectedFinishHorizontalMinLongExtentM,
+                ConnectedFinishHorizontalMinMiddleExtentM = Classification.StructuralContext.ConnectedFinishHorizontalMinMiddleExtentM,
+                ConnectedFinishVerticalMaxAbsNormalZ = Classification.StructuralContext.ConnectedFinishVerticalMaxAbsNormalZ,
+                ConnectedFinishVerticalMinHeightM = Classification.StructuralContext.ConnectedFinishVerticalMinHeightM,
+                ConnectedFinishVerticalMinLongExtentM = Classification.StructuralContext.ConnectedFinishVerticalMinLongExtentM,
                 BeamMaxCeilingDistanceM = Classification.Beam.MaxCeilingDistanceM,
                 BeamMinLengthM = Classification.Beam.MinLengthM,
                 BeamMaxCrossSectionM = Classification.Beam.MaxCrossSectionM,
@@ -2181,7 +2561,11 @@ namespace PointCloudEngine.Classification
                 OpeningPlaneOffsetEvidenceMinM = Classification.DoorWindowReview.OpeningPlaneOffsetEvidenceMinM,
                 OpeningMinSillHeightM = Classification.DoorWindowReview.OpeningMinSillHeightM,
                 OpeningMaxSillHeightM = Classification.DoorWindowReview.OpeningMaxSillHeightM,
-                OpeningMinVerticalHeightM = Classification.DoorWindowReview.MinVerticalHeightM
+                OpeningMinVerticalHeightM = Classification.DoorWindowReview.MinVerticalHeightM,
+                WindowNeighborMaxDistanceM = Classification.DoorWindowReview.WindowNeighborMaxDistanceM,
+                WindowNeighborMaxPlaneOffsetM = Classification.DoorWindowReview.WindowNeighborMaxPlaneOffsetM,
+                WindowNeighborMinHeightM = Classification.DoorWindowReview.WindowNeighborMinHeightM,
+                WindowNeighborMaxFrameThicknessM = Classification.DoorWindowReview.WindowNeighborMaxFrameThicknessM
             };
         }
     }
@@ -2235,6 +2619,10 @@ namespace PointCloudEngine.Classification
         public float OpeningMinSillHeightM { get; set; } = 0.4f;
         public float OpeningMaxSillHeightM { get; set; } = 1.25f;
         public float MinVerticalHeightM { get; set; } = 0.4f;
+        public float WindowNeighborMaxDistanceM { get; set; } = 0.25f;
+        public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
+        public float WindowNeighborMinHeightM { get; set; } = 0.25f;
+        public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
     }
 
     public sealed class HvacCandidateRuleConfig
@@ -2311,6 +2699,17 @@ namespace PointCloudEngine.Classification
         public float PostBeamWallMinLongExtentM { get; set; } = 0.9f;
         public float PostBeamWallMaxThicknessM { get; set; } = 0.4f;
         public float PostBeamWallMinZRatio { get; set; } = 0.62f;
+        public float ConnectedFinishAssemblyMinAreaM2 { get; set; } = 4.0f;
+        public float ConnectedFinishSupportGapM { get; set; } = 0.30f;
+        public float ConnectedFinishMinAreaM2 { get; set; } = 0.04f;
+        public float ConnectedFinishMaxThicknessM { get; set; } = 0.35f;
+        public float ConnectedFinishHorizontalMinNormalZ { get; set; } = 0.65f;
+        public float ConnectedFinishHorizontalMinHeightAboveFloorM { get; set; } = 1.55f;
+        public float ConnectedFinishHorizontalMinLongExtentM { get; set; } = 0.45f;
+        public float ConnectedFinishHorizontalMinMiddleExtentM { get; set; } = 0.08f;
+        public float ConnectedFinishVerticalMaxAbsNormalZ { get; set; } = 0.45f;
+        public float ConnectedFinishVerticalMinHeightM { get; set; } = 0.35f;
+        public float ConnectedFinishVerticalMinLongExtentM { get; set; } = 0.75f;
     }
 
     public sealed class BeamRuleConfig

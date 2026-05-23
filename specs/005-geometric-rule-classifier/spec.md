@@ -381,6 +381,10 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **FR-057**: The classifier MUST retire active beam and column promotion rules; beam-like or column-like geometry MAY contribute finish-plane evidence when visible finish-surface criteria pass, but MUST otherwise route to `Clutter` or `ReviewRequired`.
 - **FR-058**: The classifier MUST recover horizontal finish surfaces above door/opening frames and below the ceiling band when they are planar, near a finish/opening span, and not part of the ceiling plane.
 - **FR-059**: The classifier MUST recover small vertical finish strips when their plane equation, normal orientation, and proximity fit an existing finish plane, even when the segment is too small to satisfy standalone surface thresholds.
+- **FR-060**: The classifier MUST recover connected finish fragments from `Clutter`/`ReviewRequired` only when the fragment has finish-compatible shape and a nearby finish support assembly reaches the configured aggregate area threshold; the aggregate area threshold MUST NOT be a standalone promotion rule.
+- **FR-061**: Horizontal finish recovery MUST allow upper door-frame, soffit, and trim-like surfaces below the ceiling band even when per-segment planarity is weak, provided they are connected to a supported finish assembly and are above low/furniture bands.
+- **FR-062**: Thin vertical finish strips along door frames, window returns, and finish edges MUST recover as `FinishSurfaceCandidate` when they are slender, vertical or near-vertical, and connected to a supported finish surface assembly.
+- **FR-063**: Window-neighborhood promotion MUST require a plausible window anchor plus local color/glass/frame or frame-shape evidence; pure proximity to a `Window`/opening-like segment MUST NOT be sufficient to relabel clutter/review points as `Window`.
 
 ### Key Entities
 
@@ -459,6 +463,8 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **SC-043**: In the representative office smoke run, active classifier outputs contain zero final `Beam` or `Column` labels; visible finish faces formerly routed through beam/column logic are `FinishSurface`/`FinishSurfaceCandidate` when finish-plane evidence passes or `Clutter`/review otherwise.
 - **SC-044**: The horizontal finish surface above the door frame and below the ceiling band is recovered as `FinishSurfaceCandidate`/`FinishSurface` rather than generic clutter when it is planar and associated with the adjacent finish/opening span.
 - **SC-045**: Small vertical finish strips coplanar or near-coplanar with a neighboring finish plane are recovered as `FinishSurfaceCandidate`, while the previously false beam/clutter element remains `Clutter` or review unless it satisfies finish-surface evidence.
+- **SC-046**: In the representative office smoke run, connected horizontal and thin vertical finish fragments recovered from clutter/review include `assembly_area_m2`, `assembly_support_count`, orientation, and support segment IDs in context evidence.
+- **SC-047**: Window-neighborhood recovery emits `Window` only with window-anchor evidence, RGB/color/frame evidence, vertical opening orientation, and wall/anchor association context; unsupported nearby fragments remain finish/review/clutter.
 
 ## Constitution Alignment *(mandatory)*
 

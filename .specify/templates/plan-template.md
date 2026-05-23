@@ -38,6 +38,7 @@ Validate the feature against the active constitution:
 - Fail-fast quality gates: define input-quality, schema, config, and geometry checks that must stop misleading output.
 - Canonical documentation: list required updates to `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, or state why the feature does not change pipeline behavior/defaults/stages/config/layout.
 - Local/offline-safe operation: explain sidecar fallback behavior, local artifact policy, ignored intermediates, and any new dependency justification.
+- Runtime source-of-truth defaults: reconcile default-affecting changes or examples against code defaults, checked-in config, CLI precedence, contract docs, and generated artifact reports/smoke output.
 
 Unresolved HIGH or CRITICAL analysis findings MUST be fixed or explicitly deferred before implementation.
 

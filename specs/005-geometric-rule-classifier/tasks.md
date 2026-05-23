@@ -430,6 +430,29 @@
 
 ---
 
+## Phase 17: User Story 2I - Connected Finish and Window-Neighborhood Recovery (Priority: P1)
+
+**Goal**: Recover door-frame side strips, upper horizontal finish slices, and thin connected finish strips without swallowing furniture/clutter, and promote nearby window fragments only with window-anchor evidence.
+
+**Independent Test**: Run segmentation/classification on the representative office scan and verify connected horizontal/vertical finish recoveries include aggregate assembly evidence, window-neighbor promotion requires anchor/RGB/frame evidence, and unsupported nearby clutter/review fragments remain non-window labels.
+
+### Tests for User Story 2I
+
+- [x] T196 [P] [US2] Extend artifact validation for connected finish recovery and window-neighbor evidence in `ml/validate_artifacts.py`
+- [x] T197 [P] [US2] Extend quickstart visual QA expectations for connected finish recovery and window-neighbor guard evidence in `specs/005-geometric-rule-classifier/quickstart.md`
+
+### Implementation for User Story 2I
+
+- [x] T198 [US2] Add connected finish and window-neighbor thresholds in `config/geometric_rules.yaml`
+- [x] T199 [US2] Add guarded connected finish recovery for horizontal upper slices and thin vertical strips in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T200 [US2] Add guarded window-neighborhood promotion requiring anchor plus local RGB/frame evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T201 [US2] Update spec, plan, data model, contracts, tasks, quickstart, and canonical architecture for connected finish/window-neighborhood behavior
+- [x] T202 [US2] Run build, artifact validation, ground-truth evaluator tests, and office-scene smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA should show the door-frame/soffit/strip finish fragments as finish only when supported by a real finish assembly, while window promotion stays evidence-gated.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -447,6 +470,7 @@
 - **US2G Unified Wall Visuals and Window Sill Guard (Phase 14)**: depends on US2F outputs and blocks visual QA confusion between wall labels and false low window-colored strips.
 - **US7 Ground-Truth Evaluation (Phase 15)**: depends on US2 classification artifacts and converted researcher labels; it is not required for geometric-primary delivery but is required for repeatable benchmark feedback.
 - **US2H Finish-Surface-First Classification (Phase 16)**: depends on US7 evaluation feedback and supersedes active beam/column/wall semantics before more layout/BIM work consumes classifier labels.
+- **US2I Connected Finish and Window-Neighborhood Recovery (Phase 17)**: depends on US2H visible finish semantics and blocks downstream layout/BIM from consuming unsupported door-frame/window-neighbor clutter.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -465,6 +489,7 @@
 - **US2F (P1)**: required before US3/US4 so window-bearing wall evidence and vertical-safe mixed coloring are corrected before layout and BIM handoff consume labels.
 - **US2G (P1)**: required before US3/US4 so inspection artifacts show wall geometry consistently without losing authoritative candidate/final wall labels.
 - **US2H (P1)**: required before US3/US4 so downstream stages consume visible `FinishSurface`/`FinishSurfaceCandidate` surfaces rather than unreliable hidden `Beam`/`Column` structural claims.
+- **US2I (P1)**: required before US3/US4 so connected finish fragments and window-neighbor labels are evidence-gated before layout/BIM consumption.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -541,10 +566,11 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US3 layout reconstruction from geometry.
-10. Add US5 BIM handoff and final-export gating.
-11. Add US4 MEP/HVAC candidates.
-12. Add US6 optional learned comparison safeguards.
+9. Add US2H finish-surface-first semantics and US2I connected finish/window-neighborhood recovery.
+10. Add US3 layout reconstruction from geometry.
+11. Add US5 BIM handoff and final-export gating.
+12. Add US4 MEP/HVAC candidates.
+13. Add US6 optional learned comparison safeguards.
 
 ### Validation Rhythm
 
@@ -555,7 +581,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 168
+- Total tasks: 202
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -565,6 +591,8 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2E tasks: 12
 - US2F tasks: 9
 - US2G tasks: 4
+- US2H tasks: 13
+- US2I tasks: 7
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

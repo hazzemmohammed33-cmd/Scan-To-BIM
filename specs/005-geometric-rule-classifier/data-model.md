@@ -173,6 +173,8 @@ Validation:
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates remain review/clutter unless visible finish-surface evidence passes; active `Beam` output is retired.
 - Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
+- Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture.
+- Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.
 - Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged finish/window/ceiling shells are never colored as ceiling.
 - Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `FinishSurface` and `FinishSurfaceCandidate` may share the same inspection color while retaining distinct labels and promotion states.
 - Inspection-only window hints in mixed segments must apply a sill-height guard so low floor-adjacent strips are not colored as `Window`.
@@ -226,6 +228,7 @@ Validation:
 - Finish fragment recovery may accept weak per-segment planarity when the segment is thin, vertical, and supported by finish-line or room-boundary context.
 - Assembly validation must run before trusting final finish/floor/ceiling candidates where segmentation has split one visible element into several fragments.
 - A finish fragment above a beam-like obstruction may be recovered when its plane equation, finish-line support, and approximate boundary match the lower finish assembly.
+- A connected horizontal soffit/trim slice or thin vertical finish strip may be recovered from clutter/review when the connected support assembly satisfies the configured aggregate area threshold and evidence records `assembly_area_m2`, `assembly_support_count`, orientation, and support IDs.
 - Ceiling candidate routing must reject vertical orientation before any ceiling-height shortcut can apply.
 - Mixed-orientation context must record why an over-merged segment was split or blocked from ceiling routing, including vertical-depth ratio or ceiling point-purity when available.
 - Column-like context must record span ratio and finish/boundary support mode when a slender vertical element is routed to `FinishSurfaceCandidate` or review.
@@ -235,6 +238,7 @@ Validation:
 - `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/finish-line evidence are required when reviewing a beam-like candidate.
 - Deep floor-to-ceiling, overly deep, or furniture-height elongated segments must remain review/clutter and must record why beam checks failed when reviewed.
 - `opening_orientation`, `color_contrast` or RGB spread fields, finish association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
+- Window-neighborhood labels must record the window anchor support IDs plus local RGB/color/frame evidence; unsupported nearby fragments remain finish/review/clutter.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 

@@ -1,17 +1,17 @@
 <!--
 Sync Impact Report
-Version change: 1.0.0 -> 1.1.0
+Version change: 1.1.0 -> 1.2.0
 Modified principles:
-- IV. Living Documentation in the Same Change -> IV. Canonical Documentation in One Folder
-Added sections:
 - None
+Added sections:
+- VI. Runtime Source-of-Truth for Defaults
 Removed sections:
 - None
 Templates requiring updates:
 - ✅ .specify/templates/plan-template.md
 - ✅ .specify/templates/tasks-template.md
 - ✅ .specify/templates/spec-template.md
-- ✅ .specify/templates/commands/*.md reviewed; no command-specific changes required
+- ⚠ .specify/templates/commands/ not present in this repository; no command files to update
 Follow-up TODOs:
 - Cursor rule `.cursor/rules/pointcloud-pipeline-docs.mdc` may still mention old paths; update it if present in a later editor-rule cleanup.
 -->
@@ -53,10 +53,17 @@ The core pipeline MUST remain runnable on the target Windows workstation without
 
 Rationale: The MVP target is a local RTX 4060 Laptop / 16 GB RAM workstation with Revit available separately. The pipeline must survive sidecar failures and keep generated clutter out of version control.
 
+### VI. Runtime Source-of-Truth for Defaults
+
+Any change or documentation that affects defaults, thresholds, CLI examples, config precedence, artifact density, geometry resolution, label routing, or validation behavior MUST be reconciled against the runtime source of truth before it is treated as active guidance. The source-of-truth check MUST compare the relevant code defaults, checked-in config, CLI examples, contract documentation, and generated artifact reports or smoke output when available. A documented example MUST NOT silently override a runtime default unless the change states why the override is intentional and records the expected artifact impact.
+
+Rationale: Scan-to-BIM accuracy depends on small numeric defaults such as voxel size, distance thresholds, and label gates. A plausible-looking documentation or smoke-command value can materially change downstream geometry, classification, and BIM handoff quality.
+
 ## Engineering Constraints
 
 - Target runtime is the existing mixed C#/.NET pipeline plus Python sidecars unless a spec justifies otherwise.
 - CLI values MUST override checked-in config files, and config files MUST override built-in defaults when runtime precedence applies.
+- Default-affecting changes MUST identify the runtime owner, config owner, CLI override behavior, documentation locations, and at least one validation artifact or report that proves the effective value.
 - `.tmp/` and equivalent generated smoke-test artifacts MUST be disposable and untracked.
 - New dependencies MUST be justified in `plan.md`, added to the appropriate project or requirements file, and validated by the quickstart or tasks.
 - Changes touching `*.cs`, `*.csproj`, `ml/`, `config/`, or pipeline contracts MUST include build or smoke-test validation tasks.
@@ -79,4 +86,4 @@ This constitution supersedes informal project habits when planning or implementi
 
 Every `/speckit-plan`, `/speckit-tasks`, and `/speckit-analyze` pass MUST treat this constitution as binding. If a feature needs an exception, the exception MUST be documented in `plan.md` Complexity Tracking with rationale and a simpler alternative considered.
 
-**Version**: 1.1.0 | **Ratified**: 2026-05-14 | **Last Amended**: 2026-05-14
+**Version**: 1.2.0 | **Ratified**: 2026-05-14 | **Last Amended**: 2026-05-23

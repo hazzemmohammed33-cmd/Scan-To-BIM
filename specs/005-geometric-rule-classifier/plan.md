@@ -29,6 +29,8 @@ The next evaluation correction compares the rule-based classifier against resear
 
 The active classifier direction is finish-surface-first rather than structure-first. The visible surface we can reliably detect is finish surface, not hidden structural identity. Active `Wall`/`WallCandidate` output semantics are replaced by `FinishSurface`/`FinishSurfaceCandidate`; prior wall-plane recovery becomes finish-surface recovery. Active beam and column promotion rules are retired. Beam-like or column-like geometry may still be useful as finish-surface evidence, but only emits finish labels when visible finish-plane criteria pass; otherwise it remains clutter/review. The horizontal finish soffit/face above a door frame and below the ceiling band should be recovered as finish surface, and small vertical strips should be recovered when their plane equation fits a nearby finish plane.
 
+The latest visual-QA correction is connected-finish recovery. Door-frame sides, horizontal soffit/trim slices above openings, and thin vertical finish strips may begin as `Clutter` or `ReviewRequired` because each segment is small, noisy, or weakly planar. The classifier now treats the configured 4 m2 threshold as an aggregate finish-assembly support gate, not as a standalone label rule: a fragment must have finish-compatible horizontal/vertical strip geometry, sit above low/furniture bands when horizontal, connect to nearby finish support, and record aggregate support evidence before becoming `FinishSurfaceCandidate`. Window-neighborhood recovery is similarly guarded: nearby clutter/review fragments may become `Window` only when a plausible window anchor plus local RGB/glass/frame or frame-shape evidence exists; pure proximity is insufficient.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -174,6 +176,8 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Evaluation output is per-room first: detailed segment comparisons, segmentation diagnostics, category metrics, and confusion tables can later be aggregated without changing the per-room report contract.
 - Active classifier semantics pivot from structural wall/beam/column claims to visible finish surfaces: `FinishSurface`/`FinishSurfaceCandidate` replace `Wall`/`WallCandidate`, `Beam`/`Column` promotion rules are retired, and beam/column-shaped geometry only contributes to finish-surface evidence when the visible surface criteria pass.
 - Finish-surface recovery includes vertical finish planes, small coplanar finish strips, and horizontal finish surfaces above openings when they are below the ceiling band, planar, and associated with an adjacent finish/opening span.
+- Connected finish recovery uses the configured 4 m2 assembly threshold as a support gate for finish-compatible fragments, never as a standalone rule that swallows arbitrary connected clutter or furniture.
+- Window-neighborhood recovery requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence before promoting nearby clutter/review segments to `Window`.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

@@ -104,6 +104,17 @@ classification:
     post_beam_wall_min_long_extent_m: 0.90
     post_beam_wall_max_thickness_m: 0.40
     post_beam_wall_min_z_ratio: 0.62
+    connected_finish_assembly_min_area_m2: 4.00
+    connected_finish_support_gap_m: 0.30
+    connected_finish_min_area_m2: 0.04
+    connected_finish_max_thickness_m: 0.35
+    connected_finish_horizontal_min_normal_z: 0.65
+    connected_finish_horizontal_min_height_above_floor_m: 1.55
+    connected_finish_horizontal_min_long_extent_m: 0.45
+    connected_finish_horizontal_min_middle_extent_m: 0.08
+    connected_finish_vertical_max_abs_normal_z: 0.45
+    connected_finish_vertical_min_height_m: 0.35
+    connected_finish_vertical_min_long_extent_m: 0.75
   beam:
     max_ceiling_distance_m: 0.75
     min_length_m: 1.2
@@ -133,6 +144,10 @@ classification:
     opening_min_sill_height_m: 0.4
     opening_max_sill_height_m: 1.25
     min_vertical_height_m: 0.4
+    window_neighbor_max_distance_m: 0.25
+    window_neighbor_max_plane_offset_m: 0.12
+    window_neighbor_min_height_m: 0.25
+    window_neighbor_max_frame_thickness_m: 0.22
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]
     opening_review: [255, 190, 40]

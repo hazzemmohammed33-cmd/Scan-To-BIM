@@ -233,7 +233,7 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         if label == "Beam":
             raise ValueError(f"{path}: classifications[{index}] must not emit final Beam in US2B review mode")
 
-    if outcome in {"door_opening_review", "window_opening_review", "window_color_plane_candidate"} or subtype == "opening_review":
+    if outcome in {"door_opening_review", "window_opening_review", "window_color_plane_candidate", "window_neighbor_candidate_promoted"} or subtype == "opening_review":
         for key in ("opening_orientation", "wall_plane_association", "color_contrast"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for opening review")
@@ -241,14 +241,14 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
             raise ValueError(f"{path}: classifications[{index}] horizontal surface cannot be an opening review")
         if label == "Door":
             raise ValueError(f"{path}: classifications[{index}] must not emit final {label} in US2B review mode")
-        if label == "Window" and outcome != "window_color_plane_candidate":
-            raise ValueError(f"{path}: classifications[{index}] Window requires window_color_plane_candidate evidence")
-        if outcome == "window_color_plane_candidate":
+        if label == "Window" and outcome not in {"window_color_plane_candidate", "window_neighbor_candidate_promoted"}:
+            raise ValueError(f"{path}: classifications[{index}] Window requires window candidate evidence")
+        if outcome in {"window_color_plane_candidate", "window_neighbor_candidate_promoted"}:
             for key in ("rgb_std_dev", "rgb_range", "plane_offset_m"):
                 if key not in evidence:
                     raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for Window evidence")
             if label != "Window":
-                raise ValueError(f"{path}: classifications[{index}] window_color_plane_candidate must emit Window")
+                raise ValueError(f"{path}: classifications[{index}] window candidate evidence must emit Window")
 
     if outcome == "ceiling_recovered_by_boundary_support":
         for key in ("footprint_coverage_ratio", "room_boundary_support"):
@@ -270,7 +270,8 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
     if label == "CeilingCandidate" and evidence.get("orientation") == "vertical":
         raise ValueError(f"{path}: classifications[{index}] vertical segment cannot emit CeilingCandidate")
 
-    if label == "CeilingCandidate" and evidence.get("ceiling_vertical_depth_ratio", 0) >= 0.45:
+    ceiling_vertical_depth_ratio = evidence.get("ceiling_vertical_depth_ratio")
+    if label == "CeilingCandidate" and (ceiling_vertical_depth_ratio or 0) >= 0.45:
         raise ValueError(f"{path}: classifications[{index}] full-depth mixed segment cannot emit CeilingCandidate")
 
     if outcome == "mixed_orientation_ceiling_blocked":
@@ -309,11 +310,18 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
             raise ValueError(f"{path}: classifications[{index}] post-beam wall recovery must emit FinishSurface/FinishSurfaceCandidate")
 
     if outcome == "horizontal_finish_surface_above_opening_recovered":
-        for key in ("nearest_wall_candidate_ids", "ceiling_distance_m", "orientation"):
+        for key in ("nearest_wall_candidate_ids", "ceiling_distance_m", "orientation", "assembly_area_m2"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for horizontal finish recovery")
         if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
             raise ValueError(f"{path}: classifications[{index}] horizontal finish recovery must emit FinishSurface/FinishSurfaceCandidate")
+
+    if outcome in {"connected_horizontal_finish_surface_recovered", "connected_thin_finish_surface_strip_recovered"}:
+        for key in ("nearest_wall_candidate_ids", "orientation", "assembly_area_m2", "assembly_support_count"):
+            if key not in evidence:
+                raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for connected finish recovery")
+        if label not in {"FinishSurface", "FinishSurfaceCandidate"}:
+            raise ValueError(f"{path}: classifications[{index}] connected finish recovery must emit FinishSurface/FinishSurfaceCandidate")
 
     if label == "CableTray":
         raise ValueError(f"{path}: classifications[{index}] CableTray is not emitted by this feature")
