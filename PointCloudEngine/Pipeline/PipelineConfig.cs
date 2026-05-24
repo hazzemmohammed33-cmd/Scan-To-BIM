@@ -83,6 +83,8 @@ namespace PointCloudEngine.Pipeline
             int segmentMinSize = 50;
             int segmentMaxSize = 1_000_000;
             float curvatureThreshold = 0.05f;
+            bool segmentColorBoundary = true;
+            float segmentColorThreshold = 45.0f;
             bool postAssignEnabled = false;
             int postAssignK = 12;
             float postAssignMinNormalDot = 0.88f;
@@ -196,6 +198,12 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--curvature-threshold":
                         curvatureThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--segment-color-boundary":
+                        segmentColorBoundary = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--segment-color-threshold":
+                        segmentColorThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
                     case "--post-assign":
                         postAssignEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
@@ -374,6 +382,7 @@ namespace PointCloudEngine.Pipeline
                 segmentMinSize,
                 segmentMaxSize,
                 curvatureThreshold,
+                segmentColorThreshold,
                 postAssignK,
                 postAssignMinNormalDot,
                 sorMeanK,
@@ -457,6 +466,8 @@ namespace PointCloudEngine.Pipeline
                     MinClusterSize = segmentMinSize,
                     MaxClusterSize = segmentMaxSize,
                     CurvatureThreshold = curvatureThreshold,
+                    EnableColorBoundary = segmentColorBoundary,
+                    ColorBoundaryThreshold = segmentColorThreshold,
                     PostAssignEnabled = postAssignEnabled,
                     PostAssignNeighborK = postAssignK,
                     PostAssignMinNormalDot = postAssignMinNormalDot,
@@ -1022,6 +1033,7 @@ namespace PointCloudEngine.Pipeline
             int segmentMinSize,
             int segmentMaxSize,
             float curvatureThreshold,
+            float segmentColorThreshold,
             int postAssignK,
             float postAssignMinNormalDot,
             int sorMeanK,
@@ -1047,6 +1059,8 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--segment-max-size must be greater than or equal to --segment-min-size.");
             if (curvatureThreshold < 0f || curvatureThreshold > 1f)
                 throw new ArgumentException("--curvature-threshold must be in the range [0, 1].");
+            if (segmentColorThreshold <= 0f)
+                throw new ArgumentException("--segment-color-threshold must be greater than 0.");
             if (postAssignK <= 0)
                 throw new ArgumentException("--post-assign-k must be greater than 0.");
             if (postAssignMinNormalDot < 0f || postAssignMinNormalDot > 1f)
@@ -1248,6 +1262,8 @@ namespace PointCloudEngine.Pipeline
         public int MinClusterSize { get; init; } = 50;
         public int MaxClusterSize { get; init; } = 1_000_000;
         public float CurvatureThreshold { get; init; } = 0.05f;
+        public bool EnableColorBoundary { get; init; } = true;
+        public float ColorBoundaryThreshold { get; init; } = 45.0f;
 
         /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
         public bool PostAssignEnabled { get; init; }

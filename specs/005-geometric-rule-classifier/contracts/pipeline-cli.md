@@ -22,6 +22,8 @@ Existing options retained:
 - `--python-exe`
 - `--scan-quality-thresholds`
 - `--tier-b-thresholds`
+- `--segment-color-boundary [true|false]`
+- `--segment-color-threshold <rgb-distance>`
 
 Planned options:
 
@@ -44,6 +46,7 @@ Planned options:
 
 - Unknown flags fail fast with non-zero exit.
 - Invalid ranges fail before processing.
+- Region growing defaults to RGB-aware boundary gating with `--segment-color-boundary true` and `--segment-color-threshold 45.0`, so color-distinct coplanar surfaces can split before PCA feature extraction.
 - E57 input emits ingest metadata and method ID `io.e57_input`.
 - Runs above 50M raw points require partitioned or bounded-memory processing.
 - Single-scan runs record registration as skipped unless `multi-scan` inputs are supplied.

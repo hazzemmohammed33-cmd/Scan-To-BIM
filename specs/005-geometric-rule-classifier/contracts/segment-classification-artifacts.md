@@ -4,6 +4,8 @@
 
 Define the US2 artifacts that make deterministic segment labels auditable and visually inspectable.
 
+Segment IDs are deterministic for identical input and segmentation settings, but they may change when RGB-aware region growing is enabled/disabled or when its color threshold changes. Smoke reports and CLI summaries must expose the effective color-boundary setting before downstream comparisons depend on segment IDs.
+
 ## Produced Artifacts
 
 - `*_segment_classifications.json`: authoritative segment/candidate classification records.

@@ -43,6 +43,8 @@ The next window correction keeps narrow real windows possible while rejecting st
 
 The next office-3 correction is door/finish-order aware. A color-distinct, thin, near-floor vertical panel with standard door dimensions and room-boundary or nearby-finish support must emit `DoorOpeningReview` before generic finish-surface promotion can absorb it. Small grey wall pieces that are too noisy for regular wall-fragment thresholds but are aligned to an existing finish/wall plane are recovered as `FinishSurfaceCandidate` through a small-coplanar finish-patch path.
 
+The follow-up segmentation correction moves RGB evidence earlier in the pipeline. PCA color features are still extracted per segment after segmentation, but region growing now also has an RGB boundary gate before merge decisions. The default is enabled with a 45 RGB-distance threshold so coplanar but color-distinct surfaces, such as a wood door and painted wall, can split into separate segments instead of relying on post-hoc classification of a merged segment.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -197,8 +199,9 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Door/opening review applies a 0.60 m minimum width to both gap/opening and door-panel-like fallback paths.
 - HVAC routing applies a default 0.75 m ceiling-service-band proximity check before emitting `HvacCandidate`.
 - Strong-color window routing applies a 2.40 m max-height cap only when cool/dark or high-contrast RGB evidence is present and geometric window constraints otherwise pass.
-- Window-neighbor routing requires at least 0.40 m visible width and 0.30 m2 area, and direct color-based window routing additionally requires planar surface-shape evidence so strip-like paint does not emit `Window`.
+- Window-neighbor routing requires at least 0.40 m visible width and 0.50 m2 area, and direct color-based window routing additionally requires planar surface-shape evidence so strip-like paint does not emit `Window`.
 - Door-panel boundary review runs before generic finish promotion for color-distinct near-floor panels with standard door dimensions, and small coplanar finish patches can recover to `FinishSurfaceCandidate` when aligned to a known finish plane.
+- Region growing uses normal/curvature evidence plus an optional RGB boundary gate before PCA feature extraction; the default 45 RGB-distance gate keeps color-distinct coplanar surfaces from merging.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

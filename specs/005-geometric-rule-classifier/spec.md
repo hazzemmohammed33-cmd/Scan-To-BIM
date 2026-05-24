@@ -81,9 +81,10 @@
 - Q: How should narrow wall strips avoid being misclassified as door/opening candidates? -> A: Door-like and door-panel-like review candidates must satisfy a minimum 0.60 m width before emitting `DoorOpeningReview`.
 - Q: How should sofa-height objects avoid being misclassified as HVAC? -> A: HVAC candidates must be close to the ceiling service band; by default their top must be within 0.75 m of the detected ceiling level or they become `Clutter`.
 - Q: How should clearly different cool/dark window surfaces avoid being absorbed into finish surfaces? -> A: Vertical wall-associated candidates with strong cool/dark or high-contrast RGB evidence may emit `Window` up to a 2.40 m height cap while still requiring plausible width and sill-band constraints.
-- Q: How should thin painted column/finish strips avoid being promoted as neighboring window fragments? -> A: Window-neighbor promotion must require at least 0.40 m visible width and 0.30 m2 segment area before emitting `Window`.
+- Q: How should thin painted column/finish strips avoid being promoted as neighboring window fragments? -> A: Window-neighbor promotion must require at least 0.40 m visible width and 0.50 m2 segment area before emitting `Window`.
 - Q: How should visually distinct door panels avoid being absorbed into finish surfaces? -> A: Thin, near-floor, color-distinct vertical panels with standard door width/height/area and room-boundary or nearby-finish support must emit `DoorOpeningReview` before generic finish-surface promotion.
 - Q: How should small grey wall pieces be handled when they are coplanar with other walls? -> A: Small, noisy, thin vertical fragments that are aligned to an existing finish/wall plane must recover as `FinishSurfaceCandidate` rather than generic `Clutter`.
+- Q: Why did the office 3 wood door merge with the wall during segmentation? -> A: Region growing previously used normal/curvature evidence only; RGB/PCA color features were computed after segmentation, so they could classify a merged segment but could not split a color boundary. Segmentation must use an RGB boundary gate before PCA feature extraction.
 
 ## Research-Informed Workflow (Target Behavior)
 
@@ -407,10 +408,11 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **FR-067**: Door-like review routing MUST require at least 0.60 m candidate width for both opening-span and door-panel-like paths before emitting `DoorOpeningReview`.
 - **FR-068**: HVAC candidate routing MUST require a ceiling-service-band proximity gate, defaulting to max 0.75 m from the detected ceiling level to candidate top; lower duct/pipe-like false positives MUST route to `Clutter` with ceiling-distance evidence.
 - **FR-069**: Strong-color window routing MUST allow vertical wall-associated candidates with cool/dark or high-contrast RGB evidence to emit `Window` up to 2.40 m height, provided width and sill-band constraints remain plausible.
-- **FR-070**: Window-neighbor promotion MUST require at least 0.40 m visible width and 0.30 m2 segment area before emitting `Window`; thinner paint/finish strips MUST remain finish/review/clutter according to their primary evidence.
+- **FR-070**: Window-neighbor promotion MUST require at least 0.40 m visible width and 0.50 m2 segment area before emitting `Window`; thinner paint/finish strips MUST remain finish/review/clutter according to their primary evidence.
 - **FR-071**: Direct color-based window routing MUST require surface-shape evidence before emitting `Window`, defaulting to planarity at least 0.60 and linearity at most 0.50 so strip-like painted finish/column surfaces route through finish/clutter logic instead.
 - **FR-072**: Door-panel review routing MUST run before generic finish-surface promotion for thin, near-floor, color-distinct vertical panels that satisfy standard door width/height/area constraints and have room-boundary or nearby-finish support.
 - **FR-073**: Small coplanar finish recovery MUST recover thin vertical fragments as `FinishSurfaceCandidate` when they are aligned to an existing finish/wall plane, even if the individual patch is too noisy or small for regular wall-fragment planarity/area thresholds.
+- **FR-074**: Region-growing segmentation MUST optionally apply RGB boundary evidence before PCA feature extraction, defaulting on with a 45 RGB-distance threshold, so coplanar but color-distinct surfaces such as a wood door and painted wall can split into separate segments.
 
 ### Key Entities
 
@@ -497,10 +499,11 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **SC-051**: In the representative office smoke run, no door/opening review candidate has width below 0.60 m.
 - **SC-052**: In the representative office smoke run, sofa-height or other low non-ceiling duct/pipe-like shapes do not emit `HvacCandidate`; below-ceiling-service-band cases emit `Clutter` with `hvac_candidate_rejected_below_ceiling_service_band` evidence.
 - **SC-053**: In the representative office smoke runs, clearly cool/dark wall-associated window surfaces that satisfy width and sill constraints emit `Window` rather than being absorbed as `FinishSurface`.
-- **SC-054**: In the representative office smoke runs, thin painted column/finish strips below 0.40 m visible width or 0.30 m2 area do not emit `Window` via neighbor promotion.
+- **SC-054**: In the representative office smoke runs, thin painted column/finish strips below 0.40 m visible width or 0.50 m2 area do not emit `Window` via neighbor promotion.
 - **SC-055**: In the representative office 3 smoke run, the strip-like false positive with low planarity and high linearity no longer emits `Window`, while the planar strong-color window candidate remains `Window`.
 - **SC-056**: In the representative office 3 smoke run, the visually distinct door panel emits `DoorOpeningReview` with boundary/color evidence instead of `FinishSurface`.
 - **SC-057**: In the representative office 3 smoke run, the small grey coplanar wall fragment emits `FinishSurfaceCandidate` with small-coplanar finish evidence instead of unsupported `Clutter`.
+- **SC-058**: In the representative office 3 smoke run, color-aware region growing separates the wood door leaf from the adjacent coplanar wall/finish segment and emits the door leaf as `DoorOpeningReview`.
 
 ## Constitution Alignment *(mandatory)*
 

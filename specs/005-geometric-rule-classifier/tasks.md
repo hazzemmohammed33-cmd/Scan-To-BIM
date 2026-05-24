@@ -545,7 +545,7 @@
 
 **Goal**: Prevent thin painted column/finish strips near a true window from being promoted as separate `Window` segments.
 
-**Independent Test**: Run segmentation/classification on the representative office scans and verify window-neighbor-promoted `Window` segments satisfy at least 0.40 m visible width and 0.30 m2 area; thinner paint/finish strips route to finish/review/clutter instead.
+**Independent Test**: Run segmentation/classification on the representative office scans and verify window-neighbor-promoted `Window` segments satisfy at least 0.40 m visible width and 0.50 m2 area; thinner paint/finish strips route to finish/review/clutter instead.
 
 ### Tests for User Story 2N
 
@@ -605,6 +605,28 @@
 
 ---
 
+## Phase 25: User Story 2Q - RGB-Aware Region Growing Boundaries (Priority: P1)
+
+**Goal**: Split coplanar but color-distinct surfaces, such as the office 3 wood door and painted wall, during segmentation rather than trying to recover them after PCA/classification.
+
+**Independent Test**: Run segmentation/classification on office 3 and verify region growing reports the RGB boundary gate, segment count increases modestly, and the wood door leaf emits `DoorOpeningReview` as a separate segment.
+
+### Tests for User Story 2Q
+
+- [ ] T243 [P] [US2] Extend quickstart and CLI contract expectations for RGB-aware region-growing boundaries in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/pipeline-cli.md`
+
+### Implementation for User Story 2Q
+
+- [ ] T244 [US2] Add RGB boundary parameters and CLI flags in `PointCloudEngine/Pipeline/PipelineConfig.cs` and `PipelineRunner/Program.cs`
+- [ ] T245 [US2] Apply RGB boundary gating during region growing in `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs` and `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`
+- [ ] T246 [US2] Tighten window-neighbor area default to 0.50 m2 in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` to offset smaller color-split fragments
+- [ ] T247 [US2] Update spec, plan, data model, contracts, tasks, and canonical architecture for RGB-aware segmentation and the window-neighbor default change
+- [ ] T248 [US2] Run build, artifact validation, ground-truth evaluator tests, office_2 smoke, and office_3 TXT smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA should show the wood door as its own opening-review segment while avoiding new tiny window-neighbor false positives.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -630,6 +652,7 @@
 - **US2N Window Neighbor Strip Suppression (Phase 22)**: depends on US2M strong-color window recovery and blocks downstream layout/BIM from consuming thin painted column/finish strips as separate window fragments.
 - **US2O Direct Window Surface-Shape Gate (Phase 23)**: depends on US2N window-neighbor suppression and blocks downstream layout/BIM from consuming strip-like painted finish surfaces as direct color windows.
 - **US2P Office 3 Door and Small Coplanar Finish Recovery (Phase 24)**: depends on US2O direct window surface-shape gating and blocks downstream layout/BIM from losing real door panels to finish labels or small coplanar wall pieces to clutter.
+- **US2Q RGB-Aware Region Growing Boundaries (Phase 25)**: depends on US2P door/small-coplanar recovery and blocks downstream layout/BIM from consuming color-merged door/wall segments that should have split before PCA features.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -656,6 +679,7 @@
 - **US2N (P1)**: required before US3/US4 so window-neighbor fragments satisfy visible width/area gates instead of coloring thin paint strips as windows.
 - **US2O (P1)**: required before US3/US4 so direct color windows also satisfy planar surface-shape evidence.
 - **US2P (P1)**: required before US3/US4 so door panels and small coplanar finish patches carry the correct review/finish semantics.
+- **US2Q (P1)**: required before US3/US4 so segmentation itself respects strong RGB boundaries before classification.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -732,7 +756,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, and US2P door/small-coplanar finish recovery.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, and US2Q RGB-aware region-growing boundaries.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -747,7 +771,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 242
+- Total tasks: 248
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -766,6 +790,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2N tasks: 5
 - US2O tasks: 5
 - US2P tasks: 6
+- US2Q tasks: 6
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

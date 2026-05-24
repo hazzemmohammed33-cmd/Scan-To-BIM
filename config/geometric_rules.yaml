@@ -156,7 +156,7 @@ classification:
     window_neighbor_max_plane_offset_m: 0.12
     window_neighbor_min_height_m: 0.25
     window_neighbor_min_width_m: 0.40
-    window_neighbor_min_area_m2: 0.30
+    window_neighbor_min_area_m2: 0.50
     window_neighbor_max_frame_thickness_m: 0.22
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]

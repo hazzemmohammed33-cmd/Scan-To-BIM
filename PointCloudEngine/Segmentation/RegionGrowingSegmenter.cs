@@ -24,6 +24,8 @@ namespace PointCloudEngine.Segmentation
             int minClusterSize = 50,
             int maxClusterSize = 1_000_000,
             float curvatureThreshold = 0.05f,
+            bool enableColorBoundary = true,
+            float colorBoundaryThreshold = 45.0f,
             KdTree? kdTree = null)
         {
             int pointCount = pointsWithNormals.Count;
@@ -105,6 +107,12 @@ namespace PointCloudEngine.Segmentation
                             continue;
                         }
 
+                        if (enableColorBoundary &&
+                            IsColorBoundary(currentPoint, neighbor, colorBoundaryThreshold))
+                        {
+                            continue;
+                        }
+
                         unassigned[neighborIndex] = false;
                         currentIndices.Add(neighborIndex);
 
@@ -139,18 +147,38 @@ namespace PointCloudEngine.Segmentation
             return new RegionGrowingResult(clusters, pointClusterId);
         }
 
+        private static bool IsColorBoundary(
+            PointWithNormal current,
+            PointWithNormal neighbor,
+            float threshold)
+        {
+            if (!current.HasRgb || !neighbor.HasRgb || !float.IsFinite(threshold) || threshold <= 0f)
+            {
+                return false;
+            }
+
+            float dr = current.R!.Value - neighbor.R!.Value;
+            float dg = current.G!.Value - neighbor.G!.Value;
+            float db = current.B!.Value - neighbor.B!.Value;
+            float distance = MathF.Sqrt(dr * dr + dg * dg + db * db);
+            return distance > threshold;
+        }
+
         public static RegionGrowingResult SegmentWithStats(
             List<PointWithNormal> pointsWithNormals,
             int kNeighbors = 30,
             float angleThresholdDegrees = 5.0f,
             int minClusterSize = 50,
             int maxClusterSize = 1_000_000,
-            float curvatureThreshold = 0.05f)
+            float curvatureThreshold = 0.05f,
+            bool enableColorBoundary = true,
+            float colorBoundaryThreshold = 45.0f)
         {
             Console.WriteLine("  Region Growing Segmenter (Curvature-based):");
             Console.WriteLine($"    K neighbors      : {kNeighbors}");
             Console.WriteLine($"    Angle threshold  : {angleThresholdDegrees} degrees");
             Console.WriteLine($"    Curvature thresh : {curvatureThreshold}");
+            Console.WriteLine($"    Color boundary   : {(enableColorBoundary ? $"{colorBoundaryThreshold:F1} RGB distance" : "disabled")}");
             Console.WriteLine($"    Cluster size     : {minClusterSize} (min) / {maxClusterSize:N0} (max)");
             Console.WriteLine($"    Input points     : {pointsWithNormals.Count:N0}");
 
@@ -161,7 +189,9 @@ namespace PointCloudEngine.Segmentation
                 angleThresholdDegrees,
                 minClusterSize,
                 maxClusterSize,
-                curvatureThreshold);
+                curvatureThreshold,
+                enableColorBoundary,
+                colorBoundaryThreshold);
             stopwatch.Stop();
 
             int clusteredPoints = 0;

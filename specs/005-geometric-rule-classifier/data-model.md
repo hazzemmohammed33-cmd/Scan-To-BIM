@@ -107,10 +107,12 @@ Fields:
 - `bounds`
 - `source_ids`
 - `status`
+- `color_boundary_method` and `color_boundary_threshold` when RGB-aware region growing is enabled.
 
 Identity:
 
 - `segment_id` is stable within one run and must be deterministic for identical input/configuration.
+- Region-growing merge decisions may use normal/curvature evidence plus an optional RGB boundary gate before segment-level PCA/color features are extracted.
 
 ## Segment Feature Record
 

@@ -2597,7 +2597,7 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
         public float WindowNeighborMinHeightM { get; set; } = 0.25f;
         public float WindowNeighborMinWidthM { get; set; } = 0.4f;
-        public float WindowNeighborMinAreaM2 { get; set; } = 0.3f;
+        public float WindowNeighborMinAreaM2 { get; set; } = 0.5f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
 
         public TierBThresholds Validate()
@@ -2964,7 +2964,7 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
         public float WindowNeighborMinHeightM { get; set; } = 0.25f;
         public float WindowNeighborMinWidthM { get; set; } = 0.4f;
-        public float WindowNeighborMinAreaM2 { get; set; } = 0.3f;
+        public float WindowNeighborMinAreaM2 { get; set; } = 0.5f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
     }
 

@@ -108,6 +108,7 @@ namespace PipelineRunner
             logger.Info($"  Normal K: {config.NormalEstimation.KNeighbors}");
             logger.Info($"  Segment K: {config.RegionGrowing.KNeighbors}");
             logger.Info($"  Segment angle threshold: {config.RegionGrowing.AngleThresholdDegrees} degrees");
+            logger.Info($"  Segment color boundary: {(config.RegionGrowing.EnableColorBoundary ? $"{config.RegionGrowing.ColorBoundaryThreshold:F1} RGB distance" : "disabled")}");
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
             logger.Info($"  Preflight thresholds: {config.Preflight.ScanQualityThresholdsPath}");
             logger.Info($"  Preflight voxel size: {config.Preflight.VoxelSize:F3} m");
