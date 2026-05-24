@@ -39,6 +39,8 @@ The next correction tightens two geometry gates observed in the second office sc
 
 The follow-up window correction handles office scans where the window surface is visibly cool/dark or high-contrast but slightly taller than the strict default window height cap. Strong-color window evidence can use an extended 2.40 m height cap while still requiring vertical wall association, plausible window width, and sill-band placement. This recovers obvious colored windows without reopening generic finish-surface promotion.
 
+The next window correction keeps narrow real windows possible while rejecting strip-like paint on columns or finish edges. Direct color-based window routing now requires planar surface-shape evidence, defaulting to planarity >= 0.60 and linearity <= 0.50, before emitting `Window`. Low-planarity/high-linearity color strips fall back to finish/clutter routing instead of becoming yellow window artifacts.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -193,6 +195,7 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Door/opening review applies a 0.60 m minimum width to both gap/opening and door-panel-like fallback paths.
 - HVAC routing applies a default 0.75 m ceiling-service-band proximity check before emitting `HvacCandidate`.
 - Strong-color window routing applies a 2.40 m max-height cap only when cool/dark or high-contrast RGB evidence is present and geometric window constraints otherwise pass.
+- Window-neighbor routing requires at least 0.40 m visible width and 0.30 m2 area, and direct color-based window routing additionally requires planar surface-shape evidence so strip-like paint does not emit `Window`.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

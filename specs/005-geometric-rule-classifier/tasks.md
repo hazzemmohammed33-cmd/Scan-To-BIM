@@ -541,6 +541,48 @@
 
 ---
 
+## Phase 22: User Story 2N - Window Neighbor Strip Suppression (Priority: P1)
+
+**Goal**: Prevent thin painted column/finish strips near a true window from being promoted as separate `Window` segments.
+
+**Independent Test**: Run segmentation/classification on the representative office scans and verify window-neighbor-promoted `Window` segments satisfy at least 0.40 m visible width and 0.30 m2 area; thinner paint/finish strips route to finish/review/clutter instead.
+
+### Tests for User Story 2N
+
+- [X] T227 [P] [US2] Extend quickstart visual QA expectations for window-neighbor width/area strip suppression in `specs/005-geometric-rule-classifier/quickstart.md`
+
+### Implementation for User Story 2N
+
+- [X] T228 [US2] Add configurable `window_neighbor_min_width_m` and `window_neighbor_min_area_m2` thresholds in `config/geometric_rules.yaml` and threshold loading in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T229 [US2] Apply window-neighbor width/area gates before emitting `Window` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T230 [US2] Update spec, plan, data model, contracts, tasks, and canonical architecture for window-neighbor strip suppression
+- [X] T231 [US2] Run build, artifact validation, ground-truth evaluator tests, office_2 smoke, and office_3 TXT smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA should keep the real window yellow while painted column/finish strips near it no longer appear as separate window segments.
+
+---
+
+## Phase 23: User Story 2O - Direct Window Surface-Shape Gate (Priority: P1)
+
+**Goal**: Prevent low-planarity/high-linearity painted finish or column strips from being emitted as direct color-based `Window` segments while preserving narrow planar windows.
+
+**Independent Test**: Run segmentation/classification on the representative office 3 and office 2 scans and verify the office 3 low-planarity strip no longer emits `Window`, while the planar office 2 strong-color window remains `Window`.
+
+### Tests for User Story 2O
+
+- [X] T232 [P] [US2] Extend quickstart visual QA expectations for direct color-based window surface-shape gating in `specs/005-geometric-rule-classifier/quickstart.md`
+
+### Implementation for User Story 2O
+
+- [X] T233 [US2] Add configurable `window_color_surface_min_planarity` and `window_color_surface_max_linearity` thresholds in `config/geometric_rules.yaml` and threshold loading in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T234 [US2] Apply direct color-based window surface-shape gates before emitting `Window` in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T235 [US2] Update spec, plan, data model, contracts, tasks, and canonical architecture for direct window surface-shape gating
+- [X] T236 [US2] Run build, artifact validation, ground-truth evaluator tests, office_2 smoke, and office_3 TXT smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA should show the office 3 strip-like painted patch as non-window while preserving planar yellow window surfaces.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -563,6 +605,8 @@
 - **US2K Vertical-Band Review Suppression (Phase 19)**: depends on US2J target-category-only review semantics and blocks downstream layout/BIM from consuming remaining low furniture or above-ceiling lamp review noise.
 - **US2L Door Width and HVAC Ceiling-Band Guards (Phase 20)**: depends on US2K review suppression and blocks downstream layout/BIM from consuming narrow false door reviews or low furniture HVAC false positives.
 - **US2M Strong-Color Window Recovery (Phase 21)**: depends on US2L door/HVAC guards and blocks downstream layout/BIM from losing visually obvious colored window surfaces to generic finish labels.
+- **US2N Window Neighbor Strip Suppression (Phase 22)**: depends on US2M strong-color window recovery and blocks downstream layout/BIM from consuming thin painted column/finish strips as separate window fragments.
+- **US2O Direct Window Surface-Shape Gate (Phase 23)**: depends on US2N window-neighbor suppression and blocks downstream layout/BIM from consuming strip-like painted finish surfaces as direct color windows.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -586,6 +630,8 @@
 - **US2K (P1)**: required before US3/US4 so below-mid-height furniture and above-ceiling fixture remnants cannot survive as `ReviewRequired`.
 - **US2L (P1)**: required before US3/US4 so door/opening review and HVAC candidates satisfy minimum real-world geometry guards.
 - **US2M (P1)**: required before US3/US4 so obvious colored window surfaces are available to layout/opening stages.
+- **US2N (P1)**: required before US3/US4 so window-neighbor fragments satisfy visible width/area gates instead of coloring thin paint strips as windows.
+- **US2O (P1)**: required before US3/US4 so direct color windows also satisfy planar surface-shape evidence.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -662,7 +708,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, and US2M strong-color window recovery.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, and US2O direct window surface-shape gating.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -677,7 +723,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 226
+- Total tasks: 236
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -693,6 +739,8 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2K tasks: 5
 - US2L tasks: 6
 - US2M tasks: 5
+- US2N tasks: 5
+- US2O tasks: 5
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

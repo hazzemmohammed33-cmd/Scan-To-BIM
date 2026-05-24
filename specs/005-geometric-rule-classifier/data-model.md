@@ -176,6 +176,8 @@ Validation:
 - Beam-like candidates emit `FinishSurfaceCandidate` when visible finish-surface evidence passes; active `Beam` and generic beam-like review output are retired.
 - Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
 - Strong-color window candidates may use an extended 2.40 m height cap when cool/dark or high-contrast RGB evidence is present and width/sill/finish-plane constraints pass.
+- Window-neighbor promoted candidates must satisfy minimum visible width and area gates so thin painted finish strips near a window are not labeled `Window`.
+- Direct color-based window candidates must satisfy planar surface-shape gates so low-planarity/high-linearity paint or finish strips are not labeled `Window`.
 - Door-like and door-panel-like candidates require at least 0.60 m width before emitting `DoorOpeningReview`.
 - Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture.
 - Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.

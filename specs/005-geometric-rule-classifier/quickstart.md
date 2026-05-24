@@ -113,6 +113,8 @@ Finish-surface-first classifier expectation:
 - Door/opening review candidates should be at least 0.60 m wide; skinny wall strips should remain finish/review/clutter according to non-door evidence.
 - HVAC candidates should sit near the detected ceiling service band; sofa-height duct-like shapes should be grey `Clutter` with below-ceiling HVAC rejection evidence.
 - Clearly cool/dark or high-contrast wall-associated window surfaces up to 2.40 m tall should emit yellow `Window` when width and sill-band constraints pass.
+- Thin painted column/finish strips near a window should not emit yellow `Window` unless they satisfy the 0.40 m visible-width and 0.30 m2 area gates.
+- Direct color-based window candidates should not emit yellow `Window` when the segment is strip-like with low planarity or high linearity; those patches should route to finish/review/clutter.
 - The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke

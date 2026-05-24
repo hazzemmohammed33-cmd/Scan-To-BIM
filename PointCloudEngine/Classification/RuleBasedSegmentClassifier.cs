@@ -1030,8 +1030,11 @@ namespace PointCloudEngine.Classification
 
             float height = Math.Max(0f, Safe(feature.SizeZ));
             float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
             float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
             if (height < _thresholds.WindowNeighborMinHeightM ||
+                width < _thresholds.WindowNeighborMinWidthM ||
+                area < _thresholds.WindowNeighborMinAreaM2 ||
                 height > _thresholds.WindowMaxHeightM + 0.75f ||
                 width > _thresholds.WindowMaxWidthM + 0.75f ||
                 zAboveFloor <= _thresholds.OpeningMinSillHeightM)
@@ -1494,6 +1497,17 @@ namespace PointCloudEngine.Classification
             float rgbRange = Safe(feature.RgbRange);
             bool doorPanelLike = IsDoorPanelLikeCandidate(feature);
             bool colorOrOffsetEvidence = HasOpeningColorOrOffsetEvidence(feature, colorContrast, rgbStdDev, rgbRange, planeOffset);
+            bool rawStrongWindowColorEvidence =
+                _thresholds.EmitWindowCandidates &&
+                HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange);
+            bool windowColorSurfaceShape = HasWindowColorSurfaceShape(feature);
+            if (rawStrongWindowColorEvidence &&
+                !windowColorSurfaceShape &&
+                !doorPanelLike)
+            {
+                return false;
+            }
+
             if (!doorPanelLike &&
                 !colorOrOffsetEvidence)
             {
@@ -1542,8 +1556,8 @@ namespace PointCloudEngine.Classification
             }
 
             bool strongWindowEvidence =
-                _thresholds.EmitWindowCandidates &&
-                HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange) &&
+                rawStrongWindowColorEvidence &&
+                windowColorSurfaceShape &&
                 planeOffset <= _thresholds.OpeningWallAssociationM;
             bool windowHeightAllowed =
                 height <= _thresholds.WindowMaxHeightM ||
@@ -1605,6 +1619,7 @@ namespace PointCloudEngine.Classification
                 thickness > _thresholds.WindowNeighborMaxFrameThicknessM ||
                 zAboveFloor <= _thresholds.OpeningMinSillHeightM ||
                 zAboveFloor > _thresholds.OpeningMaxSillHeightM ||
+                !HasWindowColorSurfaceShape(feature) ||
                 !HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange))
             {
                 return false;
@@ -1671,6 +1686,12 @@ namespace PointCloudEngine.Classification
                    rgbRange >= _thresholds.WindowMinRgbRange ||
                    colorContrast >= _thresholds.WindowColorContrastMin ||
                    IsCoolOrDarkGlassColor(feature);
+        }
+
+        private bool HasWindowColorSurfaceShape(SegmentFeatures feature)
+        {
+            return Safe(feature.Planarity) >= _thresholds.WindowColorSurfaceMinPlanarity &&
+                   Safe(feature.Linearity) <= _thresholds.WindowColorSurfaceMaxLinearity;
         }
 
         private static bool IsCoolOrDarkGlassColor(SegmentFeatures feature)
@@ -2436,6 +2457,8 @@ namespace PointCloudEngine.Classification
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
+        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.6f;
+        public float WindowColorSurfaceMaxLinearity { get; set; } = 0.5f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
         public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;
@@ -2445,6 +2468,8 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxDistanceM { get; set; } = 0.25f;
         public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
         public float WindowNeighborMinHeightM { get; set; } = 0.25f;
+        public float WindowNeighborMinWidthM { get; set; } = 0.4f;
+        public float WindowNeighborMinAreaM2 { get; set; } = 0.3f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
 
         public TierBThresholds Validate()
@@ -2569,6 +2594,8 @@ namespace PointCloudEngine.Classification
                 throw new InvalidOperationException($"{nameof(WindowMaxHeightM)} must be finite and >= {nameof(WindowMinHeightM)}.");
             if (!float.IsFinite(WindowStrongColorMaxHeightM) || WindowStrongColorMaxHeightM < WindowMaxHeightM)
                 throw new InvalidOperationException($"{nameof(WindowStrongColorMaxHeightM)} must be finite and >= {nameof(WindowMaxHeightM)}.");
+            RequireUnitInterval(WindowColorSurfaceMinPlanarity, nameof(WindowColorSurfaceMinPlanarity));
+            RequireUnitInterval(WindowColorSurfaceMaxLinearity, nameof(WindowColorSurfaceMaxLinearity));
             RequirePositive(DoorMinHeightM, nameof(DoorMinHeightM));
             RequirePositive(OpeningWallAssociationM, nameof(OpeningWallAssociationM));
             RequireFinite(OpeningPlaneOffsetEvidenceMinM, nameof(OpeningPlaneOffsetEvidenceMinM));
@@ -2579,6 +2606,8 @@ namespace PointCloudEngine.Classification
             RequirePositive(WindowNeighborMaxDistanceM, nameof(WindowNeighborMaxDistanceM));
             RequirePositive(WindowNeighborMaxPlaneOffsetM, nameof(WindowNeighborMaxPlaneOffsetM));
             RequirePositive(WindowNeighborMinHeightM, nameof(WindowNeighborMinHeightM));
+            RequirePositive(WindowNeighborMinWidthM, nameof(WindowNeighborMinWidthM));
+            RequirePositive(WindowNeighborMinAreaM2, nameof(WindowNeighborMinAreaM2));
             RequirePositive(WindowNeighborMaxFrameThicknessM, nameof(WindowNeighborMaxFrameThicknessM));
 
             return this;
@@ -2725,6 +2754,8 @@ namespace PointCloudEngine.Classification
                 WindowMinHeightM = Classification.DoorWindowReview.WindowMinHeightM,
                 WindowMaxHeightM = Classification.DoorWindowReview.WindowMaxHeightM,
                 WindowStrongColorMaxHeightM = Classification.DoorWindowReview.WindowStrongColorMaxHeightM,
+                WindowColorSurfaceMinPlanarity = Classification.DoorWindowReview.WindowColorSurfaceMinPlanarity,
+                WindowColorSurfaceMaxLinearity = Classification.DoorWindowReview.WindowColorSurfaceMaxLinearity,
                 DoorMinHeightM = Classification.DoorWindowReview.DoorMinHeightM,
                 OpeningWallAssociationM = Classification.DoorWindowReview.OpeningWallAssociationM,
                 OpeningPlaneOffsetEvidenceMinM = Classification.DoorWindowReview.OpeningPlaneOffsetEvidenceMinM,
@@ -2734,6 +2765,8 @@ namespace PointCloudEngine.Classification
                 WindowNeighborMaxDistanceM = Classification.DoorWindowReview.WindowNeighborMaxDistanceM,
                 WindowNeighborMaxPlaneOffsetM = Classification.DoorWindowReview.WindowNeighborMaxPlaneOffsetM,
                 WindowNeighborMinHeightM = Classification.DoorWindowReview.WindowNeighborMinHeightM,
+                WindowNeighborMinWidthM = Classification.DoorWindowReview.WindowNeighborMinWidthM,
+                WindowNeighborMinAreaM2 = Classification.DoorWindowReview.WindowNeighborMinAreaM2,
                 WindowNeighborMaxFrameThicknessM = Classification.DoorWindowReview.WindowNeighborMaxFrameThicknessM
             };
         }
@@ -2783,6 +2816,8 @@ namespace PointCloudEngine.Classification
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
+        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.6f;
+        public float WindowColorSurfaceMaxLinearity { get; set; } = 0.5f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
         public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;
@@ -2792,6 +2827,8 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxDistanceM { get; set; } = 0.25f;
         public float WindowNeighborMaxPlaneOffsetM { get; set; } = 0.12f;
         public float WindowNeighborMinHeightM { get; set; } = 0.25f;
+        public float WindowNeighborMinWidthM { get; set; } = 0.4f;
+        public float WindowNeighborMinAreaM2 { get; set; } = 0.3f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
     }
 

@@ -140,6 +140,8 @@ classification:
     window_min_height_m: 0.4
     window_max_height_m: 2.0
     window_strong_color_max_height_m: 2.4
+    window_color_surface_min_planarity: 0.60
+    window_color_surface_max_linearity: 0.50
     door_min_height_m: 1.7
     opening_wall_association_m: 0.15
     opening_plane_offset_evidence_min_m: 0.025
@@ -149,6 +151,8 @@ classification:
     window_neighbor_max_distance_m: 0.25
     window_neighbor_max_plane_offset_m: 0.12
     window_neighbor_min_height_m: 0.25
+    window_neighbor_min_width_m: 0.40
+    window_neighbor_min_area_m2: 0.30
     window_neighbor_max_frame_thickness_m: 0.22
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]
