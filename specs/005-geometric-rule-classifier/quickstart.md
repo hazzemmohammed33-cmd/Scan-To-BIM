@@ -115,6 +115,8 @@ Finish-surface-first classifier expectation:
 - Clearly cool/dark or high-contrast wall-associated window surfaces up to 2.40 m tall should emit yellow `Window` when width and sill-band constraints pass.
 - Thin painted column/finish strips near a window should not emit yellow `Window` unless they satisfy the 0.40 m visible-width and 0.30 m2 area gates.
 - Direct color-based window candidates should not emit yellow `Window` when the segment is strip-like with low planarity or high linearity; those patches should route to finish/review/clutter.
+- A color-distinct, near-floor, thin vertical door panel with standard door dimensions should emit `DoorOpeningReview` before generic finish-surface promotion.
+- Small grey/noisy wall fragments that are coplanar with existing finish/wall planes should emit `FinishSurfaceCandidate` with small-coplanar finish evidence instead of unsupported `Clutter`.
 - The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke

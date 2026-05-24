@@ -178,6 +178,7 @@ Validation:
 - Strong-color window candidates may use an extended 2.40 m height cap when cool/dark or high-contrast RGB evidence is present and width/sill/finish-plane constraints pass.
 - Window-neighbor promoted candidates must satisfy minimum visible width and area gates so thin painted finish strips near a window are not labeled `Window`.
 - Direct color-based window candidates must satisfy planar surface-shape gates so low-planarity/high-linearity paint or finish strips are not labeled `Window`.
+- Door-panel boundary review candidates must be thin, near-floor, color-distinct vertical panels with plausible door dimensions and room-boundary or nearby-finish support; they emit `DoorOpeningReview` before generic finish-surface promotion.
 - Door-like and door-panel-like candidates require at least 0.60 m width before emitting `DoorOpeningReview`.
 - Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture.
 - Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.
@@ -247,6 +248,7 @@ Validation:
 - `opening_orientation`, `color_contrast` or RGB spread fields, finish association, plausible width/height/sill bands, and optional `plane_offset_m` are required when reviewing or emitting a window-like candidate.
 - Window-neighborhood labels must record the window anchor support IDs plus local RGB/color/frame evidence; unsupported nearby fragments remain finish labels only when finish evidence applies, otherwise target-category review or `Clutter`.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
+- Small coplanar finish patches must record aligned finish/wall-plane evidence before recovering as `FinishSurfaceCandidate`; unsupported small patches remain `Clutter`.
 - `review_required_suppressed_below_scene_mid_height` and `review_required_suppressed_above_ceiling_band` outcomes must emit `Clutter`, not `ReviewRequired`.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 

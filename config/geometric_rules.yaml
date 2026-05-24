@@ -74,6 +74,10 @@ classification:
     wall_line_fragment_max_thickness_m: 0.35
     wall_line_fragment_min_long_extent_m: 0.90
     wall_line_boundary_tolerance_m: 0.45
+    small_coplanar_finish_min_height_m: 0.45
+    small_coplanar_finish_min_area_m2: 0.05
+    small_coplanar_finish_max_thickness_m: 0.12
+    small_coplanar_finish_max_abs_normal_z: 0.35
     low_horizontal_hvac_max_centroid_height_m: 1.20
     low_horizontal_hvac_max_thickness_m: 0.18
     low_horizontal_hvac_min_normal_z: 0.65

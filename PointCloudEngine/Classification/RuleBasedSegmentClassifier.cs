@@ -255,6 +255,11 @@ namespace PointCloudEngine.Classification
                 return Candidate(f, SegmentLabel.CeilingCandidate, 0.62f, "horizontal_ceiling_fragment_below_final_area_threshold");
             }
 
+            if (TryDoorPanelBoundaryReview(f, context, out ClassificationDecision? doorPanelBoundaryDecision))
+            {
+                return doorPanelBoundaryDecision!;
+            }
+
             if (TryOpeningReview(f, context, out ClassificationDecision? openingDecision))
             {
                 return openingDecision!;
@@ -346,6 +351,17 @@ namespace PointCloudEngine.Classification
                     0.64f,
                     "structural_context_recovered_finish_surface_line_fragment",
                     wallLineEvidence,
+                    ["classify.structural_context_pass"]);
+            }
+
+            if (TrySmallCoplanarFinishPatch(f, context, out StructuralContextEvidence? smallFinishPatchEvidence))
+            {
+                return Candidate(
+                    f,
+                    SegmentLabel.FinishSurfaceCandidate,
+                    0.61f,
+                    "small_coplanar_finish_patch_recovered",
+                    smallFinishPatchEvidence,
                     ["classify.structural_context_pass"]);
             }
 
@@ -809,6 +825,47 @@ namespace PointCloudEngine.Classification
                 WallPlaneAssociation = alignedWithKnownWall ? "aligned_coplanar_wall_fragment" : "room_boundary_wall_line",
                 ReviewSubtype = "generic_review",
                 RuleOutcome = "wall_fragment_recovered_by_wall_line_support"
+            };
+            return true;
+        }
+
+        private bool TrySmallCoplanarFinishPatch(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out StructuralContextEvidence? evidence)
+        {
+            evidence = null;
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+
+            if (Math.Abs(Safe(feature.NormalZ)) > _thresholds.SmallCoplanarFinishMaxAbsNormalZ ||
+                height < _thresholds.SmallCoplanarFinishMinHeightM ||
+                thickness > _thresholds.SmallCoplanarFinishMaxThicknessM ||
+                area < _thresholds.SmallCoplanarFinishMinAreaM2)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence wallEvidence = BuildWallEvidence(
+                feature,
+                context,
+                _thresholds.StructuralWallFragmentPlaneDistanceM,
+                _thresholds.StructuralWallFragmentOverlapToleranceM);
+
+            if (!wallEvidence.WallClearanceM.HasValue ||
+                wallEvidence.WallClearanceM.Value > _thresholds.StructuralWallFragmentPlaneDistanceM)
+            {
+                return false;
+            }
+
+            evidence = wallEvidence with
+            {
+                StructuralContextStage = "classify.structural_context_pass",
+                WallPlaneAssociation = "small_aligned_coplanar_finish_patch",
+                Orientation = "vertical",
+                ReviewSubtype = "generic_review",
+                RuleOutcome = "small_coplanar_finish_patch_recovered"
             };
             return true;
         }
@@ -1589,6 +1646,73 @@ namespace PointCloudEngine.Classification
             }
 
             return false;
+        }
+
+        private bool TryDoorPanelBoundaryReview(
+            SegmentFeatures feature,
+            StructuralContext context,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            if (!_thresholds.EnableDoorWindowColorReview ||
+                !feature.HasRgb ||
+                !IsDoorPanelLikeCandidate(feature))
+            {
+                return false;
+            }
+
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            float colorContrast = ColorContrast(feature);
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
+            if (height < _thresholds.DoorMinHeightM ||
+                width < _thresholds.MinGapWidthM ||
+                width > _thresholds.DoorPanelMaxWidthM ||
+                zAboveFloor > _thresholds.OpeningMinSillHeightM ||
+                !HasOpeningColorOrOffsetEvidence(feature, colorContrast, rgbStdDev, rgbRange, 0f))
+            {
+                return false;
+            }
+
+            StructuralContextEvidence wallEvidence = BuildWallEvidence(
+                feature,
+                context,
+                _thresholds.OpeningWallAssociationM + _thresholds.StructuralWallFragmentPlaneDistanceM,
+                _thresholds.HvacWallOverlapToleranceM);
+            string boundarySupport = RoomBoundarySupport(feature, context.Bounds, _thresholds.WallLineBoundaryToleranceM);
+            bool supported = boundarySupport != "none" ||
+                             (wallEvidence.WallClearanceM.HasValue &&
+                              wallEvidence.WallClearanceM.Value <= _thresholds.OpeningWallAssociationM + _thresholds.StructuralWallFragmentPlaneDistanceM);
+            if (!supported)
+            {
+                return false;
+            }
+
+            StructuralContextEvidence evidence = wallEvidence with
+            {
+                StructuralContextStage = "classify.opening_color_depth_review",
+                ColorContrast = colorContrast,
+                RgbStdDev = rgbStdDev,
+                RgbRange = rgbRange,
+                PlaneOffsetM = wallEvidence.WallClearanceM,
+                OpeningOrientation = "vertical",
+                WallPlaneAssociation = boundarySupport != "none" ? "room_boundary_door_panel" : "near_finish_plane_door_panel",
+                RoomBoundarySupport = boundarySupport,
+                Orientation = "vertical",
+                ReviewSubtype = "opening_review",
+                RuleOutcome = "door_panel_boundary_color_review"
+            };
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.DoorOpeningReview,
+                0.62f,
+                "door_panel_color_boundary_evidence_requires_review",
+                evidence,
+                ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
+            return true;
         }
 
         private bool TryStrongColorWindowSurface(
@@ -2395,6 +2519,10 @@ namespace PointCloudEngine.Classification
         public float WallLineFragmentMaxThicknessM { get; set; } = 0.35f;
         public float WallLineFragmentMinLongExtentM { get; set; } = 0.9f;
         public float WallLineBoundaryToleranceM { get; set; } = 0.45f;
+        public float SmallCoplanarFinishMinHeightM { get; set; } = 0.45f;
+        public float SmallCoplanarFinishMinAreaM2 { get; set; } = 0.05f;
+        public float SmallCoplanarFinishMaxThicknessM { get; set; } = 0.12f;
+        public float SmallCoplanarFinishMaxAbsNormalZ { get; set; } = 0.35f;
         public float LowHorizontalHvacMaxCentroidHeightM { get; set; } = 1.2f;
         public float LowHorizontalHvacMaxThicknessM { get; set; } = 0.18f;
         public float LowHorizontalHvacNormalZMin { get; set; } = 0.65f;
@@ -2528,6 +2656,10 @@ namespace PointCloudEngine.Classification
             RequirePositive(WallLineFragmentMaxThicknessM, nameof(WallLineFragmentMaxThicknessM));
             RequirePositive(WallLineFragmentMinLongExtentM, nameof(WallLineFragmentMinLongExtentM));
             RequirePositive(WallLineBoundaryToleranceM, nameof(WallLineBoundaryToleranceM));
+            RequirePositive(SmallCoplanarFinishMinHeightM, nameof(SmallCoplanarFinishMinHeightM));
+            RequirePositive(SmallCoplanarFinishMinAreaM2, nameof(SmallCoplanarFinishMinAreaM2));
+            RequirePositive(SmallCoplanarFinishMaxThicknessM, nameof(SmallCoplanarFinishMaxThicknessM));
+            RequireFinite(SmallCoplanarFinishMaxAbsNormalZ, nameof(SmallCoplanarFinishMaxAbsNormalZ));
             RequirePositive(LowHorizontalHvacMaxCentroidHeightM, nameof(LowHorizontalHvacMaxCentroidHeightM));
             RequirePositive(LowHorizontalHvacMaxThicknessM, nameof(LowHorizontalHvacMaxThicknessM));
             RequireFinite(LowHorizontalHvacNormalZMin, nameof(LowHorizontalHvacNormalZMin));
@@ -2694,6 +2826,10 @@ namespace PointCloudEngine.Classification
                 WallLineFragmentMaxThicknessM = Classification.StructuralContext.WallLineFragmentMaxThicknessM,
                 WallLineFragmentMinLongExtentM = Classification.StructuralContext.WallLineFragmentMinLongExtentM,
                 WallLineBoundaryToleranceM = Classification.StructuralContext.WallLineBoundaryToleranceM,
+                SmallCoplanarFinishMinHeightM = Classification.StructuralContext.SmallCoplanarFinishMinHeightM,
+                SmallCoplanarFinishMinAreaM2 = Classification.StructuralContext.SmallCoplanarFinishMinAreaM2,
+                SmallCoplanarFinishMaxThicknessM = Classification.StructuralContext.SmallCoplanarFinishMaxThicknessM,
+                SmallCoplanarFinishMaxAbsNormalZ = Classification.StructuralContext.SmallCoplanarFinishMaxAbsNormalZ,
                 LowHorizontalHvacMaxCentroidHeightM = Classification.StructuralContext.LowHorizontalHvacMaxCentroidHeightM,
                 LowHorizontalHvacMaxThicknessM = Classification.StructuralContext.LowHorizontalHvacMaxThicknessM,
                 LowHorizontalHvacNormalZMin = Classification.StructuralContext.LowHorizontalHvacMinNormalZ,
@@ -2876,6 +3012,10 @@ namespace PointCloudEngine.Classification
         public float WallLineFragmentMaxThicknessM { get; set; } = 0.35f;
         public float WallLineFragmentMinLongExtentM { get; set; } = 0.9f;
         public float WallLineBoundaryToleranceM { get; set; } = 0.45f;
+        public float SmallCoplanarFinishMinHeightM { get; set; } = 0.45f;
+        public float SmallCoplanarFinishMinAreaM2 { get; set; } = 0.05f;
+        public float SmallCoplanarFinishMaxThicknessM { get; set; } = 0.12f;
+        public float SmallCoplanarFinishMaxAbsNormalZ { get; set; } = 0.35f;
         public float LowHorizontalHvacMaxCentroidHeightM { get; set; } = 1.2f;
         public float LowHorizontalHvacMaxThicknessM { get; set; } = 0.18f;
         public float LowHorizontalHvacMinNormalZ { get; set; } = 0.65f;
