@@ -10,6 +10,8 @@ namespace PointCloudEngine.Models
     public struct Point3D
     {
         public float X, Y, Z;
+        public byte R, G, B;
+        public bool HasColor;
 
 
         public Point3D(float x, float y, float z)
@@ -17,6 +19,21 @@ namespace PointCloudEngine.Models
             X = x;
             Y = y;
             Z = z;
+            R = 0;
+            G = 0;
+            B = 0;
+            HasColor = false;
+        }
+
+        public Point3D(float x, float y, float z, byte r, byte g, byte b)
+        {
+            X = x;
+            Y = y;
+            Z = z;
+            R = r;
+            G = g;
+            B = b;
+            HasColor = true;
         }
 
         public override string ToString() => $"({X:F4}, {Y:F4}, {Z:F4})";
@@ -48,6 +65,27 @@ namespace PointCloudEngine.Models
         public List<Point3D> Points { get; }
 
         public int Count => Points.Count;
+
+        public bool HasColor
+        {
+            get
+            {
+                if (Points.Count == 0)
+                {
+                    return false;
+                }
+
+                foreach (Point3D point in Points)
+                {
+                    if (!point.HasColor)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
 
         public PointCloud()
         {

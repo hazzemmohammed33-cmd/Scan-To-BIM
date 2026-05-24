@@ -36,8 +36,10 @@ namespace PointCloudEngine.Filters
                 throw new ArgumentException("Voxel size must be positive.", nameof(voxelSize));
 
             // Dictionary key: voxel grid index (ix, iy, iz)
-            // Dictionary value: accumulated (sumX, sumY, sumZ, count)
-            var voxelMap = new Dictionary<(int ix, int iy, int iz), (double sumX, double sumY, double sumZ, int count)>();
+            // Dictionary value: accumulated centroid and optional RGB sums.
+            var voxelMap = new Dictionary<
+                (int ix, int iy, int iz),
+                (double sumX, double sumY, double sumZ, int count, int sumR, int sumG, int sumB, int colorCount)>();
 
             float invVoxelSize = 1.0f / voxelSize;
 
@@ -58,13 +60,25 @@ namespace PointCloudEngine.Filters
                         accumulated.sumX + p.X,
                         accumulated.sumY + p.Y,
                         accumulated.sumZ + p.Z,
-                        accumulated.count + 1
+                        accumulated.count + 1,
+                        accumulated.sumR + (p.HasColor ? p.R : 0),
+                        accumulated.sumG + (p.HasColor ? p.G : 0),
+                        accumulated.sumB + (p.HasColor ? p.B : 0),
+                        accumulated.colorCount + (p.HasColor ? 1 : 0)
                     );
                 }
                 else
                 {
                     // First point in this voxel
-                    voxelMap[key] = (p.X, p.Y, p.Z, 1);
+                    voxelMap[key] = (
+                        p.X,
+                        p.Y,
+                        p.Z,
+                        1,
+                        p.HasColor ? p.R : 0,
+                        p.HasColor ? p.G : 0,
+                        p.HasColor ? p.B : 0,
+                        p.HasColor ? 1 : 0);
                 }
             }
 
@@ -76,7 +90,18 @@ namespace PointCloudEngine.Filters
                 float cx = (float)(entry.sumX / entry.count);
                 float cy = (float)(entry.sumY / entry.count);
                 float cz = (float)(entry.sumZ / entry.count);
-                filtered.Add(new Point3D(cx, cy, cz));
+
+                if (entry.colorCount == entry.count && entry.count > 0)
+                {
+                    byte r = (byte)Math.Clamp((int)Math.Round((double)entry.sumR / entry.count), 0, 255);
+                    byte g = (byte)Math.Clamp((int)Math.Round((double)entry.sumG / entry.count), 0, 255);
+                    byte b = (byte)Math.Clamp((int)Math.Round((double)entry.sumB / entry.count), 0, 255);
+                    filtered.Add(new Point3D(cx, cy, cz, r, g, b));
+                }
+                else
+                {
+                    filtered.Add(new Point3D(cx, cy, cz));
+                }
             }
 
             return new PointCloud(filtered);

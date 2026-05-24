@@ -34,13 +34,19 @@ namespace PointCloudEngine.Pipeline
         public KdTree? ReducedCloudSpatialIndex { get; set; }
         public List<PointWithNormal>? PointsWithNormals { get; set; }
         public List<SegmentCluster>? Segments { get; set; }
+        public int[]? ReducedPointSegmentAssignments { get; set; }
         public IReadOnlyList<SegmentFeatures>? SegmentFeatures { get; set; }
         public IReadOnlyList<SegmentClassification>? SegmentClassifications { get; set; }
+        public SceneInteropBundle? SceneBundle { get; set; }
+        public RandLaScenePrediction? RandLaPrediction { get; set; }
         public string? ReducedCloudArtifactPath { get; set; }
         public string? PreflightReportPath { get; set; }
 
-        /// <summary>Set by <c>PipelineRunner</c> after optional BIM-Net sidecar health checks / auto-launch.</summary>
+        /// <summary>Set by <c>PipelineRunner</c> after optional RandLA worker health checks / auto-launch.</summary>
         public bool SidecarAvailable { get; set; }
+        public string? SidecarBackend { get; set; }
+        public string? ActiveCheckpointArea { get; set; }
+        public string? ActiveCheckpointSnapshot { get; set; }
         public bool TierADisabledForRun { get; set; }
         public int TierAConsecutiveFailures { get; set; }
 

@@ -23,6 +23,8 @@ obj/
 credentials.json
 token.json
 mcp_config.json
+config/pipeline_runtime.local.yaml
+Trained Model/
 
 # Generated pipeline output files (written at runtime by PipelineRunner — not source files)
 # To regenerate: dotnet run --project PipelineRunner
@@ -34,6 +36,7 @@ mcp_config.json
 *_segment_classifications.csv
 *_semantic_labels.xyz
 *_preflight.json
+*_scene_bundle/
 
 # Python
 .venv/

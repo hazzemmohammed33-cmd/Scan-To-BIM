@@ -22,6 +22,22 @@ This `ml/` workspace is the future home for:
 
 Keeping training and model-serving assets here, instead of inside `PipelineRunner`, preserves the split documented in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
 
+## Active learned-model path
+
+The active learned-model seam is now the local scene-level RandLA worker.
+
+- `randla_worker.py` exposes `GET /health` and `POST /predict_randla`
+- C# exports one reduced-scene bundle per run
+- the worker returns point-wise predictions aligned to reduced-cloud point order
+- C# aggregates those point labels back to segments and falls back to Tier-B when learned evidence is rejected
+
+Current implementation note:
+
+- the worker validates the TensorFlow checkpoint bundle we have on disk
+- checkpoint identity is surfaced in health output and final classification artifacts
+- the worker now supports both the fallback `experimental_geometry_bridge` and the learned `custom_tf1_xyzrgb_bridge`
+- the C# scene export can now emit `scene.rgb.csv` plus `rgb_available=true` metadata when the reduced cloud carries RGB
+
 ## Scan-quality preflight
 
 `scan_quality_preflight.py` is the active T2 quality gate for semantic handoff paths. The C# runner invokes it after Stage 1 density reduction against the persisted `*_reduced.xyz` artifact when classification or model export needs `preflight.json`. Structural-only C# runs skip this Python dependency.
@@ -119,7 +135,7 @@ dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- `
 
 ### Notes
 
-- The active C# pipeline stays geometry-only for now.
+- The active C# pipeline can now preserve RGB into the reduced-scene sidecar bundle when the input cloud includes color.
 - RGB and labels are preserved in sidecar files for future evaluation and ML work.
 - Use `--overwrite` to replace an already converted room.
 - Use `--strict` if you want the converter to fail when room points and annotation points do not match exactly.
@@ -244,7 +260,254 @@ Get-FileHash -Algorithm SHA256 .\ml\weights\bim_net_plus_plus_weights.pth
 Get-Content .\ml\weights\SHA256SUMS
 ```
 
-## BIM-Net++ sidecar
+## RandLA worker
+
+The FastAPI app in `randla_worker.py` exposes `GET /health` and `POST /predict_randla` for the active scene-level learned-model path.
+
+Current runtime behavior:
+
+- validates the configured TensorFlow checkpoint bundle under `Trained Model/RandLA-Net/<Area_N>`
+- reports the active checkpoint area and snapshot in health output
+- preserves the scene-level point-order contract expected by `SegmentClassificationStage`
+- supports both `experimental_geometry_bridge` and `custom_tf1_xyzrgb_bridge`
+- accepts RGB-backed scene bundles from the C# export path for the custom TF1 bridge
+
+## Custom bridge phases 1-2
+
+The first two phases of the `office_1.txt` custom bridge now live in `randla_custom_bridge.py`.
+
+What this implements:
+
+- a strict room reader for whitespace-delimited `x y z r g b` `.txt` files
+- deterministic validation of finite XYZ and integer-like RGB values in `0..255`
+- deterministic feature preparation that emits `float32` `N x 6` features in `[x, y, z, r, g, b]` order
+- room-local XYZ translation by subtracting the per-axis room minimum
+- RGB normalization to `0..1`
+
+What this does not implement yet:
+
+- official S3DIS preprocessing
+- C++ helper modules
+- hierarchical RandLA feed construction
+- live TensorFlow checkpoint inference
+- replacement of the current `experimental_geometry_bridge` backend
+
+Manual contract check against the local `office_1.txt` room:
+
+```powershell
+python -m ml.randla_custom_bridge `
+  --input-room ".\Test Data Stanford for RandLA\Stanford Scene from Noran\office_1.txt" `
+  --pretty
+```
+
+This custom bridge path is intentionally frozen to `.txt` input for now so the room contract stays stable while later phases add the TF1 graph feed and worker integration.
+
+## Custom bridge phase 3
+
+The phase-3 offline hierarchy builder now lives in `randla_phase3_builder.py`.
+
+What it does:
+
+- loads the same strict `office_1.txt` room contract from phase 1
+- reuses the phase-2 RGB normalization work
+- samples one deterministic `40960`-point query block using the room point nearest to the bounding-box center
+- recenters the block XYZ around that query point, which is closer to the official RandLA local-region flow
+- builds the minimum 5-layer hierarchy tensors expected by the RandLA graph:
+  - `xyz`
+  - `neigh_idx`
+  - `sub_idx`
+  - `interp_idx`
+- prints a shape summary and can save the tensors as `.npz`
+
+What it still does not do:
+
+- official S3DIS preprocessing
+- helper-module compilation
+- TF1 checkpoint inference
+- sidecar integration
+
+Example run:
+
+```powershell
+python -m ml.randla_phase3_builder `
+  --input-room ".\Test Data Stanford for RandLA\Stanford Scene from Noran\office_1.txt" `
+  --output-npz ".\ml\artifacts\office_1_phase3.npz" `
+  --summary-json ".\ml\artifacts\office_1_phase3_summary.json" `
+  --pretty
+```
+
+The default hierarchy settings match the official S3DIS configuration we are targeting:
+
+- `num_points=40960`
+- `k_neighbors=16`
+- `sub_sampling_ratio=4,4,4,4,2`
+
+## Custom bridge phase 4
+
+The phase-4 offline TF1 scripts now live in:
+
+- `randla_phase4_tf1_inspect.py`
+- `randla_phase4_tf1_infer.py`
+
+These scripts keep the work offline. They do not touch the worker or the C# pipeline yet.
+
+The inspection step reports:
+
+- what the saved checkpoint meta graph exposes directly
+- what shapes exist in the phase-3 `.npz` artifact
+- what explicit placeholder feed plan we will use for rebuilt-graph inference
+
+Example inspection:
+
+```powershell
+C:\Users\KTS\miniconda3\Scripts\conda.exe run -n randla-tf1 python .\ml\randla_phase4_tf1_inspect.py `
+  --checkpoint ".\Trained Model\RandLA-Net\Area_1\snap-26001" `
+  --phase3-npz ".\ml\artifacts\office_1_phase3.npz" `
+  --summary-json ".\ml\artifacts\office_1_phase4_inspect.json" `
+  --pretty
+```
+
+The inference step:
+
+- rebuilds the official RandLA graph with explicit placeholders
+- restores the checkpoint weights
+- runs one offline forward pass on the saved phase-3 block
+- can save summary, raw probabilities/logits, and point-indexed prediction rows
+
+Example inference:
+
+```powershell
+C:\Users\KTS\miniconda3\Scripts\conda.exe run -n randla-tf1 python .\ml\randla_phase4_tf1_infer.py `
+  --checkpoint ".\Trained Model\RandLA-Net\Area_1\snap-26001" `
+  --phase3-npz ".\ml\artifacts\office_1_phase3.npz" `
+  --summary-json ".\ml\artifacts\office_1_phase4_summary.json" `
+  --output-npz ".\ml\artifacts\office_1_phase4_outputs.npz" `
+  --predictions-json ".\ml\artifacts\office_1_phase4_predictions.json" `
+  --pretty
+```
+
+## Custom bridge phase 5
+
+The phase-5 scene packager now lives in `randla_phase5_scene_packager.py`.
+
+It takes the offline phase-4 outputs and packages them into a JSON object shaped
+like the existing `RandLaScenePrediction` worker response:
+
+- `schema_version`
+- `label_space`
+- `point_count`
+- `checkpoint_area`
+- `checkpoint_snapshot`
+- `chunked_internally`
+- `predictions`
+
+What it currently does:
+
+- preserves original point indices from phase 4
+- merges duplicate point predictions deterministically by highest confidence
+- stamps the full room `point_count`
+- produces a scene-level response artifact ready for the current C# contract checks
+
+Current limitation:
+
+- coverage may still be partial because phase 4 currently runs on one sampled block
+- so the packaged response is contract-shaped, but it does not yet cover every room point
+
+Example packaging step:
+
+```powershell
+python -m ml.randla_phase5_scene_packager `
+  --input-room ".\Test Data Stanford for RandLA\Stanford Scene from Noran\office_1.txt" `
+  --phase4-outputs ".\ml\artifacts\office_1_phase4_outputs.npz" `
+  --checkpoint ".\Trained Model\RandLA-Net\Area_1\snap-26001" `
+  --scene-prediction-json ".\ml\artifacts\office_1_phase5_scene_prediction.json" `
+  --summary-json ".\ml\artifacts\office_1_phase5_summary.json" `
+  --pretty
+```
+
+## Multi-block coverage extension
+
+The single-block path proves the checkpoint works, but it only covers one
+sampled block. The multi-block extension broadens room coverage before worker
+integration.
+
+Use `randla_multiblock_room_infer.py` to:
+
+- choose multiple deterministic block centers across one room
+- run TF1 RandLA inference for each selected block
+- merge per-point probabilities across overlapping blocks
+- package the merged scene prediction in the existing worker response shape
+
+Example:
+
+```powershell
+C:\Users\KTS\miniconda3\Scripts\conda.exe run -n randla-tf1 python .\ml\randla_multiblock_room_infer.py `
+  --input-room ".\Test Data Stanford for RandLA\Stanford Scene from Noran\office_1.txt" `
+  --checkpoint ".\Trained Model\RandLA-Net\Area_1\snap-26001" `
+  --merged-phase4-outputs ".\ml\artifacts\office_1_multiblock_phase4_outputs.npz" `
+  --run-summary-json ".\ml\artifacts\office_1_multiblock_run_summary.json" `
+  --scene-prediction-json ".\ml\artifacts\office_1_multiblock_scene_prediction.json" `
+  --scene-summary-json ".\ml\artifacts\office_1_multiblock_scene_summary.json" `
+  --coverage-target 0.60 `
+  --max-blocks 16 `
+  --pretty
+```
+
+Tunable controls:
+
+- `--center-voxel-size` controls how densely candidate centers are generated
+- `--max-blocks` limits total block count
+- `--coverage-target` stops selection once enough unique room points are covered
+- `--min-new-points` rejects blocks that add too little new coverage
+
+## Phase 6 sidecar backend
+
+`randla_worker.py` now supports two explicit backends selected by environment:
+
+- `experimental_geometry_bridge`
+- `custom_tf1_xyzrgb_bridge`
+
+Select the custom backend with:
+
+```powershell
+$env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
+$env:RANDLA_TF1_CONDA_EXE="C:\Users\KTS\miniconda3\Scripts\conda.exe"
+$env:RANDLA_TF1_ENV_NAME="randla-tf1"
+```
+
+Optional multi-block tuning:
+
+```powershell
+$env:RANDLA_MULTIBLOCK_COVERAGE_TARGET="0.60"
+$env:RANDLA_MULTIBLOCK_MAX_BLOCKS="16"
+$env:RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE="1.0"
+$env:RANDLA_MULTIBLOCK_MIN_NEW_POINTS="2048"
+```
+
+Important current limitation:
+
+- the custom TF1 backend requires an RGB-backed scene bundle with:
+  - `scene.xyz`
+  - `scene.rgb.csv`
+  - `scene.metadata.json` where `rgb_available=true`
+- the current end-to-end learned path is validated with RGB-backed rooms, but scan-quality gating and multi-block coverage tuning still affect how much learned evidence is accepted per run
+
+Run the worker manually from the repository root:
+
+```powershell
+conda run -n scan2bim uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
+```
+
+`GET /health` returns ready only when the selected area-specific checkpoint bundle contains:
+
+- `checkpoint`
+- one matching `.meta`
+- one matching `.index`
+- one matching `.data-*`
+
+The **PipelineRunner** console app can auto-launch this worker through the local Conda executable configured in `config/pipeline_runtime.local.yaml`.
+
+## Archived BIM-Net++ sidecar
 
 The FastAPI app in `bimnet_worker.py` exposes `GET /health` and `POST /predict_bimnet` for the C# pipeline (Tier A / BIM-Net path).
 

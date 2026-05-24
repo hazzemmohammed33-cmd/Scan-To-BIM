@@ -10,7 +10,8 @@ using PointCloudEngine.Models;
 namespace PointCloudEngine.Pipeline.Stages
 {
     /// <summary>
-    /// Optional inference step after PCA. T2 wires the deterministic Tier-B classifier.
+    /// Optional semantic inference step after PCA. The active learned path exports one
+    /// reduced scene for the RandLA worker and falls back to Tier-B per segment.
     /// </summary>
     public sealed class SegmentClassificationStage : IPipelineStage
     {
@@ -32,139 +33,170 @@ namespace PointCloudEngine.Pipeline.Stages
             string thresholdPath = ResolvePath(context.Config.FeatureExtraction.TierBThresholdsPath);
             TierBThresholds thresholds = RuleBasedSegmentClassifier.LoadThresholds(thresholdPath);
             context.Logger.Info($"  Tier-B thresholds: {thresholdPath}");
-            context.Logger.Info("  Placeholder classifier path is disabled.");
 
             ZBands zBands = ResolveZBands(context);
             var tierBClassifier = new RuleBasedSegmentClassifier(zBands, thresholds);
-            context.Logger.Info($"  Classifier: {tierBClassifier.Name}");
+            context.Logger.Info($"  Tier-B classifier: {tierBClassifier.Name}");
 
-            var classifications = new List<SegmentClassification>(context.SegmentFeatures.Count);
-            var segmentsByIndex = BuildSegmentLookup(context.Segments);
-            var tierA = new BimNetSegmentClassifier(context.Config.BimNetEndpoint);
+            IReadOnlyList<SegmentClassification> tierBResults = tierBClassifier.Classify(context.SegmentFeatures);
+            var tierBBySegment = tierBResults.ToDictionary(c => c.SegmentIndex, c => c);
 
-            foreach (SegmentFeatures feature in context.SegmentFeatures)
+            RandLaScenePrediction? prediction = null;
+            IReadOnlyList<RandLaSegmentVote>? votes = null;
+
+            if (CanAttemptRandLa(context, out string skipReason))
             {
-                SegmentClassification tierB = ClassifyWithTierB(tierBClassifier, feature);
-                if (!CanUseTierA(context, feature, thresholds, segmentsByIndex, out SegmentCluster? cluster, out string reason))
+                SceneInteropBundle bundle = ExportSceneBundle(context);
+                context.SceneBundle = bundle;
+                context.Logger.Info($"  RandLA export: {bundle.SceneDirectory}");
+                context.Logger.Info($"  RandLA request metadata: point_count={bundle.PointCount:N0}, geometry_only={bundle.GeometryOnly}, label_space={context.Config.RandLa.LabelSpace}, max_points_per_pass={context.Config.RandLa.MaxPointsPerPass:N0}");
+
+                var sceneClassifier = new RandLaSceneClassifier(context.Config.RandLaEndpoint);
+                if (sceneClassifier.TryPredict(
+                    bundle,
+                    context.Config.Sidecar.CheckpointArea,
+                    context.Config.RandLa.LabelSpace,
+                    context.Config.RandLa.MaxPointsPerPass,
+                    context.Config.RandLa.RequestTimeoutSeconds,
+                    out prediction,
+                    out string error))
                 {
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B ({reason})");
-                    classifications.Add(tierB);
-                    continue;
+                    context.RandLaPrediction = prediction;
+                    context.ActiveCheckpointArea = prediction!.CheckpointArea;
+                    context.ActiveCheckpointSnapshot = prediction.CheckpointSnapshot;
+                    context.Logger.Info($"  RandLA response: predictions={prediction.Predictions.Count:N0}, label_space={prediction.LabelSpace}, chunked_internally={prediction.ChunkedInternally}");
+
+                    var aggregator = new RandLaSegmentAggregator(
+                        context.Config.RandLa.MinimumCoverageRatio,
+                        context.Config.RandLa.MinimumWinningVoteRatio,
+                        context.Config.RandLa.MinimumMeanConfidence);
+                    votes = aggregator.Aggregate(
+                        context.Segments!,
+                        context.ReducedPointSegmentAssignments!,
+                        prediction);
+                    LogVoteSummary(context, votes);
                 }
-
-                if (!tierA.TryPredict(cluster!, timeoutSeconds: 5, out int classId, out float confidence, out string error))
+                else
                 {
-                    context.TierAConsecutiveFailures++;
-                    if (context.TierAConsecutiveFailures >= 3)
-                    {
-                        context.TierADisabledForRun = true;
-                    }
-
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (Tier-A unavailable: {error})");
-                    classifications.Add(tierB);
-                    continue;
+                    context.Logger.Info($"  RandLA unavailable for this run: {error}");
                 }
-
-                if (!BimNetLabelMapper.TryMap(classId, out SegmentLabel mappedLabel))
-                {
-                    context.TierAConsecutiveFailures = 0;
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (unknown Tier-A class id {classId})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                if (confidence < context.Config.TierAConfidenceThreshold)
-                {
-                    context.TierAConsecutiveFailures = 0;
-                    context.Logger.Info($"  Segment {feature.SegmentIndex}: Tier-B (Tier-A confidence {confidence:F3} below {context.Config.TierAConfidenceThreshold:F3})");
-                    classifications.Add(tierB);
-                    continue;
-                }
-
-                context.TierAConsecutiveFailures = 0;
-                classifications.Add(new SegmentClassification
-                {
-                    SegmentIndex = feature.SegmentIndex,
-                    Label = mappedLabel,
-                    Confidence = confidence,
-                    Source = "tier_a"
-                });
+            }
+            else
+            {
+                context.Logger.Info($"  RandLA skipped: {skipReason}");
             }
 
-            context.SegmentClassifications = classifications;
+            context.SegmentClassifications = BuildFinalClassifications(
+                context,
+                tierBBySegment,
+                prediction,
+                votes);
+
             context.Logger.Info($"  Predictions: {context.SegmentClassifications.Count:N0} segments");
             LogCounts(context);
             EnsureNoUnknown(context);
             WriteClassificationArtifacts(context);
         }
 
-        private static SegmentClassification ClassifyWithTierB(
-            RuleBasedSegmentClassifier tierB,
-            SegmentFeatures feature)
+        private static bool CanAttemptRandLa(PipelineContext context, out string reason)
         {
-            return tierB.Classify(new[] { feature })[0];
-        }
-
-        private static Dictionary<int, SegmentCluster> BuildSegmentLookup(IReadOnlyList<SegmentCluster>? segments)
-        {
-            if (segments == null)
-            {
-                return new Dictionary<int, SegmentCluster>();
-            }
-
-            return segments.ToDictionary(s => s.Index, s => s);
-        }
-
-        private static bool CanUseTierA(
-            PipelineContext context,
-            SegmentFeatures feature,
-            TierBThresholds thresholds,
-            Dictionary<int, SegmentCluster> segmentsByIndex,
-            out SegmentCluster? cluster,
-            out string reason)
-        {
-            cluster = null;
-            reason = string.Empty;
-
-            if (context.TierADisabledForRun)
-            {
-                reason = "Tier-A disabled for run";
-                return false;
-            }
-
             if (!context.SidecarAvailable)
             {
-                reason = "sidecar unavailable";
+                reason = "worker unavailable";
                 return false;
             }
 
-            if (feature.PointCount < 64)
+            if (context.ReducedCloud == null || context.ReducedCloud.Count == 0)
             {
-                reason = "point count < 64";
+                reason = "reduced cloud unavailable";
                 return false;
             }
 
-            float volume = Math.Max(0f, feature.SizeX) * Math.Max(0f, feature.SizeY) * Math.Max(0f, feature.SizeZ);
-            if (!float.IsFinite(volume) || volume <= 1e-6f)
+            if (context.Segments == null || context.Segments.Count == 0)
             {
-                reason = "degenerate bounds";
+                reason = "segments unavailable";
                 return false;
             }
 
-            if (RuleBasedSegmentClassifier.IsHvacCandidate(feature, thresholds))
+            if (context.ReducedPointSegmentAssignments == null ||
+                context.ReducedPointSegmentAssignments.Length != context.ReducedCloud.Count)
             {
-                reason = "HVAC candidate";
+                reason = "point-to-segment assignment map unavailable";
                 return false;
             }
 
-            if (!segmentsByIndex.TryGetValue(feature.SegmentIndex, out cluster))
-            {
-                reason = "segment points unavailable";
-                return false;
-            }
-
-            reason = "Tier-A eligible";
+            reason = string.Empty;
             return true;
+        }
+
+        private static SceneInteropBundle ExportSceneBundle(PipelineContext context)
+        {
+            PointCloud reducedCloud = context.ReducedCloud
+                ?? throw new InvalidOperationException("ReducedCloud is required before exporting the RandLA scene bundle.");
+
+            string bundleDirectory = context.ResolveArtifactPath("scene_bundle");
+            return SceneInteropArtifactWriter.WriteReducedSceneBundle(bundleDirectory, reducedCloud);
+        }
+
+        private static IReadOnlyList<SegmentClassification> BuildFinalClassifications(
+            PipelineContext context,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            RandLaScenePrediction? prediction,
+            IReadOnlyList<RandLaSegmentVote>? votes)
+        {
+            var results = new List<SegmentClassification>(context.SegmentFeatures!.Count);
+            Dictionary<int, RandLaSegmentVote>? votesBySegment = votes?.ToDictionary(v => v.SegmentIndex, v => v);
+
+            foreach (SegmentFeatures feature in context.SegmentFeatures)
+            {
+                if (!tierBBySegment.TryGetValue(feature.SegmentIndex, out SegmentClassification? tierB))
+                {
+                    throw new InvalidOperationException($"Missing Tier-B classification for segment {feature.SegmentIndex}.");
+                }
+
+                if (votesBySegment != null &&
+                    votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? vote) &&
+                    vote.Accepted &&
+                    vote.WinningLabel.HasValue)
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = feature.SegmentIndex,
+                        Label = vote.WinningLabel.Value,
+                        Confidence = vote.MeanConfidence,
+                        Source = "randla",
+                        RandLaLabelSpace = prediction?.LabelSpace,
+                        CheckpointArea = prediction?.CheckpointArea,
+                        CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                        EvidenceSummary = $"accepted randla vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
+                    });
+                    continue;
+                }
+
+                string fallbackReason = "worker unavailable or not requested";
+                if (votesBySegment != null && votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? rejectedVote))
+                {
+                    fallbackReason = rejectedVote.RejectionReason;
+                }
+                else if (prediction != null)
+                {
+                    fallbackReason = "segment vote unavailable after learned response";
+                }
+
+                results.Add(new SegmentClassification
+                {
+                    SegmentIndex = tierB.SegmentIndex,
+                    Label = tierB.Label,
+                    Confidence = tierB.Confidence,
+                    Source = "tier_b",
+                    RandLaLabelSpace = prediction?.LabelSpace,
+                    CheckpointArea = prediction?.CheckpointArea ?? context.ActiveCheckpointArea,
+                    CheckpointSnapshot = prediction?.CheckpointSnapshot ?? context.ActiveCheckpointSnapshot,
+                    EvidenceSummary = $"tier_b fallback: {fallbackReason}"
+                });
+            }
+
+            return results;
         }
 
         private static ZBands ResolveZBands(PipelineContext context)
@@ -210,19 +242,38 @@ namespace PointCloudEngine.Pipeline.Stages
             }.Validate();
         }
 
+        private static void LogVoteSummary(PipelineContext context, IReadOnlyList<RandLaSegmentVote> votes)
+        {
+            int accepted = 0;
+            int rejected = 0;
+            foreach (RandLaSegmentVote vote in votes)
+            {
+                if (vote.Accepted)
+                {
+                    accepted++;
+                }
+                else
+                {
+                    rejected++;
+                }
+            }
+
+            context.Logger.Info($"  RandLA segment votes: accepted={accepted:N0}, rejected={rejected:N0}");
+        }
+
         private static void LogCounts(PipelineContext context)
         {
             var counts = new Dictionary<SegmentLabel, int>();
-            int tierACount = 0;
+            int randLaCount = 0;
             int tierBCount = 0;
             foreach (SegmentClassification classification in context.SegmentClassifications!)
             {
                 counts.TryGetValue(classification.Label, out int count);
                 counts[classification.Label] = count + 1;
 
-                if (string.Equals(classification.Source, "tier_a", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(classification.Source, "randla", StringComparison.OrdinalIgnoreCase))
                 {
-                    tierACount++;
+                    randLaCount++;
                 }
                 else if (string.Equals(classification.Source, "tier_b", StringComparison.OrdinalIgnoreCase))
                 {
@@ -235,7 +286,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.Logger.Info($"  {pair.Key}: {pair.Value:N0}");
             }
 
-            context.Logger.Info($"  provenance tier_a: {tierACount:N0}");
+            context.Logger.Info($"  provenance randla: {randLaCount:N0}");
             context.Logger.Info($"  provenance tier_b: {tierBCount:N0}");
         }
 
@@ -245,7 +296,7 @@ namespace PointCloudEngine.Pipeline.Stages
             {
                 if (classification.Label == SegmentLabel.Unknown)
                 {
-                    throw new InvalidOperationException("Tier-B classification produced Unknown labels.");
+                    throw new InvalidOperationException("Final classification produced Unknown labels.");
                 }
             }
         }

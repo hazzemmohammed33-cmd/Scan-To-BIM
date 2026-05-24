@@ -15,15 +15,19 @@ namespace PointCloudEngine.IO
             IReadOnlyList<SegmentClassification> classifications)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,label,source,confidence");
+            writer.WriteLine("segment_index,label,source,confidence,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary");
 
             foreach (SegmentClassification classification in classifications.OrderBy(c => c.SegmentIndex))
             {
                 writer.WriteLine(string.Join(",",
                     classification.SegmentIndex.ToString(CultureInfo.InvariantCulture),
-                    classification.Label,
-                    classification.Source,
-                    classification.Confidence.ToString("F6", CultureInfo.InvariantCulture)));
+                    Escape(classification.Label.ToString()),
+                    Escape(classification.Source),
+                    classification.Confidence.ToString("F6", CultureInfo.InvariantCulture),
+                    Escape(classification.RandLaLabelSpace),
+                    Escape(classification.CheckpointArea),
+                    Escape(classification.CheckpointSnapshot),
+                    Escape(classification.EvidenceSummary)));
             }
         }
 
@@ -73,6 +77,21 @@ namespace PointCloudEngine.IO
                 SegmentLabel.Clutter => (150, 150, 150),
                 _ => (255, 255, 255)
             };
+        }
+
+        private static string Escape(string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+
+            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
+            {
+                return "\"" + value.Replace("\"", "\"\"") + "\"";
+            }
+
+            return value;
         }
     }
 }

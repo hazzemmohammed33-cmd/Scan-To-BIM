@@ -1,0 +1,216 @@
+{
+  "phase": 4,
+  "checkpoint": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\Trained Model\\RandLA-Net\\Area_1\\snap-26001",
+  "phase3_artifact": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\ml\\artifacts\\office_1_phase3.npz",
+  "meta_graph": {
+    "node_count": 15202,
+    "placeholder_count": 1,
+    "placeholders": [
+      {
+        "name": "inputs/Placeholder",
+        "shape": [],
+        "dtype_enum": 10
+      }
+    ]
+  },
+  "phase3_artifact_shapes": {
+    "block_features": [
+      40960,
+      6
+    ],
+    "block_point_indices": [
+      40960
+    ],
+    "xyz_layers": [
+      [
+        40960,
+        3
+      ],
+      [
+        10240,
+        3
+      ],
+      [
+        2560,
+        3
+      ],
+      [
+        640,
+        3
+      ],
+      [
+        160,
+        3
+      ]
+    ],
+    "neigh_idx_layers": [
+      [
+        40960,
+        16
+      ],
+      [
+        10240,
+        16
+      ],
+      [
+        2560,
+        16
+      ],
+      [
+        640,
+        16
+      ],
+      [
+        160,
+        16
+      ]
+    ],
+    "sub_idx_layers": [
+      [
+        10240,
+        16
+      ],
+      [
+        2560,
+        16
+      ],
+      [
+        640,
+        16
+      ],
+      [
+        160,
+        16
+      ],
+      [
+        80,
+        16
+      ]
+    ],
+    "interp_idx_layers": [
+      [
+        40960,
+        1
+      ],
+      [
+        10240,
+        1
+      ],
+      [
+        2560,
+        1
+      ],
+      [
+        640,
+        1
+      ],
+      [
+        160,
+        1
+      ]
+    ]
+  },
+  "explicit_placeholder_feed_plan": {
+    "xyz": [
+      [
+        40960,
+        3
+      ],
+      [
+        10240,
+        3
+      ],
+      [
+        2560,
+        3
+      ],
+      [
+        640,
+        3
+      ],
+      [
+        160,
+        3
+      ]
+    ],
+    "neigh_idx": [
+      [
+        40960,
+        16
+      ],
+      [
+        10240,
+        16
+      ],
+      [
+        2560,
+        16
+      ],
+      [
+        640,
+        16
+      ],
+      [
+        160,
+        16
+      ]
+    ],
+    "sub_idx": [
+      [
+        10240,
+        16
+      ],
+      [
+        2560,
+        16
+      ],
+      [
+        640,
+        16
+      ],
+      [
+        160,
+        16
+      ],
+      [
+        80,
+        16
+      ]
+    ],
+    "interp_idx": [
+      [
+        40960,
+        1
+      ],
+      [
+        10240,
+        1
+      ],
+      [
+        2560,
+        1
+      ],
+      [
+        640,
+        1
+      ],
+      [
+        160,
+        1
+      ]
+    ],
+    "features": [
+      40960,
+      6
+    ],
+    "labels": [
+      40960
+    ],
+    "input_inds": [
+      40960
+    ],
+    "cloud_inds": [
+      1
+    ]
+  }
+}

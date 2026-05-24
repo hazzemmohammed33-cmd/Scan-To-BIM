@@ -8,13 +8,17 @@ namespace PointCloudEngine.IO
 {
     /// <summary>
     /// Reads and writes point cloud data in .xyz format.
-    /// Format: one point per line, space-separated "X Y Z" values.
+    /// Format: one point per line, space-separated "X Y Z" values, optionally
+    /// followed by integer "R G B" values in 0..255.
     /// </summary>
     public static class XyzFileHandler
     {
         /// <summary>
         /// Reads a .xyz file and returns a PointCloud.
         /// Skips blank lines and lines starting with # or //.
+        /// Accepts either:
+        /// - X Y Z
+        /// - X Y Z R G B
         /// </summary>
         public static PointCloud ReadXyz(string filePath, Action<string>? warningSink = null)
         {
@@ -54,7 +58,18 @@ namespace PointCloudEngine.IO
                     float x = float.Parse(parts[0], CultureInfo.InvariantCulture);
                     float y = float.Parse(parts[1], CultureInfo.InvariantCulture);
                     float z = float.Parse(parts[2], CultureInfo.InvariantCulture);
-                    points.Add(new Point3D(x, y, z));
+
+                    if (parts.Length >= 6)
+                    {
+                        byte r = ParseRgb(parts[3], lineNumber, warningSink);
+                        byte g = ParseRgb(parts[4], lineNumber, warningSink);
+                        byte b = ParseRgb(parts[5], lineNumber, warningSink);
+                        points.Add(new Point3D(x, y, z, r, g, b));
+                    }
+                    else
+                    {
+                        points.Add(new Point3D(x, y, z));
+                    }
                 }
                 catch (FormatException)
                 {
@@ -67,6 +82,22 @@ namespace PointCloudEngine.IO
                 warningSink?.Invoke($"Skipped {skippedLines} non-data lines.");
 
             return new PointCloud(points);
+        }
+
+        private static byte ParseRgb(string token, int lineNumber, Action<string>? warningSink)
+        {
+            if (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            {
+                throw new FormatException($"Invalid RGB token '{token}' at line {lineNumber}.");
+            }
+
+            if (value < 0 || value > 255)
+            {
+                warningSink?.Invoke($"RGB value {value} at line {lineNumber} is outside 0..255; clamping.");
+                value = Math.Clamp(value, 0, 255);
+            }
+
+            return (byte)value;
         }
 
         /// <summary>

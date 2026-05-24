@@ -1,11 +1,12 @@
 {
-  "version": "0.8.9.dev0",
+  "version": "0.8.7",
   "integration_state_schema": 1,
   "installed_integrations": [
     "codex",
     "cursor-agent",
     "claude",
-    "gemini"
+    "gemini",
+    "agy"
   ],
   "integration_settings": {
     "codex": {
@@ -23,6 +24,10 @@
     "gemini": {
       "script": "ps",
       "invoke_separator": "."
+    },
+    "agy": {
+      "script": "ps",
+      "invoke_separator": "-"
     }
   },
   "integration": "codex",

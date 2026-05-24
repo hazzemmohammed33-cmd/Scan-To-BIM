@@ -11,5 +11,9 @@ namespace PointCloudEngine.Classification
         public SegmentLabel Label { get; init; } = SegmentLabel.Unknown;
         public float Confidence { get; init; }
         public string Source { get; init; } = "unclassified";
+        public string? RandLaLabelSpace { get; init; }
+        public string? CheckpointArea { get; init; }
+        public string? CheckpointSnapshot { get; init; }
+        public string? EvidenceSummary { get; init; }
     }
 }

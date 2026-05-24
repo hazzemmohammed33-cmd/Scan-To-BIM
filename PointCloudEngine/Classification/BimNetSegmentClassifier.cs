@@ -23,10 +23,12 @@ namespace PointCloudEngine.Classification
             int timeoutSeconds,
             out int classId,
             out float confidence,
+            out string labelSpace,
             out string error)
         {
             classId = -1;
             confidence = 0f;
+            labelSpace = string.Empty;
             error = string.Empty;
 
             if (segment == null)
@@ -86,6 +88,7 @@ namespace PointCloudEngine.Classification
 
                 classId = parsed.Labels[0];
                 confidence = parsed.Confidences[0];
+                labelSpace = parsed.LabelSpace ?? string.Empty;
                 if (!float.IsFinite(confidence))
                 {
                     error = "sidecar confidence is non-finite";
@@ -156,6 +159,9 @@ namespace PointCloudEngine.Classification
 
             [JsonPropertyName("confidences")]
             public float[] Confidences { get; set; } = Array.Empty<float>();
+
+            [JsonPropertyName("label_space")]
+            public string? LabelSpace { get; set; }
         }
     }
 }

@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
-from .bimnet_model import BIMNet
+from .bimnet_model import BIMNet, infer_layout_from_state
 
 logger = logging.getLogger("bimnet_worker")
 
@@ -35,6 +35,8 @@ DEFAULT_NUM_CLASSES = 8
 
 _model: Optional[nn.Module] = None
 _device: torch.device = torch.device("cpu")
+_label_space: str = "scan_to_bim8"
+_model_num_classes: int = DEFAULT_NUM_CLASSES
 
 
 def _weights_path() -> Path:
@@ -117,6 +119,12 @@ def _infer_num_classes(state: dict[str, torch.Tensor]) -> int:
     return DEFAULT_NUM_CLASSES
 
 
+def _infer_label_space(num_classes: int) -> str:
+    if num_classes == 13:
+        return "s3dis13"
+    return "scan_to_bim8"
+
+
 def _unwrap_checkpoint(raw: Any) -> tuple[Optional[dict[str, torch.Tensor]], Optional[nn.Module]]:
     """Return (state_dict, full_module) if the file contained a saved ``nn.Module``."""
     if isinstance(raw, nn.Module):
@@ -158,6 +166,7 @@ def _verify_forward(net: nn.Module, device: torch.device) -> bool:
 
 
 def _load_model() -> Optional[nn.Module]:
+    global _label_space, _model_num_classes
     path = _weights_path()
     if not path.is_file():
         logger.warning("Weights file missing at %s — /predict_bimnet will return 503.", path)
@@ -180,6 +189,9 @@ def _load_model() -> Optional[nn.Module]:
         net = embedded.to(device)
         net.eval()
         if _verify_forward(net, device):
+            state = {k: v for k, v in net.state_dict().items() if isinstance(v, torch.Tensor)}
+            _model_num_classes = _infer_num_classes(state)
+            _label_space = _infer_label_space(_model_num_classes)
             logger.info("Loaded BIM-Net checkpoint (embedded nn.Module) from %s on %s", path, device)
             return net
         logger.error("Embedded module failed forward sanity check.")
@@ -190,7 +202,8 @@ def _load_model() -> Optional[nn.Module]:
         return None
 
     num_classes = _infer_num_classes(state)
-    net = BIMNet(num_classes=num_classes)
+    layout = infer_layout_from_state(state)
+    net = BIMNet(num_classes=num_classes, layout=layout)
     try:
         net.load_state_dict(state, strict=True)
     except RuntimeError as ex:
@@ -207,11 +220,14 @@ def _load_model() -> Optional[nn.Module]:
         logger.error("Loaded weights but BIMNet forward check failed — refusing to serve inference.")
         return None
 
+    _model_num_classes = num_classes
+    _label_space = _infer_label_space(num_classes)
     logger.info(
-        "Loaded BIM-Net weights from %s on %s (num_classes=%d).",
+        "Loaded BIM-Net weights from %s on %s (num_classes=%d, label_space=%s).",
         path,
         device,
         num_classes,
+        _label_space,
     )
     return net
 
@@ -238,11 +254,13 @@ def _segment_logits_from_dense(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _model, _device
+    global _model, _device, _label_space, _model_num_classes
     _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     _model = _load_model()
     yield
     _model = None
+    _label_space = "scan_to_bim8"
+    _model_num_classes = DEFAULT_NUM_CLASSES
 
 
 app = FastAPI(title="BIM-Net++ sidecar", lifespan=lifespan)
@@ -257,7 +275,11 @@ def health(response: Response) -> dict[str, str]:
             "status": "not_ready",
             "detail": f"BIM-Net weights not loaded. Expected: {_weights_path()}",
         }
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "label_space": _label_space,
+        "num_classes": str(_model_num_classes),
+    }
 
 
 @app.get("/ready")
@@ -324,4 +346,6 @@ def predict_bimnet(body: PredictBimNetRequest) -> dict[str, Any]:
         "segment_id": body.segment_id,
         "labels": [int(pred.item())],
         "confidences": [float(conf.item())],
+        "label_space": _label_space,
+        "num_classes": _model_num_classes,
     }
