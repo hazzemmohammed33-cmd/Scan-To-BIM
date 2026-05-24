@@ -37,7 +37,7 @@ The central handoff contract is `*_bim_handoff.json`, supported by `segments.jso
 
 **Existing/target files:** `PointCloudEngine/Pipeline/Stages/ReadPointCloudStage.cs`, `PointCloudEngine/Pipeline/Stages/DensityReductionStage.cs`, target `CleaningStage.cs`
 
-Reads the source point cloud and applies deterministic preprocessing. E57 is the preferred raw industry exchange input when available; XYZ and similar formats remain fallback or normalized internal artifacts. Ingest must preserve metric coordinates, RGB/intensity when present, scanner/source IDs, registration metadata when present, and provenance.
+Reads the source point cloud and applies deterministic preprocessing. E57 is the preferred raw industry exchange input when available; XYZ and XYZ-compatible TXT files remain fallback or normalized internal artifacts. Ingest must preserve metric coordinates, RGB/intensity when present, scanner/source IDs, registration metadata when present, and provenance.
 
 - Statistical outlier filtering for local-density noise.
 - Radius outlier filtering for sparse isolated noise, using an octree density variant when scan size makes neighbor queries too expensive.
@@ -138,6 +138,8 @@ Review-required routing is target-category-only. Furniture, lamps, loose fixture
 Residual review output is also bounded by vertical scene context. After the normal target-category rules run, a remaining `ReviewRequired` segment whose full Z extent is below the scene mid-height or fully above the detected ceiling level is demoted to `Clutter` with explicit suppression evidence. This keeps low furniture fragments and overhead lamp/fixture strips out of review while preserving supported finish/window/opening labels.
 
 Door/opening and HVAC false-positive guards are intentionally geometric. Door-like review requires at least 0.60 m candidate width on both normal opening spans and door-panel-like fallback paths. HVAC candidates must sit near the detected ceiling service band; the default gate requires the candidate top to be within 0.75 m of the ceiling level, so sofa-height elongated furniture routes to `Clutter` with ceiling-distance evidence instead of cyan HVAC.
+
+Window recovery includes a bounded strong-color path. A vertical wall-associated candidate with cool/dark or high-contrast RGB evidence may emit `Window` up to 2.40 m tall when width and sill-band constraints still pass. This path is for visibly different glass/frame surfaces and does not relax generic finish-surface or door routing.
 
 Researcher-labelled TXT annotations can be used as ground truth for classifier/segmenter evaluation. `ml/s3dis_converter.py` converts supported researcher room annotations into ordered `scene.xyz`, `scene.labels.csv`, and `scene.metadata.json` sidecars. A deterministic evaluator should compare those labels with authoritative segment/classification artifacts, not semantic inspection colors, using a versioned label map to normalize researcher classes and pipeline final/candidate/review labels. Researcher board, chair, table, bookcase, and similar non-permanent objects normalize to `furniture`; pipeline `Clutter` is the preferred match, `ReviewRequired` is acceptable only with explicit target-category ambiguity evidence, and false finish/structural promotions on furniture remain mismatches. The evaluator must produce per-segment "pipeline label Y versus researcher label Z" comparisons, segmentation split/merge diagnostics, category metrics, confusion rows, matched/unmatched point counts, and fail-fast warnings for unmapped labels or incompatible scenes.
 

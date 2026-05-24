@@ -5,7 +5,7 @@
 - Windows workstation.
 - .NET SDK compatible with `net10.0`.
 - Python environment with `ml/requirements.txt` installed for deterministic sidecars.
-- Local scan input, preferably E57. Existing `.xyz` files remain valid fallback/internal smoke inputs.
+- Local scan input, preferably E57. Existing `.xyz` files and XYZ-compatible `.txt` files remain valid fallback/internal smoke inputs.
 
 Smoke-test output paths under `.tmp/005-geometric-rule-classifier/` are created by the commands below at runtime. They are disposable generated intermediates and must remain untracked.
 
@@ -112,6 +112,7 @@ Finish-surface-first classifier expectation:
 - Whole segments below scene mid-height or above the detected ceiling level should not remain `ReviewRequired`; they should appear as grey `Clutter` with review-suppression evidence.
 - Door/opening review candidates should be at least 0.60 m wide; skinny wall strips should remain finish/review/clutter according to non-door evidence.
 - HVAC candidates should sit near the detected ceiling service band; sofa-height duct-like shapes should be grey `Clutter` with below-ceiling HVAC rejection evidence.
+- Clearly cool/dark or high-contrast wall-associated window surfaces up to 2.40 m tall should emit yellow `Window` when width and sill-band constraints pass.
 - The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke

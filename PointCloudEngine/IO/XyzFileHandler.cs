@@ -7,13 +7,13 @@ using PointCloudEngine.Models;
 namespace PointCloudEngine.IO
 {
     /// <summary>
-    /// Reads and writes point cloud data in .xyz format.
+    /// Reads and writes point cloud data in XYZ-compatible text format.
     /// Format: one point per line, space-separated "X Y Z" values.
     /// </summary>
     public static class XyzFileHandler
     {
         /// <summary>
-        /// Reads a .xyz file and returns a PointCloud.
+        /// Reads a .xyz/.txt file and returns a PointCloud.
         /// Skips blank lines and lines starting with # or //.
         /// </summary>
         public static PointCloud ReadXyz(string filePath, Action<string>? warningSink = null)

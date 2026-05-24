@@ -32,6 +32,11 @@ namespace PointCloudEngine.IO
                 return PointCloudInputFormat.E57;
             }
 
+            if (extension.Equals(".txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return PointCloudInputFormat.Txt;
+            }
+
             return PointCloudInputFormat.Xyz;
         }
     }

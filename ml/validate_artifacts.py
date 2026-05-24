@@ -241,7 +241,12 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
     if outcome == "beam_like_candidate_missing_finish_span_context" and label != "Clutter":
         raise ValueError(f"{path}: classifications[{index}] unsupported beam-like candidate must emit Clutter")
 
-    if outcome in {"door_opening_review", "window_opening_review", "window_color_plane_candidate", "window_neighbor_candidate_promoted"} or subtype == "opening_review":
+    window_outcomes = {
+        "window_color_plane_candidate",
+        "window_color_vertical_surface_candidate",
+        "window_neighbor_candidate_promoted",
+    }
+    if outcome in {"door_opening_review", "window_opening_review", *window_outcomes} or subtype == "opening_review":
         for key in ("opening_orientation", "wall_plane_association", "color_contrast"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for opening review")
@@ -249,9 +254,9 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
             raise ValueError(f"{path}: classifications[{index}] horizontal surface cannot be an opening review")
         if label == "Door":
             raise ValueError(f"{path}: classifications[{index}] must not emit final {label} in US2B review mode")
-        if label == "Window" and outcome not in {"window_color_plane_candidate", "window_neighbor_candidate_promoted"}:
+        if label == "Window" and outcome not in window_outcomes:
             raise ValueError(f"{path}: classifications[{index}] Window requires window candidate evidence")
-        if outcome in {"window_color_plane_candidate", "window_neighbor_candidate_promoted"}:
+        if outcome in window_outcomes:
             for key in ("rgb_std_dev", "rgb_range", "plane_offset_m"):
                 if key not in evidence:
                     raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for Window evidence")

@@ -8,7 +8,7 @@
 
 Required:
 
-- positional `input`: E57 preferred, `.xyz` fallback/internal.
+- positional `input`: E57 preferred, `.xyz` and XYZ-compatible `.txt` fallback/internal.
 - positional `voxelSize`: reduction size in meters.
 
 Existing options retained:

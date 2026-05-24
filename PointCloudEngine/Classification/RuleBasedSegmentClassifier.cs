@@ -265,6 +265,11 @@ namespace PointCloudEngine.Classification
                 return windowNeighborDecision!;
             }
 
+            if (TryStrongColorWindowSurface(f, out ClassificationDecision? strongColorWindowDecision))
+            {
+                return strongColorWindowDecision!;
+            }
+
             if (TryColumnCandidate(f, context, out ClassificationDecision? columnDecision))
             {
                 return columnDecision!;
@@ -1536,17 +1541,21 @@ namespace PointCloudEngine.Classification
                 return true;
             }
 
+            bool strongWindowEvidence =
+                _thresholds.EmitWindowCandidates &&
+                HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange) &&
+                planeOffset <= _thresholds.OpeningWallAssociationM;
+            bool windowHeightAllowed =
+                height <= _thresholds.WindowMaxHeightM ||
+                (strongWindowEvidence && height <= _thresholds.WindowStrongColorMaxHeightM);
+
             if (height >= _thresholds.WindowMinHeightM &&
-                height <= _thresholds.WindowMaxHeightM &&
+                windowHeightAllowed &&
                 width >= _thresholds.WindowMinWidthM &&
                 width <= _thresholds.WindowMaxWidthM &&
                 zAboveFloor > _thresholds.OpeningMinSillHeightM &&
                 zAboveFloor <= _thresholds.OpeningMaxSillHeightM)
             {
-                bool strongWindowEvidence =
-                    _thresholds.EmitWindowCandidates &&
-                    (rgbStdDev >= _thresholds.WindowMinRgbStdDev || rgbRange >= _thresholds.WindowMinRgbRange || colorContrast >= _thresholds.WindowColorContrastMin) &&
-                    planeOffset <= _thresholds.OpeningWallAssociationM;
                 SegmentLabel label = strongWindowEvidence ? SegmentLabel.Window : SegmentLabel.ReviewRequired;
                 decision = Candidate(
                     feature,
@@ -1566,6 +1575,62 @@ namespace PointCloudEngine.Classification
             }
 
             return false;
+        }
+
+        private bool TryStrongColorWindowSurface(
+            SegmentFeatures feature,
+            out ClassificationDecision? decision)
+        {
+            decision = null;
+            if (!_thresholds.EnableDoorWindowColorReview ||
+                !_thresholds.EmitWindowCandidates ||
+                !feature.HasRgb ||
+                Math.Abs(Safe(feature.NormalZ)) > _thresholds.StructuralWallRecoveryNormalZAbsMax)
+            {
+                return false;
+            }
+
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            float colorContrast = ColorContrast(feature);
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
+
+            if (height < _thresholds.WindowMinHeightM ||
+                height > _thresholds.WindowStrongColorMaxHeightM ||
+                width < _thresholds.WindowMinWidthM ||
+                width > _thresholds.WindowMaxWidthM ||
+                thickness > _thresholds.WindowNeighborMaxFrameThicknessM ||
+                zAboveFloor <= _thresholds.OpeningMinSillHeightM ||
+                zAboveFloor > _thresholds.OpeningMaxSillHeightM ||
+                !HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange))
+            {
+                return false;
+            }
+
+            StructuralContextEvidence evidence = ContextFor(
+                feature,
+                "classify.opening_color_depth_review",
+                "window_color_vertical_surface_candidate",
+                colorContrast: colorContrast,
+                rgbStdDev: rgbStdDev,
+                rgbRange: rgbRange,
+                planeOffset: 0f,
+                openingOrientation: "vertical",
+                wallPlaneAssociation: "strong_color_vertical_surface",
+                orientation: "vertical",
+                reviewSubtype: "opening_review");
+
+            decision = Candidate(
+                feature,
+                SegmentLabel.Window,
+                0.66f,
+                "window_color_vertical_surface_evidence",
+                evidence,
+                ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
+            return true;
         }
 
         private bool IsDoorPanelLikeCandidate(SegmentFeatures feature)
@@ -1593,6 +1658,18 @@ namespace PointCloudEngine.Classification
                    rgbStdDev >= _thresholds.WindowMinRgbStdDev ||
                    rgbRange >= _thresholds.WindowMinRgbRange ||
                    planeOffset >= _thresholds.OpeningPlaneOffsetEvidenceMinM ||
+                   IsCoolOrDarkGlassColor(feature);
+        }
+
+        private bool HasStrongWindowColorEvidence(
+            SegmentFeatures feature,
+            float colorContrast,
+            float rgbStdDev,
+            float rgbRange)
+        {
+            return rgbStdDev >= _thresholds.WindowMinRgbStdDev ||
+                   rgbRange >= _thresholds.WindowMinRgbRange ||
+                   colorContrast >= _thresholds.WindowColorContrastMin ||
                    IsCoolOrDarkGlassColor(feature);
         }
 
@@ -2358,6 +2435,7 @@ namespace PointCloudEngine.Classification
         public float WindowMaxWidthM { get; set; } = 3.0f;
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
+        public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
         public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;
@@ -2489,6 +2567,8 @@ namespace PointCloudEngine.Classification
             RequirePositive(WindowMinHeightM, nameof(WindowMinHeightM));
             if (!float.IsFinite(WindowMaxHeightM) || WindowMaxHeightM < WindowMinHeightM)
                 throw new InvalidOperationException($"{nameof(WindowMaxHeightM)} must be finite and >= {nameof(WindowMinHeightM)}.");
+            if (!float.IsFinite(WindowStrongColorMaxHeightM) || WindowStrongColorMaxHeightM < WindowMaxHeightM)
+                throw new InvalidOperationException($"{nameof(WindowStrongColorMaxHeightM)} must be finite and >= {nameof(WindowMaxHeightM)}.");
             RequirePositive(DoorMinHeightM, nameof(DoorMinHeightM));
             RequirePositive(OpeningWallAssociationM, nameof(OpeningWallAssociationM));
             RequireFinite(OpeningPlaneOffsetEvidenceMinM, nameof(OpeningPlaneOffsetEvidenceMinM));
@@ -2644,6 +2724,7 @@ namespace PointCloudEngine.Classification
                 WindowMaxWidthM = Classification.DoorWindowReview.WindowMaxWidthM,
                 WindowMinHeightM = Classification.DoorWindowReview.WindowMinHeightM,
                 WindowMaxHeightM = Classification.DoorWindowReview.WindowMaxHeightM,
+                WindowStrongColorMaxHeightM = Classification.DoorWindowReview.WindowStrongColorMaxHeightM,
                 DoorMinHeightM = Classification.DoorWindowReview.DoorMinHeightM,
                 OpeningWallAssociationM = Classification.DoorWindowReview.OpeningWallAssociationM,
                 OpeningPlaneOffsetEvidenceMinM = Classification.DoorWindowReview.OpeningPlaneOffsetEvidenceMinM,
@@ -2701,6 +2782,7 @@ namespace PointCloudEngine.Classification
         public float WindowMaxWidthM { get; set; } = 3.0f;
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
+        public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
         public float OpeningPlaneOffsetEvidenceMinM { get; set; } = 0.025f;

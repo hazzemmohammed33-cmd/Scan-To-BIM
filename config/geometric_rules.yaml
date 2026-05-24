@@ -139,6 +139,7 @@ classification:
     window_max_width_m: 3.0
     window_min_height_m: 0.4
     window_max_height_m: 2.0
+    window_strong_color_max_height_m: 2.4
     door_min_height_m: 1.7
     opening_wall_association_m: 0.15
     opening_plane_offset_evidence_min_m: 0.025

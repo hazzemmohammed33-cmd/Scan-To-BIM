@@ -37,6 +37,8 @@ The follow-up visual-QA correction adds vertical-band review suppression. After 
 
 The next correction tightens two geometry gates observed in the second office scan. Door/opening review requires a real door-width candidate: both regular door opening and door-panel-like fallback paths use a minimum 0.60 m width. HVAC candidates remain geometry-first but must also sit in the ceiling service band; by default the candidate top must be within 0.75 m of the detected ceiling level, otherwise sofa-height and similar elongated furniture is routed to `Clutter` with ceiling-distance evidence.
 
+The follow-up window correction handles office scans where the window surface is visibly cool/dark or high-contrast but slightly taller than the strict default window height cap. Strong-color window evidence can use an extended 2.40 m height cap while still requiring vertical wall association, plausible window width, and sill-band placement. This recovers obvious colored windows without reopening generic finish-surface promotion.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -156,7 +158,7 @@ plans/
 Research synthesis lives in [research.md](./research.md). The planning decisions are:
 
 - E57 is the preferred raw AEC scan-exchange input, with normalized internal artifacts for existing processing.
-- Existing `.xyz` support remains as fallback/internal format.
+- Existing `.xyz` support remains as fallback/internal format, and XYZ-compatible `.txt` files are accepted through the same text parser.
 - Deterministic cleaning includes statistical, radius, conditional/pass-through, and voxel-grid stages.
 - Region growing, PCA eigenfeatures, color/intensity summaries, plane/surface fitting, and Cloud2BIM diagram logic are the active architectural route.
 - Finish/structural-context recovery is required before secondary labels: finish/floor/ceiling candidates are recovered from clutter-like planar fragments before HVAC clearance, beam-like span/depth, or opening color/depth rules run.
@@ -190,6 +192,7 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Review suppression is applied after classification for residual review decisions: full-segment below-scene-mid-height or above-ceiling-level review candidates become `Clutter` with explicit suppression evidence.
 - Door/opening review applies a 0.60 m minimum width to both gap/opening and door-panel-like fallback paths.
 - HVAC routing applies a default 0.75 m ceiling-service-band proximity check before emitting `HvacCandidate`.
+- Strong-color window routing applies a 2.40 m max-height cap only when cool/dark or high-contrast RGB evidence is present and geometric window constraints otherwise pass.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

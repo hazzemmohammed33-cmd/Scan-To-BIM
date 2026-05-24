@@ -24,7 +24,8 @@ namespace PointCloudEngine.Pipeline
     {
         Auto = 0,
         E57 = 1,
-        Xyz = 2
+        Xyz = 2,
+        Txt = 3
     }
 
     public enum RegistrationMode
@@ -917,6 +918,11 @@ namespace PointCloudEngine.Pipeline
             if (value.Equals("xyz", StringComparison.OrdinalIgnoreCase))
             {
                 return PointCloudInputFormat.Xyz;
+            }
+
+            if (value.Equals("txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return PointCloudInputFormat.Txt;
             }
 
             throw new ArgumentException($"Unknown input format: {value}");
