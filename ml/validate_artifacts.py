@@ -278,6 +278,12 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
     if outcome == "flat_horizontal_surface_rejected_from_hvac" and label != "Clutter":
         raise ValueError(f"{path}: classifications[{index}] flat-horizontal non-HVAC rejection must emit Clutter")
 
+    if outcome == "hvac_candidate_rejected_below_ceiling_service_band":
+        if label != "Clutter":
+            raise ValueError(f"{path}: classifications[{index}] below-ceiling HVAC rejection must emit Clutter")
+        if "ceiling_distance_m" not in evidence:
+            raise ValueError(f"{path}: classifications[{index}].context_evidence missing ceiling_distance_m for HVAC ceiling-band rejection")
+
     if outcome in {
         "review_required_suppressed_below_scene_mid_height",
         "review_required_suppressed_above_ceiling_band",

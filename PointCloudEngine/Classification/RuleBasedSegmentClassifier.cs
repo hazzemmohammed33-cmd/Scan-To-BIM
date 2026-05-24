@@ -392,6 +392,23 @@ namespace PointCloudEngine.Classification
             if (IsHvacCandidate(f, _thresholds))
             {
                 StructuralContextEvidence evidence = BuildWallClearanceEvidence(f, context);
+                float ceilingDistance = _zBands.Ceiling.Low - Safe(f.MaxZ);
+                if (ceilingDistance > _thresholds.HvacMaxCeilingDistanceM)
+                {
+                    return Candidate(
+                        f,
+                        SegmentLabel.Clutter,
+                        0.55f,
+                        "hvac_candidate_rejected_below_ceiling_service_band",
+                        evidence with
+                        {
+                            RuleOutcome = "hvac_candidate_rejected_below_ceiling_service_band",
+                            CeilingDistanceM = ceilingDistance,
+                            ZBandRelation = "below_ceiling_service_band"
+                        },
+                        ["classify.structural_context_pass", "classify.hvac_wall_clearance"]);
+                }
+
                 if (evidence.WallClearanceM.HasValue &&
                     evidence.WallClearanceM.Value <= _thresholds.HvacWallClearanceM)
                 {
@@ -2245,6 +2262,7 @@ namespace PointCloudEngine.Classification
         public int HvacMinPointCount { get; set; } = 96;
         public float HvacMinLengthM { get; set; } = 1.2f;
         public float HvacMaxCrossSectionM { get; set; } = 0.6f;
+        public float HvacMaxCeilingDistanceM { get; set; } = 0.75f;
         public bool HvacAllowVerticalRuns { get; set; }
         public float PartialWallMinHeightM { get; set; } = 0.6f;
         public float HorizontalPlaneReviewPlanarityMin { get; set; } = 0.3f;
@@ -2371,6 +2389,7 @@ namespace PointCloudEngine.Classification
                 throw new InvalidOperationException($"{nameof(HvacMinPointCount)} must be > 0.");
             RequirePositive(HvacMinLengthM, nameof(HvacMinLengthM));
             RequirePositive(HvacMaxCrossSectionM, nameof(HvacMaxCrossSectionM));
+            RequirePositive(HvacMaxCeilingDistanceM, nameof(HvacMaxCeilingDistanceM));
             RequirePositive(PartialWallMinHeightM, nameof(PartialWallMinHeightM));
             if (PartialWallMinHeightM > MinWallHeightM)
                 throw new InvalidOperationException($"{nameof(PartialWallMinHeightM)} must be <= {nameof(MinWallHeightM)}.");
@@ -2532,6 +2551,7 @@ namespace PointCloudEngine.Classification
                 HvacMinPointCount = Classification.HvacCandidate.MinPointCount,
                 HvacMinLengthM = Classification.HvacCandidate.MinLengthM,
                 HvacMaxCrossSectionM = Classification.HvacCandidate.MaxCrossSectionM,
+                HvacMaxCeilingDistanceM = Classification.HvacCandidate.MaxCeilingDistanceM,
                 HvacAllowVerticalRuns = Classification.HvacCandidate.AllowVerticalRuns,
                 HvacWallClearanceM = Classification.HvacCandidate.WallClearanceM,
                 HvacWallOverlapToleranceM = Classification.HvacCandidate.WallOverlapToleranceM,
@@ -2698,6 +2718,7 @@ namespace PointCloudEngine.Classification
         public int MinPointCount { get; set; } = 96;
         public float MinLengthM { get; set; } = 1.2f;
         public float MaxCrossSectionM { get; set; } = 0.6f;
+        public float MaxCeilingDistanceM { get; set; } = 0.75f;
         public float WallClearanceM { get; set; } = 0.35f;
         public float WallOverlapToleranceM { get; set; } = 0.2f;
         public bool AllowVerticalRuns { get; set; }

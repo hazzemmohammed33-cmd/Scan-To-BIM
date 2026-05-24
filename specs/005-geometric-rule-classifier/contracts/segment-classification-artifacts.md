@@ -62,6 +62,8 @@ Validation:
 - Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
 - `ReviewRequired` must indicate plausible active target-category evidence blocked by conflicting or incomplete evidence. Furniture, lamp fragments, loose fixtures, low flat furniture-like rejects, and unsupported generic residuals must be `Clutter`.
 - Active artifacts must not emit `ReviewRequired` for segments whose full Z extent is below scene mid-height or above the detected ceiling level; these cases must emit `Clutter` with review-suppression evidence.
+- `DoorOpeningReview` artifacts must come from candidates at least 0.60 m wide.
+- `HvacCandidate` artifacts must satisfy ceiling-service-band proximity; below-band rejects must emit `Clutter` with `hvac_candidate_rejected_below_ceiling_service_band` and `ceiling_distance_m`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - `FinishSurface` and `FinishSurfaceCandidate` may intentionally share one finish inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
 - Learned comparison records must not override geometric-primary labels.

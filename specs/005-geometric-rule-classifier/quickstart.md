@@ -110,6 +110,8 @@ Finish-surface-first classifier expectation:
 - Window-neighborhood recovery emits `Window` only when a plausible window anchor and local RGB/glass/frame or frame-shape evidence are present; nearby unsupported clutter/review fragments remain non-window labels.
 - `ReviewRequired` is reserved for plausible target-category ambiguities such as unusual finish patches, mixed finish/window/ceiling shells, or opening-like regions. Furniture, lamp fragments, low flat furniture-like rejects, and unsupported generic residuals should be `Clutter`.
 - Whole segments below scene mid-height or above the detected ceiling level should not remain `ReviewRequired`; they should appear as grey `Clutter` with review-suppression evidence.
+- Door/opening review candidates should be at least 0.60 m wide; skinny wall strips should remain finish/review/clutter according to non-door evidence.
+- HVAC candidates should sit near the detected ceiling service band; sofa-height duct-like shapes should be grey `Clutter` with below-ceiling HVAC rejection evidence.
 - The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke

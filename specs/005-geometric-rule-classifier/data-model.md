@@ -175,6 +175,7 @@ Validation:
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates emit `FinishSurfaceCandidate` when visible finish-surface evidence passes; active `Beam` and generic beam-like review output are retired.
 - Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
+- Door-like and door-panel-like candidates require at least 0.60 m width before emitting `DoorOpeningReview`.
 - Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture.
 - Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.
 - Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged finish/window/ceiling shells are never colored as ceiling.
@@ -236,6 +237,7 @@ Validation:
 - Column-like context must record span ratio and finish/boundary support mode when a slender vertical element is routed to `FinishSurfaceCandidate` or review.
 - Door/opening review may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` is not emitted.
 - HVAC candidate routing must reject low horizontal furniture/floor-like patches before pipe/duct fitting.
+- HVAC candidates must be close to the detected ceiling level; below-ceiling-service-band rejects emit `Clutter` with `ceiling_distance_m` evidence.
 - `wall_clearance_m` is retained as the historical field name and is required when rejecting or downgrading a finish-adjacent `HvacCandidate`.
 - `ceiling_distance_m`, `beam_depth_z_m`, `beam_bottom_height_m`, `beam_span_mode`, and span/finish-line evidence are required when beam-like geometry is promoted as visible finish evidence.
 - Deep floor-to-ceiling, overly deep, furniture-height, or unsupported elongated segments must route to `Clutter` unless another plausible active target-category review reason applies.

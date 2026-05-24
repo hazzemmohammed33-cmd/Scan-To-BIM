@@ -498,6 +498,28 @@
 
 ---
 
+## Phase 20: User Story 2L - Door Width and HVAC Ceiling-Band Guards (Priority: P1)
+
+**Goal**: Prevent skinny wall strips from becoming door/opening review candidates and prevent sofa-height elongated furniture from becoming HVAC candidates.
+
+**Independent Test**: Run segmentation/classification on the representative office scans and verify `DoorOpeningReview` rows are at least 0.60 m wide, sofa-height/low elongated furniture does not emit `HvacCandidate`, and below-ceiling-service-band HVAC-shaped rejects emit `Clutter` with ceiling-distance evidence.
+
+### Tests for User Story 2L
+
+- [x] T216 [P] [US2] Extend artifact validation for below-ceiling HVAC rejection evidence in `ml/validate_artifacts.py`
+- [x] T217 [P] [US2] Extend quickstart visual QA expectations for 0.60 m door width and ceiling-band HVAC guards in `specs/005-geometric-rule-classifier/quickstart.md`
+
+### Implementation for User Story 2L
+
+- [x] T218 [US2] Tighten door-panel-like fallback width to 0.60 m in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T219 [US2] Add HVAC max ceiling-distance threshold and below-ceiling-service-band clutter routing in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T220 [US2] Update spec, plan, data model, contracts, tasks, and canonical architecture for door-width and HVAC ceiling-band guards
+- [x] T221 [US2] Run build, artifact validation, ground-truth evaluator tests, office_1 smoke, and office_2 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA should not show narrow wall strips as door/opening review or sofa-height furniture as cyan HVAC.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -518,6 +540,7 @@
 - **US2I Connected Finish and Window-Neighborhood Recovery (Phase 17)**: depends on US2H visible finish semantics and blocks downstream layout/BIM from consuming unsupported door-frame/window-neighbor clutter.
 - **US2J Targeted Review Routing and Beam-Like Finish Semantics (Phase 18)**: depends on US2I connected finish semantics and blocks downstream layout/BIM from consuming furniture/lamp review noise or retired beam-like review semantics.
 - **US2K Vertical-Band Review Suppression (Phase 19)**: depends on US2J target-category-only review semantics and blocks downstream layout/BIM from consuming remaining low furniture or above-ceiling lamp review noise.
+- **US2L Door Width and HVAC Ceiling-Band Guards (Phase 20)**: depends on US2K review suppression and blocks downstream layout/BIM from consuming narrow false door reviews or low furniture HVAC false positives.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -539,6 +562,7 @@
 - **US2I (P1)**: required before US3/US4 so connected finish fragments and window-neighbor labels are evidence-gated before layout/BIM consumption.
 - **US2J (P1)**: required before US3/US4 so `ReviewRequired` carries only target-category ambiguity and beam-like visible finish faces are consumed as finish candidates or clutter, not retired beam review.
 - **US2K (P1)**: required before US3/US4 so below-mid-height furniture and above-ceiling fixture remnants cannot survive as `ReviewRequired`.
+- **US2L (P1)**: required before US3/US4 so door/opening review and HVAC candidates satisfy minimum real-world geometry guards.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -615,7 +639,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, and US2K vertical-band review suppression.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, and US2L door/HVAC geometry guards.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -630,7 +654,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 215
+- Total tasks: 221
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -644,6 +668,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2I tasks: 7
 - US2J tasks: 8
 - US2K tasks: 5
+- US2L tasks: 6
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

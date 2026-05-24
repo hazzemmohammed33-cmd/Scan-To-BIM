@@ -35,6 +35,8 @@ The next visual-QA correction tightens residual routing. `ReviewRequired` is no 
 
 The follow-up visual-QA correction adds vertical-band review suppression. After normal target-category rules run, any segment that would still emit `ReviewRequired` is demoted to `Clutter` when its entire Z extent is below the scene mid-height or fully above the detected ceiling level. This targets low furniture remnants and lamp/fixture strips without changing already-supported finish/window/opening labels.
 
+The next correction tightens two geometry gates observed in the second office scan. Door/opening review requires a real door-width candidate: both regular door opening and door-panel-like fallback paths use a minimum 0.60 m width. HVAC candidates remain geometry-first but must also sit in the ceiling service band; by default the candidate top must be within 0.75 m of the detected ceiling level, otherwise sofa-height and similar elongated furniture is routed to `Clutter` with ceiling-distance evidence.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -186,6 +188,8 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Review-required routing is target-category-only: furniture/lamp/fixture residuals, low flat furniture-like rejects, and unsupported generic geometry become `Clutter`; only plausible but blocked finish/floor/ceiling/opening/window/MEP/layout candidates remain `ReviewRequired`.
 - Beam-like review output is retired. Beam-like visible finish faces become `FinishSurfaceCandidate` when finish-plane/span/assembly evidence passes; unsupported beam-like geometry becomes `Clutter`.
 - Review suppression is applied after classification for residual review decisions: full-segment below-scene-mid-height or above-ceiling-level review candidates become `Clutter` with explicit suppression evidence.
+- Door/opening review applies a 0.60 m minimum width to both gap/opening and door-panel-like fallback paths.
+- HVAC routing applies a default 0.75 m ceiling-service-band proximity check before emitting `HvacCandidate`.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

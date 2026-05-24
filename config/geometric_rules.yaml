@@ -38,6 +38,7 @@ classification:
     min_point_count: 96
     min_length_m: 1.2
     max_cross_section_m: 0.6
+    max_ceiling_distance_m: 0.75
     wall_clearance_m: 0.35
     wall_overlap_tolerance_m: 0.20
     allow_vertical_runs: false
@@ -90,7 +91,7 @@ classification:
     isolated_wall_fragment_max_height_m: 1.20
     active_cabletray_enabled: false
     door_panel_min_height_m: 1.40
-    door_panel_min_width_m: 0.25
+    door_panel_min_width_m: 0.60
     door_panel_max_width_m: 1.40
     door_panel_max_thickness_m: 0.35
     column_min_height_m: 1.60
