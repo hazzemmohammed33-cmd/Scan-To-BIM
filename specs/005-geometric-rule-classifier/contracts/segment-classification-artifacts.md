@@ -56,20 +56,23 @@ Validation:
 - Low, flat, short, or furniture-like horizontal patches must not be routed to `HvacCandidate` unless later MEP fitting supplies independent pipe/duct support.
 - `HvacCandidate` downgrade/rejection caused by finish-surface proximity must record nearest candidate IDs and clearance distance in `context_evidence`.
 - Beam-like candidates must become `FinishSurfaceCandidate` when visible finish-surface evidence passes; otherwise they must become `Clutter`. Direct `Beam` labels and generic beam-like review output are retired.
-- Door-like candidates must remain `DoorOpeningReview` or `ReviewRequired` with opening evidence until layout validation; strong window candidates may emit `Window` when vertical finish association, plausible window dimensions, RGB spread/glass-frame evidence, and optional plane offset support the label.
+- Door-like candidates emit `Door` when deterministic door geometry, color/depth evidence, and floor-contact guards pass; uncertain opening-like evidence remains `ReviewRequired`; strong window candidates may emit `Window` when vertical finish association, plausible window dimensions, RGB spread/glass-frame evidence, and optional plane offset support the label.
 - Retired beam-like review evidence must not promote `Beam`; any retained evidence is advisory only for finish-surface recovery or clutter diagnostics.
 - Door/window-like review or window labels must record vertical finish-surface association, plausible opening dimensions, and color/depth evidence in `context_evidence`.
 - Connected finish recovery outcomes must record nearest finish support IDs, orientation, `assembly_area_m2`, and `assembly_support_count`; labels must be `FinishSurface` or `FinishSurfaceCandidate`.
 - Window-neighborhood recovery must record anchor/support IDs, RGB/color evidence, vertical opening orientation, and wall/anchor association; labels must be `Window` only when this evidence is present.
-- Horizontal furniture-like planes must not be routed to `Door`, `Window`, or `DoorOpeningReview`.
+- Horizontal furniture-like planes must not be routed to `Door` or `Window`.
 - `ReviewRequired` must indicate plausible active target-category evidence blocked by conflicting or incomplete evidence. Furniture, lamp fragments, loose fixtures, low flat furniture-like rejects, and unsupported generic residuals must be `Clutter`.
 - Active artifacts must not emit `ReviewRequired` for segments whose full Z extent is below scene mid-height or above the detected ceiling level; these cases must emit `Clutter` with review-suppression evidence.
-- `DoorOpeningReview` artifacts must come from candidates at least 0.60 m wide.
-- Door-panel boundary review artifacts must record vertical orientation, color/RGB evidence, room-boundary or nearby-finish support, and `door_panel_boundary_color_review` before emitting `DoorOpeningReview`.
+- `Door` artifacts from door/opening routing must come from candidates at least 0.60 m wide.
+- Door-panel boundary artifacts must record vertical orientation, color/RGB evidence, room-boundary or nearby-finish support, bottom-gap evidence through `z_band_relation`, and `door_panel_boundary_color_review` before emitting `Door`.
 - `HvacCandidate` artifacts must satisfy ceiling-service-band proximity; below-band rejects must emit `Clutter` with `hvac_candidate_rejected_below_ceiling_service_band` and `ceiling_distance_m`.
 - `Window` artifacts from strong-color routing must include RGB evidence fields plus vertical opening orientation and wall/finish-plane association; the extended height cap is limited to 2.40 m.
-- Direct color-based `Window` artifacts must satisfy the configured surface-shape gates, defaulting to planarity >= 0.60 and linearity <= 0.50.
+- Direct color-based `Window` artifacts must satisfy the configured surface-shape gates, defaulting to planarity >= 0.50 and linearity <= 0.50.
 - `Window` artifacts from neighbor promotion must satisfy the configured minimum neighbor width and area gates.
+- Window instance consolidation must emit at most one `primary` `Window` role per selected physical window instance. Secondary close pane/frame fragments that are visually part of the window may remain labelled `Window` with `secondary_fragment` role and shared instance evidence; physical window counts must use distinct `window_instance_id` values rather than raw `Window` record counts.
+- Direct strong-color `Window` artifacts may exceed the generic 5.00 m2 cap only up to the configured strong-color area cap when average RGB is cool/dark, blue-shifted, or high-contrast. Fallback-selected windows must not rely on RGB spread/range alone.
+- Secondary-fragment `Window` artifacts must include the shared `window_instance_id`, `window_instance_role = secondary_fragment`, and `rule_outcome = window_instance_secondary_fragment`; they must be close to a selected primary instance and may not create a separate physical instance.
 - Small coplanar finish-patch artifacts must record aligned finish/wall-plane evidence before emitting `FinishSurfaceCandidate`.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - `FinishSurface` and `FinishSurfaceCandidate` may intentionally share one finish inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
@@ -107,6 +110,13 @@ Supported fields:
 - `color_contrast`: numeric RGB/intensity contrast when used for door/window review.
 - `rgb_std_dev`: luminance spread used to detect mixed finish/glass/frame regions.
 - `rgb_range`: channel range used to detect glass/frame color variation even when average color resembles the surrounding finish.
+- Window candidates must remain within the configured plausible segment area, defaulting to 5.00 m2, except for guarded direct strong-color candidates up to the configured strong-color cap. Oversized mixed wall/window bodies may record RGB spread evidence but must not emit authoritative `Window`.
+- `window_instance_id`: stable identifier for a physical window instance after close-fragment consolidation.
+- `window_instance_role`: `primary`, `secondary_fragment`, or `outside_selected_group`.
+- `window_instance_member_ids`: array of segment IDs grouped into the same physical window instance.
+- `window_instance_score`: numeric score used to select or promote the primary window segment.
+- `rule_outcome`: primary window instance records use `window_instance_primary` or `window_instance_promoted_primary`; secondary close fragments use `window_instance_secondary_fragment`, and out-of-selected-group demotions use `window_instance_outside_selected_group`.
+- Connected vertical finish-strip candidates must reach the configured minimum top height above the detected floor before aggregate finish support can promote them to `FinishSurfaceCandidate`.
 - `opening_orientation`: `vertical`, `horizontal`, or `unknown`.
 - `wall_plane_association_m`: historical field name for numeric distance/offset to the associated finish plane.
 - `plane_offset_m`: numeric finish-plane inset/outset distance when available.

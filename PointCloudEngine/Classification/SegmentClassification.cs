@@ -74,6 +74,14 @@ namespace PointCloudEngine.Classification
         public string? ColumnSupportMode { get; init; }
         [JsonPropertyName("post_beam_wall_source_ids")]
         public IReadOnlyList<string> PostBeamWallSourceIds { get; init; } = Array.Empty<string>();
+        [JsonPropertyName("window_instance_id")]
+        public string? WindowInstanceId { get; init; }
+        [JsonPropertyName("window_instance_role")]
+        public string? WindowInstanceRole { get; init; }
+        [JsonPropertyName("window_instance_member_ids")]
+        public IReadOnlyList<string> WindowInstanceMemberIds { get; init; } = Array.Empty<string>();
+        [JsonPropertyName("window_instance_score")]
+        public float? WindowInstanceScore { get; init; }
         [JsonPropertyName("review_subtype")]
         public string? ReviewSubtype { get; init; }
         public string RuleOutcome { get; init; } = string.Empty;

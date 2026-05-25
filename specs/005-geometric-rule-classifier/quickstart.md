@@ -58,7 +58,7 @@ For the finish/structural-context refinement smoke, inspect the semantic XYZ and
 - Finish-adjacent elongated elements are downgraded from `HvacCandidate` unless later MEP fitting supplies independent support.
 - Low, flat, short, or furniture-like horizontal patches are rejected from `HvacCandidate` in the no-HVAC office smoke.
 - Beam-like candidates include ceiling-distance, bounded Z-depth, bottom-height, and finish-surface span evidence, but become `FinishSurfaceCandidate` only when visible finish evidence passes. Floor-to-ceiling, overly deep, or furniture-height elongated elements become `Clutter`.
-- Door/window-like review candidates include vertical finish association plus color/intensity contrast, opening-size evidence, or optional plane offset evidence, but remain `DoorOpeningReview` or `ReviewRequired` until layout validation. Horizontal flat furniture-like surfaces must not become door/window candidates.
+- Door/window-like candidates include vertical finish association plus color/intensity contrast, opening-size evidence, or optional plane offset evidence; passing door evidence emits `Door`, uncertain opening evidence remains `ReviewRequired`, and horizontal flat furniture-like surfaces must not become door/window candidates.
 - Review subtype colors in `*_semantic_candidates.xyz` are inspection-only. Confirm the paired JSON/CSV label remains authoritative and records the context evidence explaining subtype colors.
 
 Validated office-scene smoke on 2026-05-20:
@@ -75,7 +75,7 @@ Validated US2D office-scene smoke on 2026-05-21:
 - Result: active `CableTray` and `HvacCandidate` counts are 0 for the no-HVAC office scene.
 - Result: no vertical segment is emitted as `CeilingCandidate`; the dominant ceiling span remains the only ceiling candidate in this smoke.
 - Result: isolated small finish-like/table-like fragments are routed to `ReviewRequired` with assembly rejection evidence instead of surviving as trusted finish candidates.
-- Result: the narrow vertical door-panel-like segment is routed to `DoorOpeningReview` with `door_panel_opening_review` evidence instead of `CableTray`.
+- Result: the narrow vertical door-panel-like segment is routed to `Door` with `door_panel_candidate` evidence instead of `CableTray`.
 - Result: column-like vertical strips are routed to `FinishSurfaceCandidate` or `ReviewRequired` with `classify.column_context_pass`, `column_span_ratio`, `column_support_mode`, and nearest finish candidate evidence.
 
 Validated US2E office-scene smoke on 2026-05-21:
@@ -86,7 +86,7 @@ Validated US2E office-scene smoke on 2026-05-21:
 - Result: the mixed finish/window/ceiling shell remains authoritative JSON `ReviewRequired` with `mixed_orientation_ceiling_blocked`, `ceiling_vertical_depth_ratio`, `ceiling_point_purity`, and `mixed_orientation_reason` evidence. In the inspection-only semantic XYZ, only the top slice may use ceiling-candidate color to make the split visible; the JSON/CSV label remains authoritative.
 - Result: the visible slender floor-to-ceiling strip with room-boundary support is promoted to `FinishSurfaceCandidate` with `column_span_ratio`, `column_support_mode`, and support IDs.
 - Result: the upper finish fragment above the beam-like obstruction is recovered as `FinishSurfaceCandidate` with upper-finish recovery evidence instead of generic clutter.
-- Result: the narrow vertical door-panel-like segment remains `DoorOpeningReview`; no `CableTray` palette or review-subtype color is emitted.
+- Result: the narrow vertical door-panel-like segment remains `Door`; no `CableTray` palette or review-subtype color is emitted.
 
 Validated US2F office-scene visual-QA expectation on 2026-05-21:
 
@@ -114,10 +114,17 @@ Finish-surface-first classifier expectation:
 - HVAC candidates should sit near the detected ceiling service band; sofa-height duct-like shapes should be grey `Clutter` with below-ceiling HVAC rejection evidence.
 - Clearly cool/dark or high-contrast wall-associated window surfaces up to 2.40 m tall should emit yellow `Window` when width and sill-band constraints pass.
 - Thin painted column/finish strips near a window should not emit yellow `Window` unless they satisfy the 0.40 m visible-width and 0.50 m2 area gates.
-- Direct color-based window candidates should not emit yellow `Window` when the segment is strip-like with low planarity or high linearity; those patches should route to finish/review/clutter.
-- A color-distinct, near-floor, thin vertical door panel with standard door dimensions should emit `DoorOpeningReview` before generic finish-surface promotion.
+- Direct color-based window candidates should not emit yellow `Window` when the segment is strip-like with planarity below 0.50 or high linearity; those patches should route to finish/review/clutter.
+- Large room-scale mixed wall/window segments above 5.00 m2 should not emit yellow `Window`; stricter RGB segmentation should split the actual glass panes, while oversized leftovers route away from authoritative window output.
+- Correctly segmented Office 2 window panes around 3.7 m2 with strong RGB/glass evidence should emit `Window` rather than falling back to `FinishSurface`.
+- Offices 1, 2, 3, and 4 should each emit exactly one distinct physical `window_instance_id` for the visible physical window. If one physical window is oversegmented into close panes/frame fragments, secondary fragments may remain yellow `Window` labels but must carry `context_evidence.window_instance_role = secondary_fragment` and the shared `window_instance_id`.
+- In Office 3, the large cool/dark glass panel around 6.15 m2 should emit `Window` through guarded strong-color evidence, while the beige wall-colored patch with only RGB spread/range evidence remains non-window.
+- In Office 2, the small cool/dark upper pane fragments should be yellow `Window` secondary fragments sharing the main window instance rather than finish-only labels. In Office 3, the small cool/dark top/continuation pane should likewise join the selected primary window instance.
+- Low connected table/furniture strips whose top stays below 1.00 m above the floor should not recover as `FinishSurfaceCandidate`.
+- A color-distinct, floor-adjacent, thin vertical door panel with standard door dimensions should emit `Door` before generic finish-surface promotion.
+- Elevated thin wall/corner segments whose bottom is more than 0.20 m above the detected floor band should not emit `Door`.
 - Small grey/noisy wall fragments that are coplanar with existing finish/wall planes should emit `FinishSurfaceCandidate` with small-coplanar finish evidence instead of unsupported `Clutter`.
-- Region growing should report `Color boundary: 45.0 RGB distance` by default. In office 3, the wood door leaf should separate from the adjacent coplanar wall/finish segment and appear as `DoorOpeningReview`.
+- Region growing should report `Color boundary: 25.0 RGB distance` by default. In office 3, the wood door leaf should separate from the adjacent coplanar wall/finish segment and appear as `Door`; in office 4, real window panes should split from the surrounding finish surface without turning the remaining wall body into `Window`.
 - The previously false beam/clutter element remains `Clutter` unless it satisfies visible finish-plane evidence.
 
 ## 3. E57 Ingest Smoke

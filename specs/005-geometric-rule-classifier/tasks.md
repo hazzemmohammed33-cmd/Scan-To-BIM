@@ -297,7 +297,7 @@
 - [x] T136 [US2] Apply final wall/floor/ceiling area/support thresholds to assemblies and demote isolated furniture/table-like structural fragments in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T137 [US2] Recover upper finish fragments when coplanar with lower finish assemblies and supported by matching boundaries in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T138 [US2] Add explicit vertical-orientation rejection before any `CeilingCandidate` routing in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
-- [x] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to `DoorOpeningReview`/opening review in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T139 [US2] Disable active `CableTray` output for US2 office-scene classification and route cable-tray-like narrow vertical door-panel evidence to door/opening evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T140 [US2] Add column-like context routing for slender vertical floor-to-ceiling candidates between or adjacent to finish candidates in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T141 [US2] Validate assembly, orientation, cabletray-disable, and column evidence in `ml/validate_artifacts.py`
 - [x] T142 [US2] Run office-scene smoke validation for no vertical `CeilingCandidate`, upper-finish recovery, no isolated table finish candidates, zero active `CableTray`, and column-like evidence using `specs/005-geometric-rule-classifier/quickstart.md`
@@ -321,7 +321,7 @@
 - [x] T147 [US2] Split or block over-merged wall/window/ceiling segments so vertical side/window points cannot inherit `CeilingCandidate` color from a ceiling-dominant segment in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T148 [US2] Route supported slender floor-to-ceiling column-like visible surfaces to `FinishSurfaceCandidate` when adjacent-finish, between-finish, or room-boundary support exists, even if one neighboring finish surface is still only candidate/review context in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T149 [US2] Remove `CableTray` from active classifier labels, candidate palette metadata, review subtype colors, and semantic XYZ output contracts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
-- [x] T150 [US2] Keep cabletray-shaped narrow vertical evidence only as door/opening evidence and ensure the observed door-panel-like strip routes to `DoorOpeningReview` or later `Door` evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [x] T150 [US2] Keep cabletray-shaped narrow vertical evidence only as door/opening evidence and ensure the observed door-panel-like strip routes to door evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T151 [US2] Implement post-beam wall recovery retry for cluttered upper wall fragments using beam-adjacent lower wall plane, shared wall-line/boundary support, and coplanar assembly evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
 - [x] T152 [US2] Update artifact validation to fail any `CableTray` label/palette entry, any full-room-depth `CeilingCandidate`, and any supported column routed only to generic `ReviewRequired` in `ml/validate_artifacts.py`
 - [x] T153 [US2] Update visual QA quickstart expected results for mixed-orientation ceiling split, column-like finish-surface routing, no `CableTray` palette, and upper-finish recovery in `specs/005-geometric-rule-classifier/quickstart.md`
@@ -502,7 +502,7 @@
 
 **Goal**: Prevent skinny wall strips from becoming door/opening review candidates and prevent sofa-height elongated furniture from becoming HVAC candidates.
 
-**Independent Test**: Run segmentation/classification on the representative office scans and verify `DoorOpeningReview` rows are at least 0.60 m wide, sofa-height/low elongated furniture does not emit `HvacCandidate`, and below-ceiling-service-band HVAC-shaped rejects emit `Clutter` with ceiling-distance evidence.
+**Independent Test**: Run segmentation/classification on the representative office scans and verify `Door` rows from door routing are at least 0.60 m wide, sofa-height/low elongated furniture does not emit `HvacCandidate`, and below-ceiling-service-band HVAC-shaped rejects emit `Clutter` with ceiling-distance evidence.
 
 ### Tests for User Story 2L
 
@@ -585,9 +585,9 @@
 
 ## Phase 24: User Story 2P - Office 3 Door and Small Coplanar Finish Recovery (Priority: P1)
 
-**Goal**: Recover the visually distinct office 3 door as `DoorOpeningReview` and recover small grey coplanar wall fragments as `FinishSurfaceCandidate`.
+**Goal**: Recover the visually distinct office 3 door as `Door` and recover small grey coplanar wall fragments as `FinishSurfaceCandidate`.
 
-**Independent Test**: Run segmentation/classification on the representative office 3 scan and verify the door-like segment emits `DoorOpeningReview` with boundary/color evidence, while small aligned grey wall fragments emit `FinishSurfaceCandidate` with small-coplanar finish evidence.
+**Independent Test**: Run segmentation/classification on the representative office 3 scan and verify the door-like segment emits `Door` with boundary/color evidence, while small aligned grey wall fragments emit `FinishSurfaceCandidate` with small-coplanar finish evidence.
 
 ### Tests for User Story 2P
 
@@ -609,7 +609,7 @@
 
 **Goal**: Split coplanar but color-distinct surfaces, such as the office 3 wood door and painted wall, during segmentation rather than trying to recover them after PCA/classification.
 
-**Independent Test**: Run segmentation/classification on office 3 and verify region growing reports the RGB boundary gate, segment count increases modestly, and the wood door leaf emits `DoorOpeningReview` as a separate segment.
+**Independent Test**: Run segmentation/classification on office 3 and verify region growing reports the RGB boundary gate, segment count increases modestly, and the wood door leaf emits `Door` as a separate segment.
 
 ### Tests for User Story 2Q
 
@@ -623,7 +623,135 @@
 - [ ] T247 [US2] Update spec, plan, data model, contracts, tasks, and canonical architecture for RGB-aware segmentation and the window-neighbor default change
 - [ ] T248 [US2] Run build, artifact validation, ground-truth evaluator tests, office_2 smoke, and office_3 TXT smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
 
-**Checkpoint**: Visual QA should show the wood door as its own opening-review segment while avoiding new tiny window-neighbor false positives.
+**Checkpoint**: Visual QA should show the wood door as its own Door segment while avoiding new tiny window-neighbor false positives.
+
+---
+
+## Phase 26: User Story 2R - Unified Door Label and Floor-Contact Guard (Priority: P1)
+
+**Goal**: Retire active `DoorOpeningReview` output, use `Door` for all detected door evidence, and block elevated wall/corner patches from door-panel routing.
+
+**Independent Test**: Run segmentation/classification on office 3 and verify the true wood door emits `Door`, no segment emits `DoorOpeningReview`, and elevated wall/corner patches whose bottom is more than 0.20 m above the floor band do not emit `Door`.
+
+### Tests for User Story 2R
+
+- [X] T249 [P] [US2] Extend artifact validation for `Door` evidence and retired `DoorOpeningReview` output in `ml/validate_artifacts.py`
+- [X] T250 [P] [US2] Update quickstart and segment classification contracts for unified `Door` output and the 0.20 m door-panel floor-contact guard in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md`
+
+### Implementation for User Story 2R
+
+- [X] T251 [US2] Retire active `DoorOpeningReview` label usage and route door-panel/opening evidence to `Door` in `PointCloudEngine/Classification/SegmentLabel.cs`, `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`, and `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [X] T252 [US2] Add configurable `door_panel_max_floor_gap_m` threshold and apply it to door-panel-like routing in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T253 [US2] Update evaluation fixture and label map for unified `Door` output in `tests/evaluation/fixtures/pipeline/segment_classifications.json` and `config/evaluation_label_map.yaml`
+- [X] T254 [US2] Update spec, plan, data model, tasks, and canonical architecture for unified door output and floor-contact guards
+- [X] T255 [US2] Run build, artifact validation, ground-truth evaluator tests, and office_3 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA and authoritative CSV/JSON should use a single yellow `Door` category for detected doors, while elevated normal wall pieces remain finish/review/clutter.
+
+---
+
+## Phase 27: User Story 2S - Office 4 Window/Finish Segmentation Guards (Priority: P1)
+
+**Goal**: Split real Office 4 window panes from the surrounding finish surface and prevent oversized mixed wall/window leftovers or low table/furniture strips from becoming `Window` or `FinishSurfaceCandidate`.
+
+**Independent Test**: Run segmentation/classification on office 4 and verify the default RGB boundary reports 25.0, actual window panes can emit `Window`, the large wall body does not emit `Window`, and low connected table/furniture strips whose top is below 1.00 m above the floor do not emit `FinishSurfaceCandidate`.
+
+### Tests for User Story 2S
+
+- [X] T256 [P] [US2] Update quickstart and classification artifact contracts for Office 4 mixed window area guards and low connected-finish strip rejection in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md`
+- [X] T257 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for default 25 RGB segmentation, window max-area routing, and low connected-finish top-height guards
+
+### Implementation for User Story 2S
+
+- [X] T258 [US2] Lower the default RGB region-growing boundary threshold from 45.0 to 25.0 in `PointCloudEngine/Pipeline/PipelineConfig.cs` and `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`
+- [X] T259 [US2] Add configurable `window_max_segment_area_m2` and apply it to direct, wall-plane, anchor, and neighbor `Window` routing in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T260 [US2] Add configurable `connected_finish_vertical_min_top_above_floor_m` and apply it to connected vertical finish-strip recovery in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T261 [US2] Run build, artifact validation, ground-truth evaluator tests, and office_4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Office 4 visual QA should show only plausible window-scale panes as yellow `Window`, while the surrounding wall/finish body and low table/furniture strips stay out of false window/finish outputs.
+
+---
+
+## Phase 28: User Story 2T - Office 2 Noisy Window Recovery (Priority: P1)
+
+**Goal**: Recover correctly segmented Office 2 window panes that have strong RGB/glass evidence but slightly weaker planarity and larger area than the Office 4 guard initially allowed.
+
+**Independent Test**: Run segmentation/classification on office 2 and verify the correctly segmented window emits `Window`, while the Office 4 room-scale mixed wall/window body remains non-window.
+
+### Tests for User Story 2T
+
+- [X] T262 [P] [US2] Update quickstart and classification artifact contracts for the Office 2 noisy-window threshold relaxation in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md`
+- [X] T263 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for the 5.00 m2 window area cap and 0.50 direct-window planarity gate
+
+### Implementation for User Story 2T
+
+- [X] T264 [US2] Raise `window_max_segment_area_m2` to 5.00 and lower `window_color_surface_min_planarity` to 0.50 in `config/geometric_rules.yaml` and `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T265 [US2] Run build, artifact validation, ground-truth evaluator tests, office_2 smoke validation, and office_4 regression validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Office 2 visual QA should show the correctly segmented window as yellow `Window`; Office 4 should still show only plausible window-scale panes as `Window`.
+
+---
+
+## Phase 29: User Story 2U - Office Window Instance Consolidation (Priority: P1)
+
+**Goal**: Keep the representative office physical-window count stable while preserving yellow visualization for close pane/frame fragments that form the same window.
+
+**Independent Test**: Run segmentation/classification on offices 1, 2, 3, and 4 and verify each scan emits exactly one distinct physical `window_instance_id`; offices with close oversegmented fragments may emit multiple `Window` labels, but secondary fragments record shared `window_instance_*` evidence instead of becoming separate physical windows.
+
+### Tests for User Story 2U
+
+- [X] T266 [P] [US2] Update quickstart and classification artifact contracts for one-primary-window instance evidence in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md`
+- [X] T267 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for window instance consolidation and the `classify.window_instance_consolidation` method ID
+
+### Implementation for User Story 2U
+
+- [X] T268 [US2] Add window instance evidence fields to `PointCloudEngine/Classification/SegmentClassification.cs`
+- [X] T269 [US2] Implement post-classification window instance grouping, primary/secondary role selection, guarded secondary fragment promotion, and configurable thresholds in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` and `config/geometric_rules.yaml`
+- [X] T270 [US2] Run build, artifact validation, ground-truth evaluator tests, and offices 1-4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Offices 1, 2, 3, and 4 each emit one physical `window_instance_id`; close oversegmented window fragments remain visually yellow and auditable through shared instance evidence instead of inflating the physical window count.
+
+---
+
+## Phase 30: User Story 2V - Office 3 Large Strong-Color Window Guard (Priority: P1)
+
+**Goal**: Recover the large real Office 3 glass panel while preventing beige wall-colored fallback candidates from becoming the selected window.
+
+**Independent Test**: Run segmentation/classification on offices 1, 2, 3, and 4 and verify Office 3 segment 20 emits `Window`, Office 3 segment 13 remains non-window, and all four offices still report exactly one distinct physical `window_instance_id`.
+
+### Tests for User Story 2V
+
+- [X] T271 [P] [US2] Update quickstart and classification artifact contracts for guarded large strong-color window routing in `specs/005-geometric-rule-classifier/quickstart.md` and `specs/005-geometric-rule-classifier/contracts/segment-classification-artifacts.md`
+- [X] T272 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for the strong average glass-color area cap and fallback guard
+
+### Implementation for User Story 2V
+
+- [X] T273 [US2] Add guarded strong-color window thresholds and config mapping in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`, `PointCloudEngine/Pipeline/GeometricRuleConfig.cs`, and `config/geometric_rules.yaml`
+- [X] T274 [US2] Require average glass-like color for no-window fallback candidates while keeping RGB spread/range/contrast as supporting evidence in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T275 [US2] Run build, artifact validation, ground-truth evaluator tests, and offices 1-4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Office 3 emits the real large glass segment as `Window`, the beige wall-colored patch remains non-window, and offices 1-4 still count one physical window instance each.
+
+---
+
+## Phase 31: User Story 2W - Secondary Window Pane Fragment Recovery (Priority: P1)
+
+**Goal**: Recover small top or continuation pane fragments as visual `Window` members of an already-selected physical window without letting those fragments create a new physical window.
+
+**Independent Test**: Run segmentation/classification on offices 1, 2, 3, and 4 and verify each scan still reports one distinct physical `window_instance_id`, Office 2 top pane fragments are `secondary_fragment` windows, and Office 3 top/continuation fragment joins the selected primary window.
+
+### Tests for User Story 2W
+
+- [X] T276 [P] [US2] Update quickstart and classification artifact contracts for post-primary secondary window fragment recovery
+- [X] T277 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for secondary fragments that cannot create new physical windows
+
+### Implementation for User Story 2W
+
+- [X] T278 [US2] Add post-primary secondary fragment expansion in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T279 [US2] Gate secondary fragments by proximity, skinny geometry, cool/dark or blue-shifted average color, and RGB texture support in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T280 [US2] Run build, artifact validation, ground-truth evaluator tests, and offices 1-4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: The four representative offices keep one physical window instance each, while Office 2 and Office 3 show the missing top/continuation panes as secondary yellow window fragments.
 
 ---
 
@@ -647,12 +775,18 @@
 - **US2I Connected Finish and Window-Neighborhood Recovery (Phase 17)**: depends on US2H visible finish semantics and blocks downstream layout/BIM from consuming unsupported door-frame/window-neighbor clutter.
 - **US2J Targeted Review Routing and Beam-Like Finish Semantics (Phase 18)**: depends on US2I connected finish semantics and blocks downstream layout/BIM from consuming furniture/lamp review noise or retired beam-like review semantics.
 - **US2K Vertical-Band Review Suppression (Phase 19)**: depends on US2J target-category-only review semantics and blocks downstream layout/BIM from consuming remaining low furniture or above-ceiling lamp review noise.
-- **US2L Door Width and HVAC Ceiling-Band Guards (Phase 20)**: depends on US2K review suppression and blocks downstream layout/BIM from consuming narrow false door reviews or low furniture HVAC false positives.
+- **US2L Door Width and HVAC Ceiling-Band Guards (Phase 20)**: depends on US2K review suppression and blocks downstream layout/BIM from consuming narrow false door candidates or low furniture HVAC false positives.
 - **US2M Strong-Color Window Recovery (Phase 21)**: depends on US2L door/HVAC guards and blocks downstream layout/BIM from losing visually obvious colored window surfaces to generic finish labels.
 - **US2N Window Neighbor Strip Suppression (Phase 22)**: depends on US2M strong-color window recovery and blocks downstream layout/BIM from consuming thin painted column/finish strips as separate window fragments.
 - **US2O Direct Window Surface-Shape Gate (Phase 23)**: depends on US2N window-neighbor suppression and blocks downstream layout/BIM from consuming strip-like painted finish surfaces as direct color windows.
 - **US2P Office 3 Door and Small Coplanar Finish Recovery (Phase 24)**: depends on US2O direct window surface-shape gating and blocks downstream layout/BIM from losing real door panels to finish labels or small coplanar wall pieces to clutter.
 - **US2Q RGB-Aware Region Growing Boundaries (Phase 25)**: depends on US2P door/small-coplanar recovery and blocks downstream layout/BIM from consuming color-merged door/wall segments that should have split before PCA features.
+- **US2R Unified Door Label and Floor-Contact Guard (Phase 26)**: depends on US2Q RGB-aware segmentation and blocks downstream layout/BIM from consuming duplicate door categories or elevated wall/corner false doors.
+- **US2S Office 4 Window/Finish Segmentation Guards (Phase 27)**: depends on US2R unified door output and blocks downstream layout/BIM from consuming oversized mixed wall/window false windows or low furniture/table finish strips.
+- **US2T Office 2 Noisy Window Recovery (Phase 28)**: depends on US2S guards and blocks downstream layout/BIM from losing correctly segmented but noisy/larger window panes to finish-surface fallback.
+- **US2U Office Window Instance Consolidation (Phase 29)**: depends on US2T noisy-window recovery and blocks downstream layout/BIM from treating close pane/frame fragments as separate physical windows while preserving visual window coverage.
+- **US2V Office 3 Large Strong-Color Window Guard (Phase 30)**: depends on US2U instance consolidation and blocks downstream layout/BIM from consuming a beige wall patch as the selected physical window while the real large glass panel is missed.
+- **US2W Secondary Window Pane Fragment Recovery (Phase 31)**: depends on US2V guarded primary selection and blocks visual QA from missing top/continuation panes that are too small to be standalone windows.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -678,8 +812,14 @@
 - **US2M (P1)**: required before US3/US4 so obvious colored window surfaces are available to layout/opening stages.
 - **US2N (P1)**: required before US3/US4 so window-neighbor fragments satisfy visible width/area gates instead of coloring thin paint strips as windows.
 - **US2O (P1)**: required before US3/US4 so direct color windows also satisfy planar surface-shape evidence.
-- **US2P (P1)**: required before US3/US4 so door panels and small coplanar finish patches carry the correct review/finish semantics.
+- **US2P (P1)**: required before US3/US4 so door panels and small coplanar finish patches carry the correct door/finish semantics.
 - **US2Q (P1)**: required before US3/US4 so segmentation itself respects strong RGB boundaries before classification.
+- **US2R (P1)**: required before US3/US4 so door evidence uses a single `Door` label and elevated wall/corner patches cannot pass the door-panel path.
+- **US2S (P1)**: required before US3/US4 so Office 4 window/finish segmentation does not over-promote room-scale mixed wall bodies or low furniture strips.
+- **US2T (P1)**: required before US3/US4 so correctly segmented Office 2 windows with strong RGB evidence remain available to layout/opening stages.
+- **US2U (P1)**: required before US3/US4 so one physical window does not become multiple physical window instances when segmentation splits close pane/frame fragments.
+- **US2V (P1)**: required before US3/US4 so fallback window recovery cannot select beige wall patches over large average-glass-color window panes.
+- **US2W (P1)**: required before US3/US4 so small real pane fragments are visually attached to selected window instances without changing physical counts.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -756,7 +896,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, and US2Q RGB-aware region-growing boundaries.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, US2Q RGB-aware region-growing boundaries, US2R unified door/floor-contact guards, US2S Office 4 window/finish segmentation guards, US2T Office 2 noisy-window recovery, US2U window instance consolidation, US2V Office 3 large strong-color window guarding, and US2W secondary window pane fragment recovery.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -771,7 +911,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 248
+- Total tasks: 280
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -791,6 +931,12 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2O tasks: 5
 - US2P tasks: 6
 - US2Q tasks: 6
+- US2R tasks: 7
+- US2S tasks: 6
+- US2T tasks: 4
+- US2U tasks: 5
+- US2V tasks: 5
+- US2W tasks: 5
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

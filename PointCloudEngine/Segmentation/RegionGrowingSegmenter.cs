@@ -25,7 +25,7 @@ namespace PointCloudEngine.Segmentation
             int maxClusterSize = 1_000_000,
             float curvatureThreshold = 0.05f,
             bool enableColorBoundary = true,
-            float colorBoundaryThreshold = 45.0f,
+            float colorBoundaryThreshold = 25.0f,
             KdTree? kdTree = null)
         {
             int pointCount = pointsWithNormals.Count;
@@ -172,7 +172,7 @@ namespace PointCloudEngine.Segmentation
             int maxClusterSize = 1_000_000,
             float curvatureThreshold = 0.05f,
             bool enableColorBoundary = true,
-            float colorBoundaryThreshold = 45.0f)
+            float colorBoundaryThreshold = 25.0f)
         {
             Console.WriteLine("  Region Growing Segmenter (Curvature-based):");
             Console.WriteLine($"    K neighbors      : {kNeighbors}");

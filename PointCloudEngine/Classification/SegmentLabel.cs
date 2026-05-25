@@ -22,7 +22,6 @@ namespace PointCloudEngine.Classification
         Door = 11,
         Window = 12,
         Stair = 13,
-        DoorOpeningReview = 14,
         ReviewRequired = 15,
         Deferred = 16,
         WallCandidate = 17,

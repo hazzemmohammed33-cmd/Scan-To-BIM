@@ -23,11 +23,11 @@
     {
       "segment_id": "segment_000002",
       "segment_index": 2,
-      "label": "DoorOpeningReview",
+      "label": "Door",
       "confidence": 0.58,
       "context_evidence": {
         "review_subtype": "opening_review",
-        "rule_outcome": "door_opening_review"
+        "rule_outcome": "door_candidate"
       }
     },
     {

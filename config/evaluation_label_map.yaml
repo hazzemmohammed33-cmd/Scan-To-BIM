@@ -38,7 +38,6 @@ pipeline_labels:
   Column: finish_surface
   Beam: finish_surface
   Door: door_or_opening
-  DoorOpeningReview: door_or_opening
   Window: window
   Stair: stair
   Pipe: mep

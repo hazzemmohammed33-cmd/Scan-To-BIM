@@ -44,6 +44,7 @@ KNOWN_METHOD_IDS = {
     "classify.hvac_wall_clearance",
     "classify.beam_span_ceiling_context",
     "classify.opening_color_depth_review",
+    "classify.window_instance_consolidation",
     "layout.z_band_quality",
     "layout.cloud2bim_slab_detection",
     "layout.cloud2bim_storey_split",
@@ -245,15 +246,27 @@ def validate_context_evidence(path: Path, index: int, label: str, evidence: Any)
         "window_color_plane_candidate",
         "window_color_vertical_surface_candidate",
         "window_neighbor_candidate_promoted",
+        "window_instance_primary",
+        "window_instance_promoted_primary",
+        "window_instance_secondary_fragment",
     }
-    if outcome in {"door_opening_review", "window_opening_review", *window_outcomes} or subtype == "opening_review":
+    door_outcomes = {
+        "door_candidate",
+        "door_panel_candidate",
+        "door_panel_boundary_color_review",
+    }
+    if outcome in {*door_outcomes, "window_opening_review", *window_outcomes} or subtype == "opening_review":
         for key in ("opening_orientation", "wall_plane_association", "color_contrast"):
             if key not in evidence:
                 raise ValueError(f"{path}: classifications[{index}].context_evidence missing {key} for opening review")
         if evidence.get("opening_orientation") == "horizontal":
             raise ValueError(f"{path}: classifications[{index}] horizontal surface cannot be an opening review")
-        if label == "Door":
-            raise ValueError(f"{path}: classifications[{index}] must not emit final {label} in US2B review mode")
+        if label == "Door" and outcome not in door_outcomes:
+            raise ValueError(f"{path}: classifications[{index}] Door requires door candidate evidence")
+        if outcome in door_outcomes and label != "Door":
+            raise ValueError(f"{path}: classifications[{index}] door candidate evidence must emit Door")
+        if outcome in {"door_panel_candidate", "door_panel_boundary_color_review"} and "z_band_relation" not in evidence:
+            raise ValueError(f"{path}: classifications[{index}].context_evidence missing z_band_relation for door floor-contact evidence")
         if label == "Window" and outcome not in window_outcomes:
             raise ValueError(f"{path}: classifications[{index}] Window requires window candidate evidence")
         if outcome in window_outcomes:

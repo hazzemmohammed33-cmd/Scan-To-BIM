@@ -84,7 +84,7 @@ namespace PointCloudEngine.Pipeline
             int segmentMaxSize = 1_000_000;
             float curvatureThreshold = 0.05f;
             bool segmentColorBoundary = true;
-            float segmentColorThreshold = 45.0f;
+            float segmentColorThreshold = 25.0f;
             bool postAssignEnabled = false;
             int postAssignK = 12;
             float postAssignMinNormalDot = 0.88f;
@@ -1263,7 +1263,7 @@ namespace PointCloudEngine.Pipeline
         public int MaxClusterSize { get; init; } = 1_000_000;
         public float CurvatureThreshold { get; init; } = 0.05f;
         public bool EnableColorBoundary { get; init; } = true;
-        public float ColorBoundaryThreshold { get; init; } = 45.0f;
+        public float ColorBoundaryThreshold { get; init; } = 25.0f;
 
         /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
         public bool PostAssignEnabled { get; init; }

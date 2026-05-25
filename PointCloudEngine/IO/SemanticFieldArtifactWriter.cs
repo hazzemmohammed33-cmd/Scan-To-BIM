@@ -20,10 +20,9 @@ namespace PointCloudEngine.IO
             [nameof(SegmentLabel.Pipe)] = [20, 190, 190],
             [nameof(SegmentLabel.Duct)] = [20, 160, 220],
             [nameof(SegmentLabel.HvacCandidate)] = [0, 210, 210],
-            [nameof(SegmentLabel.Door)] = [180, 60, 200],
+            [nameof(SegmentLabel.Door)] = [255, 190, 40],
             [nameof(SegmentLabel.Window)] = [245, 230, 70],
             [nameof(SegmentLabel.Stair)] = [150, 95, 45],
-            [nameof(SegmentLabel.DoorOpeningReview)] = [255, 190, 40],
             [nameof(SegmentLabel.ReviewRequired)] = [245, 90, 220],
             [nameof(SegmentLabel.Deferred)] = [170, 120, 60],
             [nameof(SegmentLabel.FinishSurfaceCandidate)] = [220, 60, 60],
@@ -172,14 +171,16 @@ namespace PointCloudEngine.IO
             {
                 subtype = outcome switch
                 {
-                    "door_opening_review" or
+                    "door_candidate" or
+                    "door_panel_candidate" or
+                    "door_panel_boundary_color_review" or
                     "window_opening_review" => "opening_review",
                     "hvac_downgraded_wall_clearance" => "hvac_downgrade",
                     _ => null
                 };
             }
 
-            if (classification.Label is SegmentLabel.ReviewRequired or SegmentLabel.DoorOpeningReview &&
+            if (classification.Label is SegmentLabel.ReviewRequired &&
                 !string.IsNullOrWhiteSpace(subtype) &&
                 ReviewSubtypePalette.TryGetValue(subtype, out int[]? color))
             {

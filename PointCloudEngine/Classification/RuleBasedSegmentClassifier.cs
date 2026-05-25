@@ -53,7 +53,438 @@ namespace PointCloudEngine.Classification
                 });
             }
 
-            return results;
+            return NormalizeWindowInstances(features, results);
+        }
+
+        private IReadOnlyList<SegmentClassification> NormalizeWindowInstances(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyList<SegmentClassification> classifications)
+        {
+            var featureByIndex = features.ToDictionary(feature => feature.SegmentIndex);
+            var candidates = classifications
+                .Select(classification => featureByIndex.TryGetValue(classification.SegmentIndex, out SegmentFeatures? feature)
+                    ? new WindowInstanceCandidate(feature, classification, WindowInstanceScore(feature, classification))
+                    : null)
+                .Where(candidate => candidate != null && IsWindowInstanceCandidate(candidate.Feature, candidate.Classification, candidate.Score))
+                .Select(candidate => candidate!)
+                .ToList();
+
+            if (candidates.Count == 0)
+            {
+                return classifications;
+            }
+
+            List<List<WindowInstanceCandidate>> groups = BuildWindowInstanceGroups(candidates);
+            List<WindowInstanceCandidate>? selectedGroup = SelectWindowInstanceGroup(groups);
+            if (selectedGroup == null)
+            {
+                return classifications;
+            }
+
+            selectedGroup = ExpandWindowInstanceWithSecondaryFragments(selectedGroup, features, classifications);
+
+            bool selectedGroupAlreadyHadWindow = selectedGroup.Any(candidate => candidate.Classification.Label == SegmentLabel.Window);
+            IEnumerable<WindowInstanceCandidate> primaryPool = selectedGroupAlreadyHadWindow
+                ? selectedGroup.Where(candidate => candidate.Classification.Label == SegmentLabel.Window)
+                : selectedGroup;
+            WindowInstanceCandidate primary = primaryPool
+                .OrderByDescending(candidate => candidate.Score)
+                .ThenBy(candidate => candidate.Feature.SegmentIndex)
+                .First();
+            string instanceId = $"window_instance_{primary.Feature.SegmentIndex:D6}";
+            IReadOnlyList<string> memberIds = selectedGroup
+                .Select(candidate => SegmentId(candidate.Feature.SegmentIndex))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToArray();
+            var selectedIndexes = selectedGroup
+                .Select(candidate => candidate.Feature.SegmentIndex)
+                .ToHashSet();
+            return classifications
+                .Select(classification =>
+                {
+                    if (!featureByIndex.TryGetValue(classification.SegmentIndex, out SegmentFeatures? feature))
+                    {
+                        return classification;
+                    }
+
+                    if (classification.SegmentIndex == primary.Feature.SegmentIndex &&
+                        (!selectedGroupAlreadyHadWindow || classification.Label == SegmentLabel.Window))
+                    {
+                        return WithWindowInstance(
+                            classification,
+                            feature,
+                            SegmentLabel.Window,
+                            Math.Max(classification.Confidence, 0.66f),
+                            selectedGroupAlreadyHadWindow
+                                ? classification.ResidualReason
+                                : "window_instance_recovered_from_best_candidate",
+                            instanceId,
+                            "primary",
+                            memberIds,
+                            primary.Score,
+                            selectedGroupAlreadyHadWindow
+                                ? "window_instance_primary"
+                                : "window_instance_promoted_primary");
+                    }
+
+                    if (selectedIndexes.Contains(classification.SegmentIndex) &&
+                        classification.SegmentIndex != primary.Feature.SegmentIndex)
+                    {
+                        bool wasWindow = classification.Label == SegmentLabel.Window;
+                        return WithWindowInstance(
+                            classification,
+                            feature,
+                            SegmentLabel.Window,
+                            Math.Max(classification.Confidence, wasWindow ? 0.62f : 0.60f),
+                            wasWindow
+                                ? classification.ResidualReason
+                                : "window_instance_secondary_fragment_promoted",
+                            instanceId,
+                            "secondary_fragment",
+                            memberIds,
+                            WindowInstanceScore(feature, classification),
+                            "window_instance_secondary_fragment");
+                    }
+
+                    if (classification.Label == SegmentLabel.Window)
+                    {
+                        return WithWindowInstance(
+                            classification,
+                            feature,
+                            SegmentLabel.FinishSurfaceCandidate,
+                            Math.Min(classification.Confidence, 0.60f),
+                            "window_instance_outside_selected_group_consolidated",
+                            instanceId,
+                            "outside_selected_group",
+                            memberIds,
+                            WindowInstanceScore(feature, classification),
+                            "window_instance_outside_selected_group");
+                    }
+
+                    return classification;
+                })
+                .ToArray();
+        }
+
+        private List<WindowInstanceCandidate> ExpandWindowInstanceWithSecondaryFragments(
+            List<WindowInstanceCandidate> selectedGroup,
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyList<SegmentClassification> classifications)
+        {
+            var selectedIndexes = selectedGroup
+                .Select(candidate => candidate.Feature.SegmentIndex)
+                .ToHashSet();
+            var classificationsByIndex = classifications.ToDictionary(classification => classification.SegmentIndex);
+            var expanded = new List<WindowInstanceCandidate>(selectedGroup);
+
+            foreach (SegmentFeatures feature in features)
+            {
+                if (selectedIndexes.Contains(feature.SegmentIndex) ||
+                    !classificationsByIndex.TryGetValue(feature.SegmentIndex, out SegmentClassification? classification))
+                {
+                    continue;
+                }
+
+                if (!IsWindowSecondaryFragmentCandidate(feature, classification, selectedGroup))
+                {
+                    continue;
+                }
+
+                var candidate = new WindowInstanceCandidate(
+                    feature,
+                    classification,
+                    WindowInstanceScore(feature, classification));
+                expanded.Add(candidate);
+                selectedIndexes.Add(feature.SegmentIndex);
+            }
+
+            return expanded;
+        }
+
+        private List<List<WindowInstanceCandidate>> BuildWindowInstanceGroups(IReadOnlyList<WindowInstanceCandidate> candidates)
+        {
+            var groups = new List<List<WindowInstanceCandidate>>();
+            var visited = new HashSet<int>();
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (!visited.Add(i))
+                {
+                    continue;
+                }
+
+                var group = new List<WindowInstanceCandidate>();
+                var queue = new Queue<int>();
+                queue.Enqueue(i);
+                while (queue.Count > 0)
+                {
+                    int current = queue.Dequeue();
+                    group.Add(candidates[current]);
+                    for (int next = 0; next < candidates.Count; next++)
+                    {
+                        if (visited.Contains(next) ||
+                            !BelongsToSameWindowInstance(candidates[current].Feature, candidates[next].Feature))
+                        {
+                            continue;
+                        }
+
+                        visited.Add(next);
+                        queue.Enqueue(next);
+                    }
+                }
+
+                groups.Add(group);
+            }
+
+            return groups;
+        }
+
+        private List<WindowInstanceCandidate>? SelectWindowInstanceGroup(IReadOnlyList<List<WindowInstanceCandidate>> groups)
+        {
+            var existingWindowGroups = groups
+                .Where(group => group.Any(candidate => candidate.Classification.Label == SegmentLabel.Window))
+                .ToList();
+            if (existingWindowGroups.Count > 0)
+            {
+                return existingWindowGroups
+                    .OrderByDescending(group => group.Max(candidate => candidate.Score))
+                    .ThenByDescending(group => group.Sum(candidate => candidate.Score))
+                    .First();
+            }
+
+            List<WindowInstanceCandidate>? bestGroup = groups
+                .OrderByDescending(group => group.Max(candidate => candidate.Score))
+                .ThenByDescending(group => group.Sum(candidate => candidate.Score))
+                .FirstOrDefault();
+            return bestGroup != null && bestGroup.Max(candidate => candidate.Score) >= _thresholds.WindowInstanceMinPromoteScore
+                ? bestGroup
+                : null;
+        }
+
+        private bool BelongsToSameWindowInstance(SegmentFeatures a, SegmentFeatures b)
+        {
+            return BoundingBoxDistance(a, b) <= _thresholds.WindowInstanceGroupMaxGapM &&
+                   RangesOverlap(a.MinZ, a.MaxZ, b.MinZ, b.MaxZ, _thresholds.WindowInstanceGroupMaxGapM + 0.20f);
+        }
+
+        private bool IsWindowSecondaryFragmentCandidate(
+            SegmentFeatures feature,
+            SegmentClassification classification,
+            IReadOnlyList<WindowInstanceCandidate> selectedGroup)
+        {
+            if (!_thresholds.EmitWindowCandidates ||
+                !feature.HasRgb ||
+                feature.PointCount < 24 ||
+                classification.Label == SegmentLabel.Door ||
+                classification.Label == SegmentLabel.Floor ||
+                classification.Label == SegmentLabel.FloorCandidate ||
+                classification.Label == SegmentLabel.Ceiling ||
+                classification.Label == SegmentLabel.CeilingCandidate)
+            {
+                return false;
+            }
+
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+            float colorContrast = ColorContrast(feature);
+            float red = Safe(feature.AverageRed);
+            float green = Safe(feature.AverageGreen);
+            float blue = Safe(feature.AverageBlue);
+            float luminance = (red + green + blue) / 3f;
+            float blueShift = blue - Math.Max(red, green);
+            bool secondaryGlassAverage =
+                luminance <= _thresholds.WindowStrongColorMaxLuminance - 20f ||
+                blueShift >= _thresholds.WindowStrongColorMinBlueShift;
+            bool enoughColorTexture =
+                Safe(feature.RgbStdDev) >= _thresholds.WindowMinRgbStdDev * 0.75f ||
+                Safe(feature.RgbRange) >= _thresholds.WindowMinRgbRange * 1.5f ||
+                colorContrast >= _thresholds.WindowColorContrastMin;
+            bool fragmentGeometry =
+                height >= _thresholds.WindowNeighborMinHeightM &&
+                width >= _thresholds.WindowNeighborMinWidthM &&
+                area >= _thresholds.WindowNeighborMinAreaM2 &&
+                area <= Math.Min(_thresholds.WindowMaxSegmentAreaM2, _thresholds.WindowNeighborMinAreaM2 * 2.75f) &&
+                thickness <= _thresholds.WindowNeighborMaxFrameThicknessM;
+
+            if (!fragmentGeometry || !secondaryGlassAverage || !enoughColorTexture)
+            {
+                return false;
+            }
+
+            float maxGap = _thresholds.WindowInstanceGroupMaxGapM + 0.25f;
+            foreach (WindowInstanceCandidate anchor in selectedGroup)
+            {
+                SegmentFeatures anchorFeature = anchor.Feature;
+                if (BoundingBoxDistance(feature, anchorFeature) > maxGap)
+                {
+                    continue;
+                }
+
+                bool verticalTouchOrOverlap = RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    anchorFeature.MinZ,
+                    anchorFeature.MaxZ,
+                    maxGap);
+                bool planTouchOrOverlap =
+                    RangesOverlap(feature.MinX, feature.MaxX, anchorFeature.MinX, anchorFeature.MaxX, maxGap) &&
+                    RangesOverlap(feature.MinY, feature.MaxY, anchorFeature.MinY, anchorFeature.MaxY, maxGap);
+                if (verticalTouchOrOverlap && planTouchOrOverlap)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsWindowInstanceCandidate(
+            SegmentFeatures feature,
+            SegmentClassification classification,
+            float score)
+        {
+            if (!_thresholds.EmitWindowCandidates ||
+                !feature.HasRgb ||
+                feature.PointCount < 24)
+            {
+                return false;
+            }
+
+            if (classification.Label == SegmentLabel.Window)
+            {
+                return true;
+            }
+
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            float absNormalZ = Math.Abs(Safe(feature.NormalZ));
+            bool enoughWindowColorSignal =
+                HasStrongAverageWindowColor(feature, ColorContrast(feature)) &&
+                (Safe(feature.RgbStdDev) >= _thresholds.WindowMinRgbStdDev * 0.90f ||
+                 Safe(feature.RgbRange) >= _thresholds.WindowMinRgbRange + 45f ||
+                 ColorContrast(feature) >= _thresholds.WindowColorContrastMin);
+            bool geometryPlausible =
+                absNormalZ <= _thresholds.StructuralWallRecoveryNormalZAbsMax + 0.08f &&
+                height >= Math.Max(1.0f, _thresholds.WindowMinHeightM) &&
+                height <= _thresholds.WindowStrongColorMaxHeightM &&
+                width >= _thresholds.WindowMinWidthM &&
+                width <= _thresholds.WindowMaxWidthM &&
+                area >= _thresholds.WindowNeighborMinAreaM2 &&
+                area <= _thresholds.WindowMaxSegmentAreaM2 &&
+                zAboveFloor > _thresholds.OpeningMinSillHeightM - 0.10f &&
+                zAboveFloor <= Math.Min(_thresholds.OpeningMaxSillHeightM, 1.05f);
+
+            return geometryPlausible && enoughWindowColorSignal && score >= _thresholds.WindowInstanceMinPromoteScore * 0.70f;
+        }
+
+        private float WindowInstanceScore(SegmentFeatures feature, SegmentClassification classification)
+        {
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            float rgbStdDev = Safe(feature.RgbStdDev);
+            float rgbRange = Safe(feature.RgbRange);
+            float planarity = Safe(feature.Planarity);
+            float linearity = Safe(feature.Linearity);
+
+            float score = 0f;
+            score += Math.Min(rgbStdDev / 45f, 1f) * 20f;
+            score += Math.Min(rgbRange / 230f, 1f) * 15f;
+            score += Math.Max(0f, 1f - Math.Abs(zAboveFloor - 0.55f) / 0.80f) * 12f;
+            score += Math.Max(0f, 1f - Math.Abs(height - 1.30f) / 1.30f) * 12f;
+            score += Math.Max(0f, 1f - Math.Abs(width - 1.50f) / 1.50f) * 10f;
+            score += Math.Min(planarity / 0.80f, 1f) * 10f;
+            score += Math.Max(0f, 1f - linearity) * 8f;
+            if (IsCoolOrDarkGlassColor(feature) && (rgbStdDev >= _thresholds.WindowMinRgbStdDev || rgbRange >= _thresholds.WindowMinRgbRange + 45f))
+            {
+                score += 8f;
+            }
+
+            if (height < 1.0f)
+            {
+                score -= 14f;
+            }
+
+            if (zAboveFloor > 1.05f)
+            {
+                score -= 16f;
+            }
+
+            if (classification.Label == SegmentLabel.Window)
+            {
+                score += 12f;
+            }
+
+            if (area > _thresholds.WindowMaxSegmentAreaM2)
+            {
+                score -= 20f;
+            }
+
+            return score;
+        }
+
+        private static SegmentClassification WithWindowInstance(
+            SegmentClassification classification,
+            SegmentFeatures feature,
+            SegmentLabel label,
+            float confidence,
+            string reason,
+            string instanceId,
+            string role,
+            IReadOnlyList<string> memberIds,
+            float score,
+            string outcome)
+        {
+            StructuralContextEvidence baseEvidence = classification.ContextEvidence ?? ContextFor(
+                feature,
+                "classify.window_instance_consolidation",
+                outcome,
+                colorContrast: ColorContrast(feature),
+                rgbStdDev: Safe(feature.RgbStdDev),
+                rgbRange: Safe(feature.RgbRange),
+                openingOrientation: "vertical",
+                orientation: "vertical",
+                reviewSubtype: "opening_review");
+            StructuralContextEvidence evidence = baseEvidence with
+            {
+                StructuralContextStage = "classify.window_instance_consolidation",
+                RuleOutcome = outcome,
+                ColorContrast = baseEvidence.ColorContrast ?? ColorContrast(feature),
+                RgbStdDev = baseEvidence.RgbStdDev ?? Safe(feature.RgbStdDev),
+                RgbRange = baseEvidence.RgbRange ?? Safe(feature.RgbRange),
+                PlaneOffsetM = baseEvidence.PlaneOffsetM ?? 0f,
+                OpeningOrientation = baseEvidence.OpeningOrientation ?? "vertical",
+                WallPlaneAssociation = baseEvidence.WallPlaneAssociation ?? "window_instance_member",
+                Orientation = baseEvidence.Orientation ?? "vertical",
+                WindowInstanceId = instanceId,
+                WindowInstanceRole = role,
+                WindowInstanceMemberIds = memberIds,
+                WindowInstanceScore = score,
+                ReviewSubtype = baseEvidence.ReviewSubtype ?? "opening_review"
+            };
+
+            IReadOnlyList<string> methodIds = classification.MethodIds
+                .Concat(["classify.window_instance_consolidation"])
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            return new SegmentClassification
+            {
+                SegmentIndex = classification.SegmentIndex,
+                Label = label,
+                Confidence = confidence,
+                Source = classification.Source,
+                DecisionTier = IsReviewOnly(label) ? "review" : "candidate",
+                ResidualReason = reason,
+                PromotionStatus = classification.PromotionStatus,
+                MethodIds = methodIds,
+                ContextEvidence = evidence
+            };
         }
 
         private ClassificationDecision SuppressReviewOutsideArchitecturalZBand(
@@ -1021,6 +1452,7 @@ namespace PointCloudEngine.Classification
                 (absNormalZ <= _thresholds.ConnectedFinishVerticalMaxAbsNormalZ ||
                  IsVerticalDominantExtent(feature, longest)) &&
                 Math.Max(0f, Safe(feature.SizeZ)) >= _thresholds.ConnectedFinishVerticalMinHeightM &&
+                Safe(feature.MaxZ) - _zBands.Floor.High >= _thresholds.ConnectedFinishVerticalMinTopAboveFloorM &&
                 shortest <= _thresholds.ConnectedFinishMaxThicknessM &&
                 longest >= _thresholds.ConnectedFinishVerticalMinLongExtentM &&
                 area >= _thresholds.ConnectedFinishMinAreaM2;
@@ -1092,6 +1524,7 @@ namespace PointCloudEngine.Classification
             if (height < _thresholds.WindowNeighborMinHeightM ||
                 width < _thresholds.WindowNeighborMinWidthM ||
                 area < _thresholds.WindowNeighborMinAreaM2 ||
+                area > _thresholds.WindowMaxSegmentAreaM2 ||
                 height > _thresholds.WindowMaxHeightM + 0.75f ||
                 width > _thresholds.WindowMaxWidthM + 0.75f ||
                 zAboveFloor <= _thresholds.OpeningMinSillHeightM)
@@ -1257,11 +1690,13 @@ namespace PointCloudEngine.Classification
 
             float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float height = Math.Max(0f, Safe(feature.SizeZ));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
             float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
             if (height < _thresholds.WindowMinHeightM ||
                 height > _thresholds.WindowMaxHeightM ||
                 width < _thresholds.WindowMinWidthM ||
                 width > _thresholds.WindowMaxWidthM ||
+                area > _thresholds.WindowMaxSegmentAreaM2 ||
                 zAboveFloor <= _thresholds.OpeningMinSillHeightM ||
                 zAboveFloor > _thresholds.OpeningMaxSillHeightM)
             {
@@ -1587,12 +2022,17 @@ namespace PointCloudEngine.Classification
 
             if (!_thresholds.ActiveCableTrayEnabled && doorPanelLike)
             {
+                if (zAboveFloor > _thresholds.DoorPanelMaxFloorGapM)
+                {
+                    return false;
+                }
+
                 decision = Candidate(
                     feature,
-                    SegmentLabel.DoorOpeningReview,
+                    SegmentLabel.Door,
                     0.60f,
-                    "door_panel_like_vertical_candidate_reused_from_cabletray_features_requires_review",
-                    evidence with { RuleOutcome = "door_panel_opening_review" },
+                    "door_panel_like_vertical_candidate_reused_from_cabletray_features",
+                    evidence with { RuleOutcome = "door_panel_candidate" },
                     ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
                 return true;
             }
@@ -1604,10 +2044,10 @@ namespace PointCloudEngine.Classification
             {
                 decision = Candidate(
                     feature,
-                    SegmentLabel.DoorOpeningReview,
+                    SegmentLabel.Door,
                     0.62f,
-                    "door_opening_color_or_plane_offset_evidence_requires_review",
-                    evidence with { RuleOutcome = "door_opening_review" },
+                    "door_color_or_plane_offset_evidence",
+                    evidence with { RuleOutcome = "door_candidate" },
                     ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
                 return true;
             }
@@ -1624,6 +2064,7 @@ namespace PointCloudEngine.Classification
                 windowHeightAllowed &&
                 width >= _thresholds.WindowMinWidthM &&
                 width <= _thresholds.WindowMaxWidthM &&
+                Math.Max(0f, Safe(feature.AreaM2)) <= _thresholds.WindowMaxSegmentAreaM2 &&
                 zAboveFloor > _thresholds.OpeningMinSillHeightM &&
                 zAboveFloor <= _thresholds.OpeningMaxSillHeightM)
             {
@@ -1670,7 +2111,7 @@ namespace PointCloudEngine.Classification
             if (height < _thresholds.DoorMinHeightM ||
                 width < _thresholds.MinGapWidthM ||
                 width > _thresholds.DoorPanelMaxWidthM ||
-                zAboveFloor > _thresholds.OpeningMinSillHeightM ||
+                zAboveFloor > _thresholds.DoorPanelMaxFloorGapM ||
                 !HasOpeningColorOrOffsetEvidence(feature, colorContrast, rgbStdDev, rgbRange, 0f))
             {
                 return false;
@@ -1699,6 +2140,7 @@ namespace PointCloudEngine.Classification
                 PlaneOffsetM = wallEvidence.WallClearanceM,
                 OpeningOrientation = "vertical",
                 WallPlaneAssociation = boundarySupport != "none" ? "room_boundary_door_panel" : "near_finish_plane_door_panel",
+                ZBandRelation = "floor_adjacent_door_panel",
                 RoomBoundarySupport = boundarySupport,
                 Orientation = "vertical",
                 ReviewSubtype = "opening_review",
@@ -1707,9 +2149,9 @@ namespace PointCloudEngine.Classification
 
             decision = Candidate(
                 feature,
-                SegmentLabel.DoorOpeningReview,
+                SegmentLabel.Door,
                 0.62f,
-                "door_panel_color_boundary_evidence_requires_review",
+                "door_panel_color_boundary_evidence",
                 evidence,
                 ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
             return true;
@@ -1731,20 +2173,27 @@ namespace PointCloudEngine.Classification
             float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float height = Math.Max(0f, Safe(feature.SizeZ));
             float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
             float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
             float colorContrast = ColorContrast(feature);
             float rgbStdDev = Safe(feature.RgbStdDev);
             float rgbRange = Safe(feature.RgbRange);
+            bool strongAverageGlassColor = HasStrongAverageWindowColor(feature, colorContrast);
+            float allowedArea = strongAverageGlassColor
+                ? _thresholds.WindowStrongColorMaxSegmentAreaM2
+                : _thresholds.WindowMaxSegmentAreaM2;
 
             if (height < _thresholds.WindowMinHeightM ||
                 height > _thresholds.WindowStrongColorMaxHeightM ||
                 width < _thresholds.WindowMinWidthM ||
                 width > _thresholds.WindowMaxWidthM ||
+                area > allowedArea ||
                 thickness > _thresholds.WindowNeighborMaxFrameThicknessM ||
                 zAboveFloor <= _thresholds.OpeningMinSillHeightM ||
                 zAboveFloor > _thresholds.OpeningMaxSillHeightM ||
                 !HasWindowColorSurfaceShape(feature) ||
-                !HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange))
+                !HasStrongWindowColorEvidence(feature, colorContrast, rgbStdDev, rgbRange) ||
+                (area > _thresholds.WindowMaxSegmentAreaM2 && !strongAverageGlassColor))
             {
                 return false;
             }
@@ -1758,15 +2207,19 @@ namespace PointCloudEngine.Classification
                 rgbRange: rgbRange,
                 planeOffset: 0f,
                 openingOrientation: "vertical",
-                wallPlaneAssociation: "strong_color_vertical_surface",
+                wallPlaneAssociation: area > _thresholds.WindowMaxSegmentAreaM2
+                    ? "large_strong_color_vertical_surface"
+                    : "strong_color_vertical_surface",
                 orientation: "vertical",
                 reviewSubtype: "opening_review");
 
             decision = Candidate(
                 feature,
                 SegmentLabel.Window,
-                0.66f,
-                "window_color_vertical_surface_evidence",
+                area > _thresholds.WindowMaxSegmentAreaM2 ? 0.68f : 0.66f,
+                area > _thresholds.WindowMaxSegmentAreaM2
+                    ? "large_window_color_vertical_surface_evidence"
+                    : "window_color_vertical_surface_evidence",
                 evidence,
                 ["classify.structural_context_pass", "classify.opening_color_depth_review"]);
             return true;
@@ -1810,6 +2263,18 @@ namespace PointCloudEngine.Classification
                    rgbRange >= _thresholds.WindowMinRgbRange ||
                    colorContrast >= _thresholds.WindowColorContrastMin ||
                    IsCoolOrDarkGlassColor(feature);
+        }
+
+        private bool HasStrongAverageWindowColor(SegmentFeatures feature, float colorContrast)
+        {
+            float red = Safe(feature.AverageRed);
+            float green = Safe(feature.AverageGreen);
+            float blue = Safe(feature.AverageBlue);
+            float luminance = (red + green + blue) / 3f;
+            float blueShift = blue - Math.Max(red, green);
+            return luminance <= _thresholds.WindowStrongColorMaxLuminance ||
+                   blueShift >= _thresholds.WindowStrongColorMinBlueShift ||
+                   colorContrast >= _thresholds.WindowStrongColorMinAverageContrast;
         }
 
         private bool HasWindowColorSurfaceShape(SegmentFeatures feature)
@@ -2197,8 +2662,7 @@ namespace PointCloudEngine.Classification
         private static bool IsReviewOnly(SegmentLabel label)
         {
             return label is SegmentLabel.Clutter or
-                SegmentLabel.ReviewRequired or
-                SegmentLabel.DoorOpeningReview;
+                SegmentLabel.ReviewRequired;
         }
 
         public static bool IsHvacCandidate(SegmentFeatures feature, TierBThresholds thresholds)
@@ -2275,7 +2739,7 @@ namespace PointCloudEngine.Classification
                    Math.Max(0f, Safe(feature.AreaM2)) <= _thresholds.LowHorizontalHvacMaxAreaM2;
         }
 
-        private static bool LooksLikeDoorOpeningReview(SegmentFeatures feature, TierBThresholds thresholds)
+        private static bool LooksLikeDoorCandidate(SegmentFeatures feature, TierBThresholds thresholds)
         {
             if (!thresholds.EnableDoorWindowColorReview || !feature.HasRgb)
             {
@@ -2371,6 +2835,11 @@ namespace PointCloudEngine.Classification
             string Reason,
             StructuralContextEvidence? ContextEvidence,
             IReadOnlyList<string> MethodIds);
+
+        private sealed record WindowInstanceCandidate(
+            SegmentFeatures Feature,
+            SegmentClassification Classification,
+            float Score);
     }
 
     public sealed class PreflightReport
@@ -2543,6 +3012,7 @@ namespace PointCloudEngine.Classification
         public float DoorPanelMinWidthM { get; set; } = 0.25f;
         public float DoorPanelMaxWidthM { get; set; } = 1.4f;
         public float DoorPanelMaxThicknessM { get; set; } = 0.35f;
+        public float DoorPanelMaxFloorGapM { get; set; } = 0.2f;
         public float ColumnMinHeightM { get; set; } = 1.6f;
         public float ColumnMinSpanRatio { get; set; } = 0.65f;
         public float ColumnFinalMinSpanRatio { get; set; } = 0.82f;
@@ -2564,6 +3034,7 @@ namespace PointCloudEngine.Classification
         public float ConnectedFinishHorizontalMinMiddleExtentM { get; set; } = 0.08f;
         public float ConnectedFinishVerticalMaxAbsNormalZ { get; set; } = 0.45f;
         public float ConnectedFinishVerticalMinHeightM { get; set; } = 0.35f;
+        public float ConnectedFinishVerticalMinTopAboveFloorM { get; set; } = 1.0f;
         public float ConnectedFinishVerticalMinLongExtentM { get; set; } = 0.75f;
         public float HvacWallClearanceM { get; set; } = 0.35f;
         public float HvacWallOverlapToleranceM { get; set; } = 0.2f;
@@ -2585,7 +3056,12 @@ namespace PointCloudEngine.Classification
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
-        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.6f;
+        public float WindowMaxSegmentAreaM2 { get; set; } = 5.0f;
+        public float WindowStrongColorMaxSegmentAreaM2 { get; set; } = 7.0f;
+        public float WindowStrongColorMaxLuminance { get; set; } = 130.0f;
+        public float WindowStrongColorMinBlueShift { get; set; } = 8.0f;
+        public float WindowStrongColorMinAverageContrast { get; set; } = 35.0f;
+        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.5f;
         public float WindowColorSurfaceMaxLinearity { get; set; } = 0.5f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
@@ -2599,6 +3075,8 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMinWidthM { get; set; } = 0.4f;
         public float WindowNeighborMinAreaM2 { get; set; } = 0.5f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
+        public float WindowInstanceGroupMaxGapM { get; set; } = 0.35f;
+        public float WindowInstanceMinPromoteScore { get; set; } = 45.0f;
 
         public TierBThresholds Validate()
         {
@@ -2681,6 +3159,7 @@ namespace PointCloudEngine.Classification
             if (!float.IsFinite(DoorPanelMaxWidthM) || DoorPanelMaxWidthM < DoorPanelMinWidthM)
                 throw new InvalidOperationException($"{nameof(DoorPanelMaxWidthM)} must be finite and >= {nameof(DoorPanelMinWidthM)}.");
             RequirePositive(DoorPanelMaxThicknessM, nameof(DoorPanelMaxThicknessM));
+            RequirePositive(DoorPanelMaxFloorGapM, nameof(DoorPanelMaxFloorGapM));
             RequirePositive(ColumnMinHeightM, nameof(ColumnMinHeightM));
             RequireUnitInterval(ColumnMinSpanRatio, nameof(ColumnMinSpanRatio));
             RequireUnitInterval(ColumnFinalMinSpanRatio, nameof(ColumnFinalMinSpanRatio));
@@ -2702,6 +3181,7 @@ namespace PointCloudEngine.Classification
             RequirePositive(ConnectedFinishHorizontalMinMiddleExtentM, nameof(ConnectedFinishHorizontalMinMiddleExtentM));
             RequireFinite(ConnectedFinishVerticalMaxAbsNormalZ, nameof(ConnectedFinishVerticalMaxAbsNormalZ));
             RequirePositive(ConnectedFinishVerticalMinHeightM, nameof(ConnectedFinishVerticalMinHeightM));
+            RequirePositive(ConnectedFinishVerticalMinTopAboveFloorM, nameof(ConnectedFinishVerticalMinTopAboveFloorM));
             RequirePositive(ConnectedFinishVerticalMinLongExtentM, nameof(ConnectedFinishVerticalMinLongExtentM));
             RequirePositive(HvacWallClearanceM, nameof(HvacWallClearanceM));
             RequirePositive(HvacWallOverlapToleranceM, nameof(HvacWallOverlapToleranceM));
@@ -2726,6 +3206,12 @@ namespace PointCloudEngine.Classification
                 throw new InvalidOperationException($"{nameof(WindowMaxHeightM)} must be finite and >= {nameof(WindowMinHeightM)}.");
             if (!float.IsFinite(WindowStrongColorMaxHeightM) || WindowStrongColorMaxHeightM < WindowMaxHeightM)
                 throw new InvalidOperationException($"{nameof(WindowStrongColorMaxHeightM)} must be finite and >= {nameof(WindowMaxHeightM)}.");
+            RequirePositive(WindowMaxSegmentAreaM2, nameof(WindowMaxSegmentAreaM2));
+            if (!float.IsFinite(WindowStrongColorMaxSegmentAreaM2) || WindowStrongColorMaxSegmentAreaM2 < WindowMaxSegmentAreaM2)
+                throw new InvalidOperationException($"{nameof(WindowStrongColorMaxSegmentAreaM2)} must be finite and >= {nameof(WindowMaxSegmentAreaM2)}.");
+            RequireFinite(WindowStrongColorMaxLuminance, nameof(WindowStrongColorMaxLuminance));
+            RequireFinite(WindowStrongColorMinBlueShift, nameof(WindowStrongColorMinBlueShift));
+            RequireFinite(WindowStrongColorMinAverageContrast, nameof(WindowStrongColorMinAverageContrast));
             RequireUnitInterval(WindowColorSurfaceMinPlanarity, nameof(WindowColorSurfaceMinPlanarity));
             RequireUnitInterval(WindowColorSurfaceMaxLinearity, nameof(WindowColorSurfaceMaxLinearity));
             RequirePositive(DoorMinHeightM, nameof(DoorMinHeightM));
@@ -2741,6 +3227,8 @@ namespace PointCloudEngine.Classification
             RequirePositive(WindowNeighborMinWidthM, nameof(WindowNeighborMinWidthM));
             RequirePositive(WindowNeighborMinAreaM2, nameof(WindowNeighborMinAreaM2));
             RequirePositive(WindowNeighborMaxFrameThicknessM, nameof(WindowNeighborMaxFrameThicknessM));
+            RequirePositive(WindowInstanceGroupMaxGapM, nameof(WindowInstanceGroupMaxGapM));
+            RequirePositive(WindowInstanceMinPromoteScore, nameof(WindowInstanceMinPromoteScore));
 
             return this;
         }
@@ -2850,6 +3338,7 @@ namespace PointCloudEngine.Classification
                 DoorPanelMinWidthM = Classification.StructuralContext.DoorPanelMinWidthM,
                 DoorPanelMaxWidthM = Classification.StructuralContext.DoorPanelMaxWidthM,
                 DoorPanelMaxThicknessM = Classification.StructuralContext.DoorPanelMaxThicknessM,
+                DoorPanelMaxFloorGapM = Classification.StructuralContext.DoorPanelMaxFloorGapM,
                 ColumnMinHeightM = Classification.StructuralContext.ColumnMinHeightM,
                 ColumnMinSpanRatio = Classification.StructuralContext.ColumnMinSpanRatio,
                 ColumnFinalMinSpanRatio = Classification.StructuralContext.ColumnFinalMinSpanRatio,
@@ -2871,6 +3360,7 @@ namespace PointCloudEngine.Classification
                 ConnectedFinishHorizontalMinMiddleExtentM = Classification.StructuralContext.ConnectedFinishHorizontalMinMiddleExtentM,
                 ConnectedFinishVerticalMaxAbsNormalZ = Classification.StructuralContext.ConnectedFinishVerticalMaxAbsNormalZ,
                 ConnectedFinishVerticalMinHeightM = Classification.StructuralContext.ConnectedFinishVerticalMinHeightM,
+                ConnectedFinishVerticalMinTopAboveFloorM = Classification.StructuralContext.ConnectedFinishVerticalMinTopAboveFloorM,
                 ConnectedFinishVerticalMinLongExtentM = Classification.StructuralContext.ConnectedFinishVerticalMinLongExtentM,
                 BeamMaxCeilingDistanceM = Classification.Beam.MaxCeilingDistanceM,
                 BeamMinLengthM = Classification.Beam.MinLengthM,
@@ -2890,6 +3380,11 @@ namespace PointCloudEngine.Classification
                 WindowMinHeightM = Classification.DoorWindowReview.WindowMinHeightM,
                 WindowMaxHeightM = Classification.DoorWindowReview.WindowMaxHeightM,
                 WindowStrongColorMaxHeightM = Classification.DoorWindowReview.WindowStrongColorMaxHeightM,
+                WindowMaxSegmentAreaM2 = Classification.DoorWindowReview.WindowMaxSegmentAreaM2,
+                WindowStrongColorMaxSegmentAreaM2 = Classification.DoorWindowReview.WindowStrongColorMaxSegmentAreaM2,
+                WindowStrongColorMaxLuminance = Classification.DoorWindowReview.WindowStrongColorMaxLuminance,
+                WindowStrongColorMinBlueShift = Classification.DoorWindowReview.WindowStrongColorMinBlueShift,
+                WindowStrongColorMinAverageContrast = Classification.DoorWindowReview.WindowStrongColorMinAverageContrast,
                 WindowColorSurfaceMinPlanarity = Classification.DoorWindowReview.WindowColorSurfaceMinPlanarity,
                 WindowColorSurfaceMaxLinearity = Classification.DoorWindowReview.WindowColorSurfaceMaxLinearity,
                 DoorMinHeightM = Classification.DoorWindowReview.DoorMinHeightM,
@@ -2903,7 +3398,9 @@ namespace PointCloudEngine.Classification
                 WindowNeighborMinHeightM = Classification.DoorWindowReview.WindowNeighborMinHeightM,
                 WindowNeighborMinWidthM = Classification.DoorWindowReview.WindowNeighborMinWidthM,
                 WindowNeighborMinAreaM2 = Classification.DoorWindowReview.WindowNeighborMinAreaM2,
-                WindowNeighborMaxFrameThicknessM = Classification.DoorWindowReview.WindowNeighborMaxFrameThicknessM
+                WindowNeighborMaxFrameThicknessM = Classification.DoorWindowReview.WindowNeighborMaxFrameThicknessM,
+                WindowInstanceGroupMaxGapM = Classification.DoorWindowReview.WindowInstanceGroupMaxGapM,
+                WindowInstanceMinPromoteScore = Classification.DoorWindowReview.WindowInstanceMinPromoteScore
             };
         }
     }
@@ -2952,7 +3449,12 @@ namespace PointCloudEngine.Classification
         public float WindowMinHeightM { get; set; } = 0.4f;
         public float WindowMaxHeightM { get; set; } = 2.0f;
         public float WindowStrongColorMaxHeightM { get; set; } = 2.4f;
-        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.6f;
+        public float WindowMaxSegmentAreaM2 { get; set; } = 5.0f;
+        public float WindowStrongColorMaxSegmentAreaM2 { get; set; } = 7.0f;
+        public float WindowStrongColorMaxLuminance { get; set; } = 130.0f;
+        public float WindowStrongColorMinBlueShift { get; set; } = 8.0f;
+        public float WindowStrongColorMinAverageContrast { get; set; } = 35.0f;
+        public float WindowColorSurfaceMinPlanarity { get; set; } = 0.5f;
         public float WindowColorSurfaceMaxLinearity { get; set; } = 0.5f;
         public float DoorMinHeightM { get; set; } = 1.7f;
         public float OpeningWallAssociationM { get; set; } = 0.15f;
@@ -2966,6 +3468,8 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMinWidthM { get; set; } = 0.4f;
         public float WindowNeighborMinAreaM2 { get; set; } = 0.5f;
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
+        public float WindowInstanceGroupMaxGapM { get; set; } = 0.35f;
+        public float WindowInstanceMinPromoteScore { get; set; } = 45.0f;
     }
 
     public sealed class HvacCandidateRuleConfig
@@ -3036,6 +3540,7 @@ namespace PointCloudEngine.Classification
         public float DoorPanelMinWidthM { get; set; } = 0.25f;
         public float DoorPanelMaxWidthM { get; set; } = 1.4f;
         public float DoorPanelMaxThicknessM { get; set; } = 0.35f;
+        public float DoorPanelMaxFloorGapM { get; set; } = 0.2f;
         public float ColumnMinHeightM { get; set; } = 1.6f;
         public float ColumnMinSpanRatio { get; set; } = 0.65f;
         public float ColumnFinalMinSpanRatio { get; set; } = 0.82f;
@@ -3057,6 +3562,7 @@ namespace PointCloudEngine.Classification
         public float ConnectedFinishHorizontalMinMiddleExtentM { get; set; } = 0.08f;
         public float ConnectedFinishVerticalMaxAbsNormalZ { get; set; } = 0.45f;
         public float ConnectedFinishVerticalMinHeightM { get; set; } = 0.35f;
+        public float ConnectedFinishVerticalMinTopAboveFloorM { get; set; } = 1.0f;
         public float ConnectedFinishVerticalMinLongExtentM { get; set; } = 0.75f;
     }
 

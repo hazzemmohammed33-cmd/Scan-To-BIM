@@ -98,6 +98,7 @@ classification:
     door_panel_min_width_m: 0.60
     door_panel_max_width_m: 1.40
     door_panel_max_thickness_m: 0.35
+    door_panel_max_floor_gap_m: 0.20
     column_min_height_m: 1.60
     column_min_span_ratio: 0.65
     column_final_min_span_ratio: 0.82
@@ -119,6 +120,7 @@ classification:
     connected_finish_horizontal_min_middle_extent_m: 0.08
     connected_finish_vertical_max_abs_normal_z: 0.45
     connected_finish_vertical_min_height_m: 0.35
+    connected_finish_vertical_min_top_above_floor_m: 1.00
     connected_finish_vertical_min_long_extent_m: 0.75
   beam:
     max_ceiling_distance_m: 0.75
@@ -144,7 +146,12 @@ classification:
     window_min_height_m: 0.4
     window_max_height_m: 2.0
     window_strong_color_max_height_m: 2.4
-    window_color_surface_min_planarity: 0.60
+    window_max_segment_area_m2: 5.00
+    window_strong_color_max_segment_area_m2: 7.00
+    window_strong_color_max_luminance: 130.0
+    window_strong_color_min_blue_shift: 8.0
+    window_strong_color_min_average_contrast: 35.0
+    window_color_surface_min_planarity: 0.50
     window_color_surface_max_linearity: 0.50
     door_min_height_m: 1.7
     opening_wall_association_m: 0.15
@@ -158,6 +165,8 @@ classification:
     window_neighbor_min_width_m: 0.40
     window_neighbor_min_area_m2: 0.50
     window_neighbor_max_frame_thickness_m: 0.22
+    window_instance_group_max_gap_m: 0.35
+    window_instance_min_promote_score: 45.0
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]
     opening_review: [255, 190, 40]

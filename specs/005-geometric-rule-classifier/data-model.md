@@ -176,17 +176,27 @@ Validation:
 - Column-like candidates require slender vertical geometry, floor-to-ceiling span evidence, and between-finish, adjacent-finish, or room-boundary support before emitting `FinishSurfaceCandidate`; active `Column` output is retired.
 - Low, flat, short, or furniture-like horizontal patches must be rejected from `HvacCandidate` before MEP fitting unless independent pipe/duct evidence exists.
 - Beam-like candidates emit `FinishSurfaceCandidate` when visible finish-surface evidence passes; active `Beam` and generic beam-like review output are retired.
-- Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates remain review-only until layout opening detection validates final `Door`; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
+- Door/window-like candidates must be vertical and finish-plane-associated. Door-like candidates emit `Door` when deterministic door geometry, color/depth evidence, and floor-contact guards pass; strong window candidates may emit `Window` when plausible dimensions plus RGB spread/glass-frame evidence and finish-plane association are present. Horizontal furniture-like planes cannot be assigned door/window labels.
 - Strong-color window candidates may use an extended 2.40 m height cap when cool/dark or high-contrast RGB evidence is present and width/sill/finish-plane constraints pass.
-- Window-neighbor promoted candidates must satisfy minimum visible width and area gates so thin painted finish strips near a window are not labeled `Window`.
-- Direct color-based window candidates must satisfy planar surface-shape gates so low-planarity/high-linearity paint or finish strips are not labeled `Window`.
-- Door-panel boundary review candidates must be thin, near-floor, color-distinct vertical panels with plausible door dimensions and room-boundary or nearby-finish support; they emit `DoorOpeningReview` before generic finish-surface promotion.
-- Door-like and door-panel-like candidates require at least 0.60 m width before emitting `DoorOpeningReview`.
-- Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture.
+- Window-neighbor promoted candidates must satisfy minimum visible width plus minimum and maximum area gates so thin painted finish strips and room-scale mixed wall/window segments near a window are not labeled `Window`.
+- Direct color-based window candidates must satisfy planar surface-shape and maximum-area gates so noisy but plausible glass/frame panes can pass while low-planarity/high-linearity paint or room-scale mixed wall/window segments are not labeled `Window`.
+- Window instance consolidation groups close window-classified or window-plausible fragments so one physical window emits one primary `Window` role. Visually valid secondary close fragments can remain `Window` labels with shared instance evidence; physical counts use distinct `window_instance_id` values.
+- Large direct color-based window candidates may exceed the generic 5.00 m2 cap only when the average RGB itself is glass-like: cool/dark, blue-shifted, or high-contrast. Fallback window recovery must combine that average-color evidence with RGB spread/range/contrast instead of using RGB variation alone.
+- Secondary window fragments are not standalone window candidates. They are attached after primary instance selection when they are nearby, skinny, glass-colored, and RGB-textured enough to represent top/continuation panes.
+- Door-panel boundary candidates must be thin, floor-adjacent, color-distinct vertical panels with plausible door dimensions and room-boundary or nearby-finish support; they emit `Door` before generic finish-surface promotion.
+- Door-like and door-panel-like candidates require at least 0.60 m width and door-panel-like candidates require bottom gap <= `door_panel_max_floor_gap_m` before emitting `Door`.
+- Connected finish recovery uses aggregate finish assembly area as support only after the fragment passes finish-compatible horizontal/vertical strip geometry; aggregate area alone cannot promote arbitrary clutter or furniture. Vertical strip recovery also requires the candidate top to reach the configured minimum height above the floor.
 - Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.
 - Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged finish/window/ceiling shells are never colored as ceiling.
 - Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `FinishSurface` and `FinishSurfaceCandidate` may share the same inspection color while retaining distinct labels and promotion states.
 - Inspection-only window hints in mixed segments must apply a sill-height guard so low floor-adjacent strips are not colored as `Window`.
+
+Window instance evidence fields in `context_evidence`:
+
+- `window_instance_id`: stable identifier for the selected physical window instance.
+- `window_instance_role`: `primary`, `secondary_fragment`, or `outside_selected_group`.
+- `window_instance_member_ids`: segment IDs grouped into the same physical window instance.
+- `window_instance_score`: numeric consolidation score used to choose or promote the primary window segment.
 
 ## Finish/Structural Context Record
 
@@ -241,7 +251,7 @@ Validation:
 - Ceiling candidate routing must reject vertical orientation before any ceiling-height shortcut can apply.
 - Mixed-orientation context must record why an over-merged segment was split or blocked from ceiling routing, including vertical-depth ratio or ceiling point-purity when available.
 - Column-like context must record span ratio and finish/boundary support mode when a slender vertical element is routed to `FinishSurfaceCandidate` or review.
-- Door/opening review may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` is not emitted.
+- Door routing may reuse narrow vertical panel features that are cable-tray-like in shape, but `CableTray` is not emitted.
 - HVAC candidate routing must reject low horizontal furniture/floor-like patches before pipe/duct fitting.
 - HVAC candidates must be close to the detected ceiling level; below-ceiling-service-band rejects emit `Clutter` with `ceiling_distance_m` evidence.
 - `wall_clearance_m` is retained as the historical field name and is required when rejecting or downgrading a finish-adjacent `HvacCandidate`.
