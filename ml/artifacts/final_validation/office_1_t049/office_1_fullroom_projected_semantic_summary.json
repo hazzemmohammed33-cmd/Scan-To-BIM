@@ -1,0 +1,13 @@
+{
+  "input_room": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\Test Data Stanford for RandLA\\Stanford Scene from Noran\\office_1.txt",
+  "colored_xyz": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\.tmp\\t049_final_run\\office_1_semantic_labels.xyz",
+  "output_xyz": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\.tmp\\t049_final_run\\office_1_fullroom_projected_semantic.xyz",
+  "point_count": 884955,
+  "reduced_point_count": 10318,
+  "nearest_distance_stats": {
+    "min": 0.0,
+    "max": 0.7131409964186629,
+    "mean": 0.06319537451371228,
+    "p95": 0.2102250757885239
+  }
+}
