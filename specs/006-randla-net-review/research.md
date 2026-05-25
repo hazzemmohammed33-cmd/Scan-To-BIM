@@ -79,3 +79,27 @@
 **Alternatives considered**:
 - Update only code and leave the old docs in place: rejected because it creates operator and reviewer confusion.
 - Keep 006 as a pure review artifact separate from implementation planning: rejected because the user asked for the review and pipeline plan to be integrated in one feature package.
+
+## Decision: Keep the custom bridge path separate from upstream S3DIS and the C++ helper-module path
+
+**Rationale**: The custom bridge was implemented specifically to validate the available checkpoint and the existing pipeline seam without taking on the heavier dependency and build burden of the upstream helper modules or switching the entire workflow to the original S3DIS preprocessing path.
+
+**Alternatives considered**:
+- Start with the official helper-module build path: rejected because it adds operational friction before the checkpoint and pipeline seam were even validated.
+- Switch implementation to the upstream S3DIS workflow: rejected because it would bypass the custom bridge path the feature was explicitly asked to keep.
+
+## Decision: Use multi-block room coverage before treating worker integration as meaningful validation
+
+**Rationale**: Single-block inference proved checkpoint compatibility, but it covered only a small fraction of the room. Multi-block coverage was necessary before the worker response and segment aggregation could be judged meaningfully in the real pipeline.
+
+**Alternatives considered**:
+- Expose the single-block path immediately through the worker: rejected as too misleading for room-wide evaluation.
+- Require 100% coverage before any worker validation: rejected because it would delay seam validation and increase debugging complexity too early.
+
+## Decision: Treat RGB-enabled C# export as a prerequisite for true end-to-end validation
+
+**Rationale**: The custom TF1 bridge expects `XYZRGB` input for the validated path. End-to-end phase-7 validation therefore required carrying RGB through point loading, density reduction, scene export, and worker consumption rather than staying geometry-only.
+
+**Alternatives considered**:
+- Keep the C# export geometry-only and test only the placeholder backend: rejected because it would not validate the learned path that was actually implemented.
+- Delay RGB support until after all worker work was finished: rejected because it would leave the end-to-end seam unproven.

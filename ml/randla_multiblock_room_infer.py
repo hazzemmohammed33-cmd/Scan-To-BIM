@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,43 @@ DEFAULT_CENTER_VOXEL_SIZE = 1.0
 DEFAULT_MAX_BLOCKS = 16
 DEFAULT_COVERAGE_TARGET = 0.60
 DEFAULT_MIN_NEW_POINTS = 2048
+DEFAULT_PROFILE_NAME = "balanced"
+
+
+@dataclass(frozen=True)
+class MultiBlockProfile:
+    name: str
+    coverage_target: float
+    max_blocks: int
+    center_voxel_size: float
+    min_new_points: int
+
+
+PROFILE_FAST = MultiBlockProfile(
+    name="fast",
+    coverage_target=0.40,
+    max_blocks=8,
+    center_voxel_size=1.50,
+    min_new_points=4096,
+)
+PROFILE_BALANCED = MultiBlockProfile(
+    name="balanced",
+    coverage_target=DEFAULT_COVERAGE_TARGET,
+    max_blocks=DEFAULT_MAX_BLOCKS,
+    center_voxel_size=DEFAULT_CENTER_VOXEL_SIZE,
+    min_new_points=DEFAULT_MIN_NEW_POINTS,
+)
+PROFILE_DEEP = MultiBlockProfile(
+    name="deep",
+    coverage_target=0.80,
+    max_blocks=24,
+    center_voxel_size=0.75,
+    min_new_points=1024,
+)
+MULTIBLOCK_PROFILES: dict[str, MultiBlockProfile] = {
+    profile.name: profile
+    for profile in (PROFILE_FAST, PROFILE_BALANCED, PROFILE_DEEP)
+}
 
 
 @dataclass(frozen=True)
@@ -81,6 +119,35 @@ class SelectedBlock:
     coverage_ratio_after: float
     candidate: CandidateBlock
     hierarchy: Phase3Hierarchy
+
+
+def _resolve_profile_settings(
+    profile_name: str,
+    coverage_target: float | None,
+    max_blocks: int | None,
+    center_voxel_size: float | None,
+    min_new_points: int | None,
+) -> tuple[MultiBlockProfile, dict[str, Any]]:
+    try:
+        profile = MULTIBLOCK_PROFILES[profile_name]
+    except KeyError as exc:
+        allowed = ", ".join(sorted(MULTIBLOCK_PROFILES))
+        raise ValueError(f"profile must be one of: {allowed}.") from exc
+
+    resolved = {
+        "profile": profile.name,
+        "coverage_target": profile.coverage_target if coverage_target is None else coverage_target,
+        "max_blocks": profile.max_blocks if max_blocks is None else max_blocks,
+        "center_voxel_size": profile.center_voxel_size if center_voxel_size is None else center_voxel_size,
+        "min_new_points": profile.min_new_points if min_new_points is None else min_new_points,
+        "overrides": {
+            "coverage_target": coverage_target is not None,
+            "max_blocks": max_blocks is not None,
+            "center_voxel_size": center_voxel_size is not None,
+            "min_new_points": min_new_points is not None,
+        },
+    }
+    return profile, resolved
 
 
 def _choose_bbox_center_index(room: StrictRoomTensor, prepared: PreparedFeatureTensor) -> int:
@@ -385,6 +452,8 @@ def _summarize_multiblock_phase4(
     merged: dict[str, np.ndarray],
     selection_summary: dict[str, Any],
     inference_summary: dict[str, Any],
+    profile_settings: dict[str, Any],
+    duration_seconds: float,
 ) -> dict[str, Any]:
     coverage_ratio = float(merged["original_point_indices"].shape[0] / room_point_count)
     unique_labels, counts = np.unique(merged["class_ids"], return_counts=True)
@@ -395,6 +464,8 @@ def _summarize_multiblock_phase4(
         "room_point_count": room_point_count,
         "prediction_count": int(merged["original_point_indices"].shape[0]),
         "coverage_ratio": coverage_ratio,
+        "profile_settings": profile_settings,
+        "duration_seconds": duration_seconds,
         "selected_block_count": selection_summary["selected_block_count"],
         "candidate_block_count": selection_summary["candidate_block_count"],
         "confidence_stats": {
@@ -425,10 +496,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-points", type=int, default=DEFAULT_NUM_POINTS)
     parser.add_argument("--k-neighbors", type=int, default=DEFAULT_K_NEIGHBORS)
     parser.add_argument("--sub-sampling-ratio", type=str, default="4,4,4,4,2")
-    parser.add_argument("--center-voxel-size", type=float, default=DEFAULT_CENTER_VOXEL_SIZE)
-    parser.add_argument("--max-blocks", type=int, default=DEFAULT_MAX_BLOCKS)
-    parser.add_argument("--coverage-target", type=float, default=DEFAULT_COVERAGE_TARGET)
-    parser.add_argument("--min-new-points", type=int, default=DEFAULT_MIN_NEW_POINTS)
+    parser.add_argument(
+        "--profile",
+        choices=tuple(sorted(MULTIBLOCK_PROFILES)),
+        default=DEFAULT_PROFILE_NAME,
+    )
+    parser.add_argument("--center-voxel-size", type=float, default=None)
+    parser.add_argument("--max-blocks", type=int, default=None)
+    parser.add_argument("--coverage-target", type=float, default=None)
+    parser.add_argument("--min-new-points", type=int, default=None)
     parser.add_argument("--label-space", default="s3dis13")
     parser.add_argument("--merged-phase4-outputs", type=Path, required=True)
     parser.add_argument("--run-summary-json", type=Path, required=True)
@@ -453,6 +529,15 @@ def _parse_ratio_text(raw: str) -> tuple[int, ...]:
 def main() -> int:
     parser = _build_arg_parser()
     args = parser.parse_args()
+    started_at = time.perf_counter()
+
+    _, profile_settings = _resolve_profile_settings(
+        profile_name=args.profile,
+        coverage_target=args.coverage_target,
+        max_blocks=args.max_blocks,
+        center_voxel_size=args.center_voxel_size,
+        min_new_points=args.min_new_points,
+    )
 
     config = Phase3Config(
         num_points=args.num_points,
@@ -467,10 +552,10 @@ def main() -> int:
         room=room,
         prepared=prepared,
         config=config,
-        voxel_size=args.center_voxel_size,
-        max_blocks=args.max_blocks,
-        coverage_target=args.coverage_target,
-        min_new_points=args.min_new_points,
+        voxel_size=float(profile_settings["center_voxel_size"]),
+        max_blocks=int(profile_settings["max_blocks"]),
+        coverage_target=float(profile_settings["coverage_target"]),
+        min_new_points=int(profile_settings["min_new_points"]),
     )
 
     probability_sum, vote_counts, inference_summary = _run_multiblock_inference(
@@ -488,6 +573,8 @@ def main() -> int:
         merged=merged,
         selection_summary=selection_summary,
         inference_summary=inference_summary,
+        profile_settings=profile_settings,
+        duration_seconds=float(time.perf_counter() - started_at),
     )
     run_summary_path = _write_phase4_json(args.run_summary_json, run_summary)
 

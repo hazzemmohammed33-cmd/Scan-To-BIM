@@ -57,10 +57,12 @@ Each `predictions` entry contains:
 
 ## Current Implementation Note
 
-The current repository implementation already uses this scene-level contract, validates
-the TensorFlow checkpoint bundle, and returns merged point predictions with checkpoint
-identity. The prediction backend is still an experimental geometry-only bridge until
-the local TensorFlow runtime is installed.
+The current repository implementation already uses this scene-level contract,
+validates the TensorFlow checkpoint bundle, and returns merged point
+predictions with checkpoint identity. The validated path now includes the
+custom TF1 XYZRGB bridge, RGB-backed C# scene export, and multi-block room
+coverage. Geometry-only execution remains a supported downgrade mode when RGB is
+absent, not the only learned-path implementation.
 
 ## Failure Semantics
 

@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "checkpoint_area": "Area_1",
+  "checkpoint_snapshot": "snap-26001",
+  "checkpoint_format": "tensorflow_checkpoint",
+  "rgb_supported": true,
+  "backend": "custom_tf1_xyzrgb_bridge",
+  "detail": "validated TensorFlow checkpoint bundle; custom TF1 XYZRGB bridge is selected and expects an RGB-backed scene bundle before request-time offline multi-block inference"
+}

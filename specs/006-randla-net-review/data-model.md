@@ -86,11 +86,14 @@ Fields:
 - `schema_version` (string)
 - `label_space` (string)
 - `point_count` (int)
+- `checkpoint_area` (string)
+- `checkpoint_snapshot` (string)
 - `chunked_internally` (bool)
 - `predictions` (list of `RandLaPointPrediction`)
 
 Validation:
 - `point_count` must match the scene bundle point count.
+- `checkpoint_area` and `checkpoint_snapshot` must identify the model bundle used for the response.
 - If `chunked_internally=true`, the response must still be merged back into one prediction set keyed by the original reduced-cloud point indices.
 - Missing point indices are allowed only if the response is explicitly partial and the aggregation layer treats that as reduced coverage.
 
@@ -104,10 +107,13 @@ Fields:
 - `checkpoint_snapshot` (string)
 - `checkpoint_format` (string)
 - `rgb_supported` (bool)
+- `backend` (string, optional)
+- `detail` (string, optional)
 
 Validation:
 - Healthy status requires a complete checkpoint bundle and successful model load.
 - Reported checkpoint identity must match the configured or auto-resolved bundle.
+- `backend`, when present, must identify which worker path is active.
 
 ## SegmentSemanticVote
 

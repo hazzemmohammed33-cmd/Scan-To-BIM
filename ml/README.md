@@ -35,7 +35,7 @@ Current implementation note:
 
 - the worker validates the TensorFlow checkpoint bundle we have on disk
 - checkpoint identity is surfaced in health output and final classification artifacts
-- the worker now supports both the fallback `experimental_geometry_bridge` and the learned `custom_tf1_xyzrgb_bridge`
+- the worker now supports both the validated learned `custom_tf1_xyzrgb_bridge` and the explicit fallback `experimental_geometry_bridge`
 - the C# scene export can now emit `scene.rgb.csv` plus `rgb_available=true` metadata when the reduced cloud carries RGB
 
 ## Scan-quality preflight
@@ -43,6 +43,15 @@ Current implementation note:
 `scan_quality_preflight.py` is the active T2 quality gate for semantic handoff paths. The C# runner invokes it after Stage 1 density reduction against the persisted `*_reduced.xyz` artifact when classification or model export needs `preflight.json`. Structural-only C# runs skip this Python dependency.
 
 The script computes floor/ceiling Z-bands from a 2 cm smoothed Z histogram plus point-density and DOC metrics, then writes `*_preflight.json`. DOC is reported as p50/p10 over local 3D voxel-subvolume occupancy scores, not XY-column vertical-span ratios.
+
+Threshold profiles:
+
+- `config/scan_quality_thresholds.yaml`
+  - strict shared default
+  - intended for production-oriented gating
+- `config/scan_quality_thresholds_evaluation.yaml`
+  - learned-evaluation profile
+  - keeps the same DOC gate but relaxes the p10 density floor for RandLA experimentation on validated indoor rooms such as `office_1`
 
 Manual smoke test:
 
@@ -54,6 +63,15 @@ python .\ml\scan_quality_preflight.py `
 ```
 
 The script exits non-zero with a clear `preflight failed:` message when Z-bands are invalid, p10 density is below `pd_pts_per_m3_p10_min`, or p10 DOC is below `doc_p10_min`. Degenerate Z-band cases do not synthesize fallback floor/ceiling bands.
+
+Evaluation-profile example:
+
+```powershell
+python .\ml\scan_quality_preflight.py `
+  --input .\Test Data Stanford for RandLA\Stanford Scene from Noran\office_1.txt `
+  --output .\.tmp\t040\office_1_preflight_eval.json `
+  --thresholds .\config\scan_quality_thresholds_evaluation.yaml
+```
 
 ## Interop contract (C# <-> sidecar)
 
@@ -290,7 +308,7 @@ What this does not implement yet:
 - C++ helper modules
 - hierarchical RandLA feed construction
 - live TensorFlow checkpoint inference
-- replacement of the current `experimental_geometry_bridge` backend
+- direct worker integration from the standalone phase-1/phase-2 module by itself
 
 Manual contract check against the local `office_1.txt` room:
 
@@ -448,17 +466,48 @@ C:\Users\KTS\miniconda3\Scripts\conda.exe run -n randla-tf1 python .\ml\randla_m
   --run-summary-json ".\ml\artifacts\office_1_multiblock_run_summary.json" `
   --scene-prediction-json ".\ml\artifacts\office_1_multiblock_scene_prediction.json" `
   --scene-summary-json ".\ml\artifacts\office_1_multiblock_scene_summary.json" `
-  --coverage-target 0.60 `
-  --max-blocks 16 `
+  --profile balanced `
   --pretty
 ```
 
-Tunable controls:
+Coverage presets:
+
+- `fast`
+  - `coverage_target=0.40`
+  - `max_blocks=8`
+  - `center_voxel_size=1.50`
+  - `min_new_points=4096`
+- `balanced`
+  - `coverage_target=0.60`
+  - `max_blocks=16`
+  - `center_voxel_size=1.00`
+  - `min_new_points=2048`
+  - current recommended default for the worker
+- `deep`
+  - `coverage_target=0.80`
+  - `max_blocks=24`
+  - `center_voxel_size=0.75`
+  - `min_new_points=1024`
+
+`office_1` benchmark summary from `.tmp/t041/office_1_profile_matrix.json`:
+
+- `fast`: about `37.01%` coverage in `22.03s` with `8` selected blocks
+- `balanced`: about `62.27%` coverage in `28.14s` with `14` selected blocks
+- `deep`: about `82.38%` coverage in `35.42s` with `20` selected blocks
+
+Why `balanced` is the default:
+
+- it adds about `25` extra coverage points over `fast` with only about `6` extra seconds on `office_1`
+- it avoids the steeper runtime and overlap cost of `deep`
+- it is the best general-purpose tradeoff for the current reduced-scene workflow
+
+Optional explicit overrides:
 
 - `--center-voxel-size` controls how densely candidate centers are generated
 - `--max-blocks` limits total block count
 - `--coverage-target` stops selection once enough unique room points are covered
 - `--min-new-points` rejects blocks that add too little new coverage
+- explicit numeric overrides win over the chosen `--profile`
 
 ## Phase 6 sidecar backend
 
@@ -473,15 +522,21 @@ Select the custom backend with:
 $env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
 $env:RANDLA_TF1_CONDA_EXE="C:\Users\KTS\miniconda3\Scripts\conda.exe"
 $env:RANDLA_TF1_ENV_NAME="randla-tf1"
+$env:RANDLA_MULTIBLOCK_PROFILE="balanced"
 ```
 
 Optional multi-block tuning:
 
 ```powershell
-$env:RANDLA_MULTIBLOCK_COVERAGE_TARGET="0.60"
-$env:RANDLA_MULTIBLOCK_MAX_BLOCKS="16"
-$env:RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE="1.0"
-$env:RANDLA_MULTIBLOCK_MIN_NEW_POINTS="2048"
+$env:RANDLA_MULTIBLOCK_PROFILE="fast"
+# or:
+$env:RANDLA_MULTIBLOCK_PROFILE="deep"
+#
+# Explicit numeric overrides still win over the selected profile:
+$env:RANDLA_MULTIBLOCK_COVERAGE_TARGET="0.65"
+$env:RANDLA_MULTIBLOCK_MAX_BLOCKS="18"
+$env:RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE="0.90"
+$env:RANDLA_MULTIBLOCK_MIN_NEW_POINTS="1536"
 ```
 
 Important current limitation:

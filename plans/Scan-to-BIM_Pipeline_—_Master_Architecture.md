@@ -55,10 +55,12 @@ The worker reports:
 
 ### Current Backend Status
 
-The repository currently ships a checkpoint-aware experimental bridge. It validates
-the TensorFlow checkpoint bundle and preserves the full scene-level contract, but
-the point-labeling backend is still geometry-only until a compatible TensorFlow
-runtime is installed on the workstation.
+The repository now ships a validated learned RandLA bridge.
+
+- `custom_tf1_xyzrgb_bridge` is the active learned backend when selected
+- it runs the TF1 checkpoint through the custom multi-block XYZRGB path
+- it requires an RGB-backed scene bundle
+- `experimental_geometry_bridge` remains available only as an explicit geometry-based fallback backend
 
 ## Segment Aggregation Rules
 

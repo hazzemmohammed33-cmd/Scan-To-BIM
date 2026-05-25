@@ -1,11 +1,10 @@
 """
-Experimental RandLA-style worker.
+Local RandLA worker.
 
-This worker validates the TensorFlow checkpoint bundle shape we currently have on
-disk and exposes the scene-level request/response contract expected by the C#
-pipeline. Until a local TensorFlow 1.x runtime is installed, prediction falls
-back to a geometry-only point-labeling bridge that preserves the same scene-level
-identity, chunking, health, and checkpoint metadata contracts.
+This worker validates the configured TensorFlow checkpoint bundle and exposes the
+scene-level request/response contract expected by the C# pipeline. The validated
+learned path is `custom_tf1_xyzrgb_bridge`, while `experimental_geometry_bridge`
+remains available as an explicit geometry-based fallback backend.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ import json
 import math
 import os
 import subprocess
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -35,6 +35,7 @@ MULTIBLOCK_COVERAGE_TARGET_ENV = "RANDLA_MULTIBLOCK_COVERAGE_TARGET"
 MULTIBLOCK_MAX_BLOCKS_ENV = "RANDLA_MULTIBLOCK_MAX_BLOCKS"
 MULTIBLOCK_CENTER_VOXEL_SIZE_ENV = "RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE"
 MULTIBLOCK_MIN_NEW_POINTS_ENV = "RANDLA_MULTIBLOCK_MIN_NEW_POINTS"
+MULTIBLOCK_PROFILE_ENV = "RANDLA_MULTIBLOCK_PROFILE"
 
 DEFAULT_CHECKPOINT_ROOT = Path("Trained Model") / "RandLA-Net"
 DEFAULT_CHECKPOINT_AREA = "Area_1"
@@ -43,10 +44,7 @@ DEFAULT_MAX_POINTS_PER_PASS = 120000
 DEFAULT_BACKEND = "experimental_geometry_bridge"
 DEFAULT_TF1_CONDA_EXE = Path(r"C:\Users\KTS\miniconda3\Scripts\conda.exe")
 DEFAULT_TF1_ENV_NAME = "randla-tf1"
-DEFAULT_MULTIBLOCK_COVERAGE_TARGET = 0.60
-DEFAULT_MULTIBLOCK_MAX_BLOCKS = 16
-DEFAULT_MULTIBLOCK_CENTER_VOXEL_SIZE = 1.0
-DEFAULT_MULTIBLOCK_MIN_NEW_POINTS = 2048
+DEFAULT_MULTIBLOCK_PROFILE = "balanced"
 
 
 @dataclass(frozen=True)
@@ -70,7 +68,6 @@ class PredictRandLaRequest(BaseModel):
     checkpoint_area: Optional[str] = Field(default=None)
 
 
-app = FastAPI(title="RandLA experimental worker")
 _checkpoint_bundle: Optional[CheckpointBundle] = None
 _health_detail: str = ""
 
@@ -111,12 +108,46 @@ def _env_float(name: str, default: float) -> float:
     return value
 
 
+def _env_optional_int(name: str) -> int | None:
+    raw = os.environ.get(name)
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer.") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be greater than 0.")
+    return value
+
+
+def _env_optional_float(name: str) -> float | None:
+    raw = os.environ.get(name)
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a float.") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise RuntimeError(f"{name} must be a finite value greater than 0.")
+    return value
+
+
 def _selected_backend() -> str:
     backend = _env_text(BACKEND_ENV, DEFAULT_BACKEND)
     allowed = {"experimental_geometry_bridge", "custom_tf1_xyzrgb_bridge"}
     if backend not in allowed:
         raise RuntimeError(f"{BACKEND_ENV} must be one of: {', '.join(sorted(allowed))}.")
     return backend
+
+
+def _selected_multiblock_profile() -> str:
+    profile = _env_text(MULTIBLOCK_PROFILE_ENV, DEFAULT_MULTIBLOCK_PROFILE)
+    allowed = {"fast", "balanced", "deep"}
+    if profile not in allowed:
+        raise RuntimeError(f"{MULTIBLOCK_PROFILE_ENV} must be one of: {', '.join(sorted(allowed))}.")
+    return profile
 
 
 def _parse_manifest(manifest_path: Path) -> str:
@@ -178,8 +209,7 @@ def _resolve_checkpoint_bundle() -> CheckpointBundle:
     )
 
 
-@app.on_event("startup")
-def startup() -> None:
+def _initialize_worker_state() -> None:
     global _checkpoint_bundle, _health_detail
     try:
         _checkpoint_bundle = _resolve_checkpoint_bundle()
@@ -191,12 +221,21 @@ def startup() -> None:
             )
         else:
             _health_detail = (
-                "validated TensorFlow checkpoint bundle; prediction backend remains "
-                "the local experimental geometry bridge until a compatible TensorFlow inference adapter is wired"
+                "validated TensorFlow checkpoint bundle; the explicit fallback backend is "
+                "experimental_geometry_bridge, which preserves the scene-level contract without learned TF1 inference"
             )
     except Exception as exc:
         _checkpoint_bundle = None
         _health_detail = str(exc)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    _initialize_worker_state()
+    yield
+
+
+app = FastAPI(title="RandLA worker", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -344,10 +383,11 @@ def _run_custom_tf1_xyzrgb_bridge(
 
     conda_exe = _env_path(TF1_CONDA_EXE_ENV, DEFAULT_TF1_CONDA_EXE)
     tf1_env = _env_text(TF1_ENV_NAME_ENV, DEFAULT_TF1_ENV_NAME)
-    coverage_target = _env_float(MULTIBLOCK_COVERAGE_TARGET_ENV, DEFAULT_MULTIBLOCK_COVERAGE_TARGET)
-    max_blocks = _env_int(MULTIBLOCK_MAX_BLOCKS_ENV, DEFAULT_MULTIBLOCK_MAX_BLOCKS)
-    center_voxel_size = _env_float(MULTIBLOCK_CENTER_VOXEL_SIZE_ENV, DEFAULT_MULTIBLOCK_CENTER_VOXEL_SIZE)
-    min_new_points = _env_int(MULTIBLOCK_MIN_NEW_POINTS_ENV, DEFAULT_MULTIBLOCK_MIN_NEW_POINTS)
+    profile = _selected_multiblock_profile()
+    coverage_target = _env_optional_float(MULTIBLOCK_COVERAGE_TARGET_ENV)
+    max_blocks = _env_optional_int(MULTIBLOCK_MAX_BLOCKS_ENV)
+    center_voxel_size = _env_optional_float(MULTIBLOCK_CENTER_VOXEL_SIZE_ENV)
+    min_new_points = _env_optional_int(MULTIBLOCK_MIN_NEW_POINTS_ENV)
     workdir = _custom_bridge_workdir(scene_dir)
 
     checkpoint_path = _checkpoint_bundle.root / _checkpoint_bundle.area / _checkpoint_bundle.snapshot
@@ -378,15 +418,17 @@ def _run_custom_tf1_xyzrgb_bridge(
         str(scene_prediction_json),
         "--scene-summary-json",
         str(scene_summary_json),
-        "--coverage-target",
-        str(coverage_target),
-        "--max-blocks",
-        str(max_blocks),
-        "--center-voxel-size",
-        str(center_voxel_size),
-        "--min-new-points",
-        str(min_new_points),
+        "--profile",
+        profile,
     ]
+    if coverage_target is not None:
+        command.extend(["--coverage-target", str(coverage_target)])
+    if max_blocks is not None:
+        command.extend(["--max-blocks", str(max_blocks)])
+    if center_voxel_size is not None:
+        command.extend(["--center-voxel-size", str(center_voxel_size)])
+    if min_new_points is not None:
+        command.extend(["--min-new-points", str(min_new_points)])
 
     try:
         result = subprocess.run(

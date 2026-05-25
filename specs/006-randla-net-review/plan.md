@@ -1,112 +1,109 @@
-# Implementation Plan: RandLA-Net Review and Experimental Pipeline Integration
+# Implementation Plan: RandLA-Net Review, Custom Bridge, and Pipeline Integration
 
-**Branch**: `006-RandLA-Net-Approach` | **Date**: 2026-05-19 | **Spec**: [spec.md](./spec.md)
+**Branch**: `006-randla-net-review` | **Date**: 2026-05-24 | **Spec**: [spec.md](./spec.md)  
 **Input**: Feature specification from `specs/006-randla-net-review/spec.md`
 
 ## Summary
 
-Integrate the RandLA-Net review findings into the real pipeline by replacing the active BIM-Net-style Tier-A path with a scene-level RandLA worker seam. The deterministic pipeline keeps density reduction, scan-quality preflight, normals, optional DBSCAN, region growing, PCA, and Tier-B fallback. The new learned path exports the reduced scene once, performs point-wise RandLA inference once per scene bundle, preserves reduced-cloud point identity, and aggregates accepted point evidence back onto existing segments.
+This feature is no longer only a proposal. The main RandLA integration path has been implemented and validated across seven phases:
 
-## Why The Review Changes The Design
+1. strict `office_1.txt` reader
+2. deterministic `XYZRGB` feature contract preparation
+3. offline RandLA hierarchical input builder
+4. offline TensorFlow 1.x checkpoint inference
+5. point-indexed scene prediction packaging
+6. worker integration behind `POST /predict_randla`
+7. RGB-enabled C# export plus end-to-end pipeline validation
 
-- The paper and review notes describe RandLA-Net as a large-scale point-wise semantic segmentation model over raw points with optional RGB, not as a per-segment voxel classifier.
-- The current learned path in [BimNetSegmentClassifier.cs](../../PointCloudEngine/Classification/BimNetSegmentClassifier.cs) converts each segment into a `96 x 96 x 96` occupancy grid and sends one request per segment. That shape is appropriate for BIM-Net, but it is the wrong seam for RandLA-Net.
-- The current pipeline already has a deterministic identity bridge available in principle: region growing produces `PointClusterId`, and the reduced cloud remains the shared point set across preflight, normals, segmentation, and classification. The missing design step is to preserve that assignment so point-wise RandLA predictions can vote back onto segments.
-- The actual RandLA assets in this repository are TensorFlow checkpoint bundles under `Trained Model/RandLA-Net/Area_1`, `Area_2`, and `Area_3`, each with `checkpoint`, `.meta`, `.index`, and `.data-*` files. That does not change the scene-level design, but it does change worker bootstrap, configuration, and health-check planning.
+The purpose of this refreshed plan is to organize the completed work and define the remaining productionization tracks in one place so the branch can be continued without relying on chat history.
 
-## Paper-Aligned Integration Rules
+## Current Status Snapshot
 
-1. The worker consumes raw point-cloud geometry, not voxel grids.
-2. The worker returns point-wise predictions aligned to reduced-cloud point identity.
-3. Large scenes may be chunked internally by the worker, but C# still reasons about one reduced-scene bundle and one merged prediction set.
-4. Random sampling, local feature aggregation, and most model-backend details stay inside the worker boundary; C# only depends on the local contract, but the worker plan must still reflect the actual TensorFlow checkpoint bundle format we have.
+### Implemented and validated
 
-## Target Workflow
+- Scene-level RandLA request path replaced the active BIM-Net per-segment voxel seam.
+- Reduced-cloud point order is the canonical identity bridge from C# to Python and back.
+- Point-to-segment assignment is preserved through region growing and reused during semantic aggregation.
+- The worker supports:
+  - `experimental_geometry_bridge`
+  - `custom_tf1_xyzrgb_bridge`
+- A custom offline bridge now supports:
+  - strict `office_1.txt` parsing
+  - deterministic `XYZRGB` feature preparation
+  - RandLA hierarchy generation
+  - TensorFlow 1.x checkpoint restore/inference
+  - multi-block room coverage
+  - worker-contract packaging
+- The C# scene export can emit `scene.xyz`, `scene.rgb.csv`, and `scene.metadata.json`.
+- End-to-end validation succeeded on `office_1` with the custom TF1 backend and RGB-enabled bundle export.
 
-1. `ReadPointCloudStage` reads the input `.xyz`.
-2. `DensityReductionStage` produces the reduced scene and persists the reduced artifact already used by preflight and later stages.
-3. `ScanQualityPreflightStage` runs only when classification is requested, exactly as today.
-4. `NormalEstimationStage`, optional `DbscanNoiseRemovalStage`, `RegionGrowingStage`, and `PcaFeatureExtractionStage` continue unchanged in purpose.
-5. `RegionGrowingStage` additionally preserves the reduced-cloud point-to-segment assignment in `PipelineContext`.
-6. `SegmentClassificationStage` exports one reduced-scene interop bundle using the existing `scene.xyz`-first contract with optional RGB sidecars.
-7. A new `RandLaSceneClassifier` posts that bundle to `ml/randla_worker.py`.
-8. The worker returns one merged set of point-wise semantic predictions keyed to reduced-cloud point identity.
-9. A new `RandLaSegmentAggregator` uses the stored point-to-segment assignment to compute deterministic segment votes.
-10. Accepted RandLA votes become final segment labels; rejected evidence falls back to `RuleBasedSegmentClassifier`.
-11. Final artifacts and logs show whether each segment came from `randla` or `tier_b`, plus enough detail to debug the choice.
+### Still open
 
-Current implementation note:
-
-- The worker seam, checkpoint validation, scene export, aggregation, and provenance path are now implemented.
-- The current worker backend is an experimental geometry-only bridge that preserves the RandLA scene contract until a compatible TensorFlow runtime is installed locally.
-
-## Files Expected to Change
-
-### C# runtime changes
-
-- `PipelineRunner/Program.cs`
-- `PointCloudEngine/Pipeline/PipelineConfig.cs`
-- `PointCloudEngine/Pipeline/PipelineContext.cs`
-- `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`
-- `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- `PointCloudEngine/Classification/SegmentClassification.cs`
-- `PointCloudEngine/Classification/BimNetLabelMapper.cs` or a new generic replacement if renaming is cleaner
-- `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`
-- `config/pipeline_runtime.yaml`
-
-### New C# files expected
-
-- `PointCloudEngine/Classification/RandLaSceneClassifier.cs`
-- `PointCloudEngine/Classification/RandLaScenePrediction.cs`
-- `PointCloudEngine/Classification/RandLaLabelMapper.cs`
-- `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`
-- `PointCloudEngine/IO/SceneInteropArtifactWriter.cs`
-
-### Python worker changes
-
-- `ml/randla_worker.py`
-- Optional helper modules in `ml/` for TensorFlow checkpoint loading, chunk merging, checkpoint discovery, or label mapping
-
-### Documentation and contract changes
-
-- `ml/POINTCLOUD_INTEROP_CONTRACT.md`
-- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- `specs/006-randla-net-review/quickstart.md`
+- default backend promotion and runtime defaults
+- worker auto-launch environment propagation strategy
+- scan-quality threshold tuning for learned evaluation runs
+- multi-block coverage tuning for broader room coverage
+- broader validation across additional rooms/scenes
+- final stale-wording cleanup in docs/config where needed
 
 ## Technical Context
 
-**Language/Version**: C# `net10.0` pipeline; local Python sidecar under `ml/`; Markdown specs and contracts  
-**Primary Dependencies**: Existing pipeline stages, `System.Net.Http`, `System.Text.Json`, current point-cloud interop contract, local RandLA worker runtime, TensorFlow-style RandLA checkpoint bundles under `Trained Model/RandLA-Net`, and whatever Python runtime is needed to load them behind the worker boundary  
-**Storage**: Reduced-scene interop bundle plus final provenance artifacts in the run output directory  
-**Testing**: `dotnet build`, worker health check, scene-export smoke test, RandLA-on run, large-scene chunk-handling smoke test when needed, worker-off Tier-B fallback run  
-**Target Platform**: Local Windows workstation, offline operation  
-**Project Type**: Mixed .NET pipeline plus local Python learned-model sidecar  
-**Performance Goals**: One scene-level learned request per run; no active per-segment voxel loop; deterministic full-run completion through Tier-B fallback; preserve one merged prediction set even when the worker internally chunks  
-**Constraints**: Current input is `.xyz`; RGB may be absent in the first pass; final labels must stay in the existing downstream vocabulary; the active pipeline must preserve reduced-cloud point identity; the worker must validate TensorFlow checkpoint bundles before reporting healthy; canonical docs must update in the same implementation change  
-**Scale/Scope**: One learned prediction set per reduced scene, segment-level aggregation over all discovered segments, no training/fine-tuning in this feature
+**Language/Version**: C# `net10.0`; Python `3.11`; TensorFlow 1.x runtime inside a dedicated Conda environment  
+**Primary Dependencies**: `.NET` `System.Net.Http`, `System.Text.Json`; Python `fastapi==0.110.0`, `pydantic`, `uvicorn`, `numpy`, `scipy` (`cKDTree`), TensorFlow 1.x-compatible runtime in `randla-tf1`  
+**Storage**: local files only; `scene.xyz`, `scene.rgb.csv`, `scene.metadata.json`, `ml/artifacts/`, `.tmp/` validation folders  
+**Testing**: `dotnet build`, Python `py_compile`, worker `GET /health`, offline phase-3/4/5 commands, multi-block inference command, end-to-end pipeline smoke runs  
+**Target Platform**: local Windows workstation with Miniconda, .NET SDK, and local file-based execution  
+**Project Type**: mixed deterministic C# pipeline plus local Python sidecar and offline helper scripts  
+**Performance Goals**: one scene-level learned request per run; deterministic fallback when learned evidence is rejected; one merged point prediction set per scene; practical local runtime on workstation hardware  
+**Constraints**: offline-safe operation; no switch to upstream S3DIS runtime path; no dependency on the C++ helper-module path; preserve existing pipeline stages and Tier-B fallback; keep generated `.tmp/` artifacts disposable  
+**Scale/Scope**: reduced scenes up to local worker limits; multi-block coverage over large rooms; segment-level aggregation over all discovered segments
 
-## Default Acceptance Rules
+## Libraries and Runtimes Used
 
-- Worker health polling stays at the current startup cadence unless runtime config changes it.
-- First-pass inference request timeout stays scene-level and configurable through runtime settings.
-- Worker readiness requires a complete TensorFlow checkpoint bundle and must report the active area and snapshot in startup or health output.
-- Segment vote acceptance starts with these defaults:
-  - minimum mapped coverage ratio: `0.60`
-  - minimum winning vote ratio: `0.50`
-  - minimum mean confidence: `0.50`
-- These values remain runtime-configurable so evaluation can tune them without changing code.
+### C# runtime
+
+- `System.Net.Http` for sidecar calls
+- `System.Text.Json` for request/response and artifact serialization
+- existing point-cloud pipeline code in `PointCloudEngine/`
+
+### Python runtime for the worker (`scan2bim`)
+
+- `fastapi`
+- `pydantic`
+- `uvicorn`
+
+### Python runtime for offline RandLA restore/inference (`randla-tf1`)
+
+- TensorFlow 1.x-compatible stack
+- `numpy`
+- `scipy`
+
+### Why two Python environments exist
+
+- `scan2bim` hosts the FastAPI worker and general sidecar utilities
+- `randla-tf1` is isolated for checkpoint restore and TF1-specific inference compatibility
+
+## System Requirements
+
+- Windows workstation
+- Miniconda installed at `C:\Users\KTS\miniconda3`
+- `scan2bim` Conda environment for the FastAPI worker
+- `randla-tf1` Conda environment for TensorFlow 1.x checkpoint inference
+- .NET SDK capable of building `net10.0`
+- local access to `Trained Model/RandLA-Net/Area_*`
+- enough disk space for `.tmp/` and `ml/artifacts/` validation outputs
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+*GATE: Must pass before any remaining hardening work proceeds. Re-check after any config/default promotion work.*
 
-- Deterministic execution boundaries: the RandLA worker stays a bounded local sidecar; C# owns scene export, point-to-segment assignment preservation, aggregation, provenance, and fallback.
-- Versioned handoff contracts: scene bundle inputs, worker outputs, and aggregation semantics are all documented as explicit contracts before implementation.
-- Fail-fast quality gates: invalid bundle shape, incomplete checkpoint sets, unknown label space, non-finite confidences, and worker failures must not produce misleading learned labels; rejected evidence degrades to Tier-B.
-- Canonical documentation: `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must update because the active learned-model seam changes from BIM-Net segment voxel requests to RandLA scene semantics.
-- Local/offline-safe operation: the worker remains local; no cloud services are introduced; Tier-B remains the offline-safe fallback.
+- **Deterministic execution boundaries**: C# owns scene export, point assignment preservation, aggregation, provenance, fallback, and runner orchestration. Python owns bounded worker contracts and offline bridge execution.
+- **Versioned handoff contracts**: scene bundle files, worker request/response shape, checkpoint identity, and segment provenance remain explicit contracts.
+- **Fail-fast quality gates**: invalid checkpoint bundles, malformed scene bundle files, non-finite confidences, missing rows, and worker failures stop learned acceptance and fall back safely.
+- **Canonical documentation**: this feature changes active runtime behavior and therefore must keep `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` aligned.
+- **Local/offline-safe operation**: all validated paths stay local; Tier-B preserves a shippable fallback path; generated artifacts remain disposable.
 
-**Initial gate result**: PASS, with canonical architecture and interop contract updates required during implementation.
+**Current gate result**: PASS, with remaining hardening work required to keep defaults, docs, and validation evidence aligned.
 
 ## Project Structure
 
@@ -114,6 +111,7 @@ Current implementation note:
 
 ```text
 specs/006-randla-net-review/
+|-- spec.md
 |-- plan.md
 |-- research.md
 |-- data-model.md
@@ -121,7 +119,11 @@ specs/006-randla-net-review/
 |-- contracts/
 |   |-- randla-predict-contract.md
 |   `-- randla-segment-aggregation-contract.md
-`-- tasks.md
+|-- tasks.md
+`-- Implementation Plans/
+    |-- Custom Bridge From office_1.txt To RandLA Sidecar Workflow.md
+    |-- RandLA Implemenation Plan.md
+    `-- ...
 ```
 
 ### Source Code (repository root)
@@ -132,18 +134,19 @@ PipelineRunner/
 
 PointCloudEngine/
 |-- Classification/
-|   |-- BimNetLabelMapper.cs
-|   |-- BimNetSegmentClassifier.cs
 |   |-- RandLaLabelMapper.cs
 |   |-- RandLaSceneClassifier.cs
 |   |-- RandLaScenePrediction.cs
 |   |-- RandLaSegmentAggregator.cs
 |   |-- RuleBasedSegmentClassifier.cs
-|   |-- SegmentClassification.cs
-|   `-- SegmentLabel.cs
+|   `-- SegmentClassification.cs
+|-- Filters/
+|   `-- VoxelGridFilter.cs
 |-- IO/
 |   |-- SceneInteropArtifactWriter.cs
-|   `-- SegmentClassificationArtifactWriter.cs
+|   `-- XyzFileHandler.cs
+|-- Models/
+|   `-- PointCloud.cs
 `-- Pipeline/
     |-- PipelineConfig.cs
     |-- PipelineContext.cs
@@ -152,76 +155,239 @@ PointCloudEngine/
         `-- SegmentClassificationStage.cs
 
 ml/
-|-- bimnet_worker.py
 |-- randla_worker.py
-|-- POINTCLOUD_INTEROP_CONTRACT.md
-`-- README.md
+|-- randla_custom_bridge.py
+|-- randla_phase3_builder.py
+|-- randla_phase4_tf1_inspect.py
+|-- randla_phase4_tf1_infer.py
+|-- randla_phase5_scene_packager.py
+|-- randla_multiblock_room_infer.py
+|-- README.md
+`-- artifacts/
 
 config/
-`-- pipeline_runtime.yaml
+|-- pipeline_runtime.yaml
+`-- scan_quality_thresholds.yaml
 ```
 
-**Structure Decision**: Reuse the existing mixed C# plus local Python architecture. The change is at the learned-model seam: export one reduced-scene bundle, preserve point identity, and aggregate learned evidence back to segments.
+**Structure Decision**: Keep the existing mixed C# + Python architecture, but document the custom offline bridge and the worker seam as first-class parts of the feature instead of treating them as temporary experiments.
 
-## Phase 0: Research
+## Workflow Overview
 
-Completed in [research.md](./research.md). Key locked decisions:
+### High-level runtime workflow
 
-- RandLA-Net is integrated as a scene-level point-labeling worker, not as a BIM-Net-style per-segment voxel classifier.
-- Reduced-cloud point order is the canonical identity bridge between C# and the worker.
-- `RegionGrowingResult.PointClusterId` must become an explicitly preserved runtime artifact so aggregation is deterministic.
-- Optional RGB remains supported, but geometry-only runs must be logged explicitly.
-- Large scenes may be chunked internally by the worker while still returning one merged prediction set for C#.
-- The first worker bootstrap path must load TensorFlow checkpoint bundles from the available `Area_1`, `Area_2`, or `Area_3` directories and expose the chosen checkpoint identity in health output.
+1. `ReadPointCloudStage` loads the scene.
+2. `DensityReductionStage` builds the reduced cloud.
+3. `ScanQualityPreflightStage` optionally evaluates reduced-cloud quality.
+4. `NormalEstimationStage` and optional DBSCAN run unchanged.
+5. `RegionGrowingStage` segments the reduced cloud and preserves point-to-segment assignment.
+6. `PcaFeatureExtractionStage` prepares Tier-B descriptors.
+7. `SegmentClassificationStage` exports one reduced-scene bundle.
+8. `RandLaSceneClassifier` sends one request to `ml/randla_worker.py`.
+9. `randla_worker.py` selects a backend and returns point-wise predictions.
+10. `RandLaSegmentAggregator` maps point evidence back to segments.
+11. Accepted learned votes become final segment labels; rejected evidence falls back to Tier-B.
 
-## Phase 1: Design & Contracts
+### Custom bridge workflow
 
-Completed design artifacts:
+1. Strictly read `office_1.txt`
+2. Build deterministic `XYZRGB` features
+3. Build RandLA hierarchical tensors
+4. Restore and run TF1 checkpoint
+5. Package worker-contract scene predictions
+6. Extend from single-block to multi-block coverage
+7. Surface the validated path behind the worker seam
 
-- [data-model.md](./data-model.md): scene bundle, point assignment, worker response, segment vote, and final classification record.
-- [contracts/randla-predict-contract.md](./contracts/randla-predict-contract.md): one-scene request and per-point response contract with internal chunk-handling semantics.
-- [contracts/randla-segment-aggregation-contract.md](./contracts/randla-segment-aggregation-contract.md): deterministic point-to-segment voting, acceptance rules, and fallback semantics.
-- [quickstart.md](./quickstart.md): build, worker health, RandLA-on, geometry-only, and Tier-B fallback validation flow.
+## Phase Map
 
-Agent context update completed: `AGENTS.md` Spec Kit marker already points to this plan.
+### Phase 1: Strict `office_1.txt` reader
 
-**Post-design gate result**: PASS.
+**Purpose**: Freeze the raw room input contract.  
+**Primary inputs**: `office_1.txt` with `x y z r g b` rows  
+**Primary outputs**: validated room matrix and XYZ/RGB arrays  
+**Key file**: `ml/randla_custom_bridge.py`
 
-## Implementation Workflow
+### Phase 2: `XYZRGB` feature contract preparation
 
-### Step 1: Replace the active runtime wording and sidecar target
+**Purpose**: Emit deterministic `float32 [x, y, z, r, g, b]` features for the checkpoint path.  
+**Primary inputs**: validated room matrix  
+**Primary outputs**: normalized features and identity metadata  
+**Key file**: `ml/randla_custom_bridge.py`
 
-- Update `PipelineRunner/Program.cs`, `PipelineConfig.cs`, and `config/pipeline_runtime.yaml` so the startup summary, endpoint config, checkpoint-directory settings, and worker launch target RandLA instead of BIM-Net.
+### Phase 3: RandLA hierarchy builder
 
-### Step 2: Preserve deterministic point identity across segmentation
+**Purpose**: Build the neighborhood and hierarchy tensors the model actually expects.  
+**Primary inputs**: phase-2 feature output  
+**Primary outputs**: `xyz`, `neigh_idx`, `sub_idx`, `interp_idx`, block metadata  
+**Key file**: `ml/randla_phase3_builder.py`
 
-- Extend `PipelineContext.cs` and `RegionGrowingStage.cs` so the reduced-cloud point-to-segment assignment survives into final classification.
-- This is the critical bridge that lets point-wise RandLA outputs vote back onto existing segments.
+### Phase 4: Offline TF1 checkpoint inference
 
-### Step 3: Export the reduced-scene bundle once per run
+**Purpose**: Prove the checkpoint accepts the custom feed path.  
+**Primary inputs**: phase-3 `.npz` hierarchy artifact plus checkpoint bundle  
+**Primary outputs**: logits/probabilities/class IDs/confidences  
+**Key files**: `ml/randla_phase4_tf1_inspect.py`, `ml/randla_phase4_tf1_infer.py`
 
-- Add a scene-bundle writer that emits `scene.xyz`, `scene.metadata.json`, and optional RGB sidecar data from the reduced cloud.
-- Keep the bundle aligned to reduced-cloud point order.
+### Phase 5: Point-indexed packaging
 
-### Step 4: Add the RandLA worker client
+**Purpose**: Reattach predictions to original point identity and shape them like the worker contract.  
+**Primary inputs**: phase-4 outputs and source room point indices  
+**Primary outputs**: worker-contract scene prediction JSON and summary  
+**Key file**: `ml/randla_phase5_scene_packager.py`
 
-- Create `RandLaSceneClassifier.cs` to call the worker and parse point-wise predictions.
-- Ensure the worker contract can report geometry-only mode, active checkpoint identity, and internal chunk handling without breaking point identity.
+### Phase 5 Extension: Multi-block coverage
 
-### Step 5: Aggregate learned evidence back to segments
+**Purpose**: Move beyond single-block partial coverage to broader room coverage.  
+**Primary inputs**: original room, checkpoint, bridge config  
+**Primary outputs**: merged point predictions with multi-block coverage statistics  
+**Key file**: `ml/randla_multiblock_room_infer.py`
 
-- Create `RandLaSegmentAggregator.cs` to combine point predictions, point-to-segment assignments, and label mapping rules into segment votes.
-- Accept a RandLA vote only when coverage, winning-vote ratio, and confidence thresholds are met.
+### Phase 6: Worker integration
 
-### Step 6: Preserve Tier-B as the safety net
+**Purpose**: Put the validated bridge behind `POST /predict_randla`.  
+**Primary inputs**: scene bundle and worker runtime env vars  
+**Primary outputs**: worker-contract response for the pipeline  
+**Key file**: `ml/randla_worker.py`
 
-- If the worker is down, times out, returns unknown label-space data, yields partial coverage, or produces weak evidence, keep the final segment label from `RuleBasedSegmentClassifier`.
+### Phase 7: RGB-enabled C# export and end-to-end validation
 
-### Step 7: Update artifacts and docs
+**Purpose**: Drive the validated worker path from the real pipeline seam.  
+**Primary inputs**: reduced cloud, optional RGB, worker endpoint  
+**Primary outputs**: scene bundle files, learned segment classifications, final provenance artifacts  
+**Key files**:
+- `PointCloudEngine/Models/PointCloud.cs`
+- `PointCloudEngine/IO/XyzFileHandler.cs`
+- `PointCloudEngine/Filters/VoxelGridFilter.cs`
+- `PointCloudEngine/IO/SceneInteropArtifactWriter.cs`
+- `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
 
-- Emit final classifications with RandLA or Tier-B provenance and debug-friendly evidence summaries.
-- Update quickstart, contracts, `ml/POINTCLOUD_INTEROP_CONTRACT.md`, and the canonical architecture doc to match the new active path.
+## Dependencies and Execution Graph
+
+### Completed dependency chain
+
+- Phase 1 -> Phase 2 -> Phase 3 -> Phase 4 -> Phase 5 -> Phase 6 -> Phase 7
+
+### Why this order mattered
+
+- Phase 1 and 2 froze the raw data contract.
+- Phase 3 recreated the model’s true feed shape.
+- Phase 4 proved the checkpoint could run.
+- Phase 5 made the output usable by the current pipeline.
+- Phase 6 exposed the working path through the existing sidecar contract.
+- Phase 7 removed the RGB export blocker and proved the full pipeline seam.
+
+## Test Inputs and Validation Artifacts
+
+### Primary test input
+
+- `Test Data Stanford for RandLA/Stanford Scene from Noran/office_1.txt`
+
+### Offline validation artifacts
+
+- `ml/artifacts/office_1_phase3_summary.json`
+- `ml/artifacts/office_1_phase4_summary.json`
+- `ml/artifacts/office_1_phase5_summary.json`
+- `ml/artifacts/office_1_multiblock_run_summary.json`
+- `ml/artifacts/office_1_multiblock_scene_summary.json`
+
+### End-to-end pipeline validation artifacts
+
+- `.tmp/phase7_full_run_relaxed_v2/office_1_scene_bundle/scene.xyz`
+- `.tmp/phase7_full_run_relaxed_v2/office_1_scene_bundle/scene.rgb.csv`
+- `.tmp/phase7_full_run_relaxed_v2/office_1_scene_bundle/scene.metadata.json`
+- `.tmp/phase7_full_run_relaxed_v2/office_1_segment_classifications.csv`
+- `.tmp/phase7_full_run_relaxed_v2/office_1_preflight.json`
+
+### Validation commands used
+
+- `python -m ml.randla_custom_bridge --input-room ... --pretty`
+- `python -m ml.randla_phase3_builder --input-room ...`
+- `python -m ml.randla_phase4_tf1_inspect ...`
+- `python -m ml.randla_phase4_tf1_infer ...`
+- `python -m ml.randla_phase5_scene_packager ...`
+- `python -m ml.randla_multiblock_room_infer ...`
+- `dotnet build PointCloudPipeline.slnx`
+- `dotnet run --project PipelineRunner -- ... --run-segment-classification true`
+
+## Code Change Inventory
+
+### Python worker and bridge files
+
+- `ml/randla_worker.py`
+- `ml/randla_custom_bridge.py`
+- `ml/randla_phase3_builder.py`
+- `ml/randla_phase4_tf1_inspect.py`
+- `ml/randla_phase4_tf1_infer.py`
+- `ml/randla_phase5_scene_packager.py`
+- `ml/randla_multiblock_room_infer.py`
+- `ml/README.md`
+
+### C# runtime integration files
+
+- `PipelineRunner/Program.cs`
+- `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- `PointCloudEngine/Pipeline/PipelineContext.cs`
+- `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`
+- `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- `PointCloudEngine/Classification/RandLaSceneClassifier.cs`
+- `PointCloudEngine/Classification/RandLaScenePrediction.cs`
+- `PointCloudEngine/Classification/RandLaLabelMapper.cs`
+- `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`
+- `PointCloudEngine/Classification/SegmentClassification.cs`
+- `PointCloudEngine/IO/SceneInteropArtifactWriter.cs`
+
+### RGB-preservation support files
+
+- `PointCloudEngine/Models/PointCloud.cs`
+- `PointCloudEngine/IO/XyzFileHandler.cs`
+- `PointCloudEngine/Filters/VoxelGridFilter.cs`
+
+### Documentation and contract files
+
+- `specs/006-randla-net-review/spec.md`
+- `specs/006-randla-net-review/plan.md`
+- `specs/006-randla-net-review/tasks.md`
+- `specs/006-randla-net-review/research.md`
+- `specs/006-randla-net-review/data-model.md`
+- `specs/006-randla-net-review/quickstart.md`
+- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- `ml/README.md`
+
+## Remaining Execution Tracks
+
+### Track A: Default runtime promotion
+
+- Decide whether `custom_tf1_xyzrgb_bridge` becomes the default backend or remains opt-in.
+- Ensure runner auto-launch can pass the needed backend and TensorFlow environment settings.
+
+### Track B: Threshold tuning
+
+- Decide whether the current scan-quality thresholds are the right defaults for RandLA validation.
+- Document recommended threshold profiles for strict production gating versus evaluation runs.
+
+### Track C: Coverage tuning
+
+- Tune multi-block coverage target, max block count, and minimum-new-points settings.
+- Capture accuracy-versus-runtime tradeoffs across more than one room.
+
+### Track D: Broader validation
+
+- Validate additional Stanford rooms or internal scenes.
+- Compare learned evidence acceptance rates, fallback rates, and class distributions across runs.
+
+### Track E: Documentation cleanup
+
+- Remove stale wording that still implies the learned path is only geometry-only or only placeholder-backed where that is no longer true.
+- Keep the canonical architecture doc and `006` package aligned after every tuning change.
+
+## Suggested Next Execution Order
+
+1. Decide backend-default strategy and auto-launch env propagation.
+2. Decide whether to keep the current scan-quality gate defaults or publish a separate evaluation profile.
+3. Tune multi-block coverage defaults with at least one more room.
+4. Record a small validation matrix in docs.
+5. Re-run end-to-end validation with the chosen defaults and update canonical docs.
 
 ## Complexity Tracking
 
-No constitution violations introduced.
+No constitution violations are currently justified. Remaining work is hardening and default selection, not architectural expansion.

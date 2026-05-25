@@ -92,6 +92,9 @@ namespace PointCloudEngine.Pipeline
             Uri bimNetEndpoint = new("http://localhost:8000/predict_randla", UriKind.Absolute);
             string condaEnvName = "scan2bim";
             string condaExecutable = "conda";
+            string sidecarBackend = "experimental_geometry_bridge";
+            string? tf1CondaExecutableOverride = null;
+            string tf1EnvName = "randla-tf1";
             int sidecarPort = 8000;
             int healthPollIntervalSeconds = 2;
             int healthPollTimeoutSeconds = 30;
@@ -112,6 +115,9 @@ namespace PointCloudEngine.Pipeline
                 ref bimNetEndpoint,
                 ref condaEnvName,
                 ref condaExecutable,
+                ref sidecarBackend,
+                ref tf1CondaExecutableOverride,
+                ref tf1EnvName,
                 ref sidecarPort,
                 ref healthPollIntervalSeconds,
                 ref healthPollTimeoutSeconds,
@@ -318,10 +324,17 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--python-exe cannot be empty.");
             }
 
+            string tf1CondaExecutable = string.IsNullOrWhiteSpace(tf1CondaExecutableOverride)
+                ? condaExecutable
+                : tf1CondaExecutableOverride;
+
             ValidateRuntimeOptions(
                 bimNetEndpoint,
                 condaEnvName,
                 condaExecutable,
+                sidecarBackend,
+                tf1CondaExecutable,
+                tf1EnvName,
                 sidecarPort,
                 healthPollIntervalSeconds,
                 healthPollTimeoutSeconds,
@@ -406,6 +419,9 @@ namespace PointCloudEngine.Pipeline
                     BimNetEndpoint = bimNetEndpoint,
                     CondaEnvName = condaEnvName,
                     CondaExecutable = condaExecutable,
+                    Backend = sidecarBackend,
+                    Tf1CondaExecutable = tf1CondaExecutable,
+                    Tf1EnvName = tf1EnvName,
                     SidecarPort = sidecarPort,
                     HealthPollIntervalSeconds = healthPollIntervalSeconds,
                     HealthPollTimeoutSeconds = healthPollTimeoutSeconds,
@@ -423,6 +439,9 @@ namespace PointCloudEngine.Pipeline
             ref Uri bimNetEndpoint,
             ref string condaEnvName,
             ref string condaExecutable,
+            ref string sidecarBackend,
+            ref string? tf1CondaExecutableOverride,
+            ref string tf1EnvName,
             ref int sidecarPort,
             ref int healthPollIntervalSeconds,
             ref int healthPollTimeoutSeconds,
@@ -452,6 +471,21 @@ namespace PointCloudEngine.Pipeline
             if (!string.IsNullOrWhiteSpace(options.Sidecar?.CondaExecutable))
             {
                 condaExecutable = options.Sidecar.CondaExecutable;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Backend))
+            {
+                sidecarBackend = options.Sidecar.Backend;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Tf1CondaExecutable))
+            {
+                tf1CondaExecutableOverride = options.Sidecar.Tf1CondaExecutable;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Tf1EnvName))
+            {
+                tf1EnvName = options.Sidecar.Tf1EnvName;
             }
 
             int? configuredPort = options.Sidecar?.Port;
@@ -620,6 +654,9 @@ namespace PointCloudEngine.Pipeline
             Uri bimNetEndpoint,
             string condaEnvName,
             string condaExecutable,
+            string sidecarBackend,
+            string tf1CondaExecutable,
+            string tf1EnvName,
             int sidecarPort,
             int healthPollIntervalSeconds,
             int healthPollTimeoutSeconds,
@@ -643,6 +680,21 @@ namespace PointCloudEngine.Pipeline
             if (string.IsNullOrWhiteSpace(condaExecutable))
             {
                 throw new ArgumentException("--conda-exe cannot be empty.");
+            }
+
+            if (!IsAllowedSidecarBackend(sidecarBackend))
+            {
+                throw new ArgumentException("sidecar.backend must be one of: custom_tf1_xyzrgb_bridge, experimental_geometry_bridge.");
+            }
+
+            if (string.IsNullOrWhiteSpace(tf1CondaExecutable))
+            {
+                throw new ArgumentException("sidecar.tf1_conda_executable cannot be empty when resolved.");
+            }
+
+            if (string.IsNullOrWhiteSpace(tf1EnvName))
+            {
+                throw new ArgumentException("sidecar.tf1_env_name cannot be empty.");
             }
 
             if (sidecarPort < 1 || sidecarPort > 65535)
@@ -684,6 +736,12 @@ namespace PointCloudEngine.Pipeline
             {
                 throw new ArgumentException("classification.randla_min_mean_confidence must be in the range [0, 1].");
             }
+        }
+
+        private static bool IsAllowedSidecarBackend(string value)
+        {
+            return value.Equals("experimental_geometry_bridge", StringComparison.Ordinal) ||
+                   value.Equals("custom_tf1_xyzrgb_bridge", StringComparison.Ordinal);
         }
 
         private static ExportMode ParseExportMode(string value)
@@ -862,6 +920,12 @@ namespace PointCloudEngine.Pipeline
 
         public string? CondaExecutable { get; set; }
 
+        public string? Backend { get; set; }
+
+        public string? Tf1CondaExecutable { get; set; }
+
+        public string? Tf1EnvName { get; set; }
+
         public int? Port { get; set; }
 
         public int? HealthPollIntervalSeconds { get; set; }
@@ -990,6 +1054,12 @@ namespace PointCloudEngine.Pipeline
         public string CondaEnvName { get; init; } = "scan2bim";
 
         public string CondaExecutable { get; init; } = "conda";
+
+        public string Backend { get; init; } = "experimental_geometry_bridge";
+
+        public string Tf1CondaExecutable { get; init; } = "conda";
+
+        public string Tf1EnvName { get; init; } = "randla-tf1";
 
         public int SidecarPort { get; init; } = 8000;
 

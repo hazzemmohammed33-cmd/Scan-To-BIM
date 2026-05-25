@@ -3,6 +3,9 @@
 
 sidecar:
   conda_env: scan2bim
+  backend: experimental_geometry_bridge   # experimental_geometry_bridge | custom_tf1_xyzrgb_bridge
+  tf1_conda_executable: conda            # optional override for the worker's offline TF1 bridge
+  tf1_env_name: randla-tf1
   port: 8000
   health_poll_interval_seconds: 2
   health_poll_timeout_seconds: 30

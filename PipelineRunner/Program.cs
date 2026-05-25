@@ -118,8 +118,11 @@ namespace PipelineRunner
             logger.Info($"  RandLA checkpoint root: {Path.GetFullPath(config.Sidecar.CheckpointRoot)}");
             logger.Info($"  RandLA checkpoint area: {config.Sidecar.CheckpointArea}");
             logger.Info($"  RandLA checkpoint snapshot override: {(string.IsNullOrWhiteSpace(config.Sidecar.CheckpointSnapshot) ? "<auto>" : config.Sidecar.CheckpointSnapshot)}");
+            logger.Info($"  RandLA worker backend: {config.Sidecar.Backend}");
             logger.Info($"  RandLA Conda env: {config.CondaEnvName}");
             logger.Info($"  RandLA Conda executable: {config.Sidecar.CondaExecutable}");
+            logger.Info($"  RandLA TF1 Conda executable: {config.Sidecar.Tf1CondaExecutable}");
+            logger.Info($"  RandLA TF1 env: {config.Sidecar.Tf1EnvName}");
             logger.Info($"  RandLA sidecar port: {config.Sidecar.SidecarPort}");
             logger.Info($"  RandLA health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
             logger.Info($"  Export mode: {config.ExportMode}");
@@ -369,6 +372,9 @@ namespace PipelineRunner
                     };
                     psi.Environment["RANDLA_CHECKPOINT_ROOT"] = ResolveWorkerPath(repoRoot, context.Config.Sidecar.CheckpointRoot);
                     psi.Environment["RANDLA_CHECKPOINT_AREA"] = context.Config.Sidecar.CheckpointArea;
+                    psi.Environment["RANDLA_BACKEND"] = context.Config.Sidecar.Backend;
+                    psi.Environment["RANDLA_TF1_CONDA_EXE"] = context.Config.Sidecar.Tf1CondaExecutable;
+                    psi.Environment["RANDLA_TF1_ENV_NAME"] = context.Config.Sidecar.Tf1EnvName;
                     if (!string.IsNullOrWhiteSpace(context.Config.Sidecar.CheckpointSnapshot))
                     {
                         psi.Environment["RANDLA_CHECKPOINT_SNAPSHOT"] = context.Config.Sidecar.CheckpointSnapshot!;

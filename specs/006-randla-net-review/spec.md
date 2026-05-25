@@ -1,8 +1,9 @@
-# Feature Specification: RandLA-Net Review and Experimental Pipeline Integration
+# Feature Specification: RandLA-Net Review, Custom Bridge, and Pipeline Integration
 
-**Feature Branch**: `006-RandLA-Net-Approach`  
+**Feature Branch**: `006-randla-net-review`  
 **Created**: 2026-05-19  
-**Status**: Draft  
+**Last Updated**: 2026-05-24  
+**Status**: Implemented, Hardening In Progress  
 **Input**: User description: "Review the RandLA-Net paper notes and integrate them carefully with our current pipeline inside 006-randla-net-review."
 
 ## Clarifications
@@ -12,6 +13,10 @@
 - Q: What should `006` describe now? -> A: A concrete implementation path for RandLA-Net inside the current pipeline, not another review-only package.
 - Q: What happens to BIM-Net? -> A: BIM-Net is no longer the active learned-model path for this feature; RandLA-Net becomes the new experimental sidecar path while Tier-B stays as fallback.
 - Q: What pipeline parts stay? -> A: Density reduction, preflight, normals, region growing, PCA, and Tier-B stay in place; RandLA-Net adds scene-level semantics on top of them.
+
+### Session 2026-05-24
+
+- Q: What must `006` document now? -> A: It must document the completed RandLA implementation, the validated end-to-end workflow, and the remaining productionization tasks in one spec package.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -57,9 +62,25 @@ As a maintainer, I need the runtime configuration, contracts, quickstart flow, a
 
 **Acceptance Scenarios**:
 
-1. **Given** the operator starts the local sidecar, **When** the pipeline performs health checks and prints runtime settings, **Then** the output names the RandLA worker, its point-budget behavior, and its fallback thresholds.
+1. **Given** the operator starts the local sidecar, **When** the pipeline performs health checks and prints runtime settings, **Then** the output names the RandLA worker, its point-budget behavior, and the active checkpoint bundle.
 2. **Given** RGB sidecar data is unavailable for a run, **When** the worker proceeds in geometry-only mode, **Then** logs and artifacts clearly record that downgrade instead of pretending color was used.
 3. **Given** another developer reads the spec package and quickstart, **When** they review `006-randla-net-review`, **Then** they can trace how the paper's scene-level point semantics fit into our preflight, segmentation, aggregation, and fallback pipeline.
+
+---
+
+### User Story 4 - Harden The Validated Path For Repeatable Team Use (Priority: P3)
+
+As a maintainer, I need the now-working RandLA path to be documented with its remaining hardening tasks so the next work stays focused on default backend selection, threshold tuning, multi-room validation, and documentation consistency instead of rediscovering old decisions.
+
+**Why this priority**: The main phases are complete, but the path still depends on explicit backend settings, chosen threshold profiles, and limited validation on `office_1`. Without a documented hardening track, future work will scatter again.
+
+**Independent Test**: Read the refreshed `006` plan and task list and verify that it identifies completed phases, code touchpoints, validation artifacts, unresolved tuning tracks, and the recommended next execution order.
+
+**Acceptance Scenarios**:
+
+1. **Given** the team returns to this branch later, **When** they open `spec.md`, `plan.md`, and `tasks.md`, **Then** they can see what was implemented, what was validated, and what is still pending without relying on chat history.
+2. **Given** a future maintainer needs to continue the RandLA work, **When** they inspect the task list, **Then** they can see which work items are historical completions and which are the next productionization tasks.
+3. **Given** the validated path still has tuning decisions left, **When** the documentation is reviewed, **Then** the remaining work is framed as explicit follow-up tasks rather than hidden assumptions.
 
 ---
 
@@ -74,6 +95,8 @@ As a maintainer, I need the runtime configuration, contracts, quickstart flow, a
 - What happens when region growing leaves some reduced-cloud points unassigned to a kept segment?
 - What happens when a segment contains mixed semantic evidence, such as wall-like geometry with clutter-heavy RandLA votes?
 - What happens when the RandLA sidecar is unavailable, times out, fails to load its checkpoint, or returns non-finite confidences?
+- What happens when the default scan-quality gate rejects a real room that otherwise works for learned validation?
+- What happens when the worker remains configured to the placeholder backend even though the custom TF1 path has already been validated?
 
 ## Out of Scope
 
@@ -102,7 +125,8 @@ As a maintainer, I need the runtime configuration, contracts, quickstart flow, a
 - **FR-013**: When RGB sidecar data is absent, the pipeline and worker MUST log geometry-only mode explicitly and continue without pretending RGB was available.
 - **FR-014**: The RandLA worker MUST validate that the configured model bundle contains a usable TensorFlow checkpoint set (`checkpoint`, `.meta`, `.index`, and matching `.data-*`) before the worker reports healthy.
 - **FR-015**: The RandLA worker MUST allow selecting among the available area-specific checkpoint bundles and MUST report the active checkpoint identity in health or startup logs.
-- **FR-016**: The canonical architecture document and the active 006 spec package MUST be updated in the same implementation change because the active learned-model path and its interop assumptions are changing.
+- **FR-016**: The canonical architecture document and the active `006` spec package MUST be updated in the same implementation change because the active learned-model path and its interop assumptions are changing.
+- **FR-017**: The `006-randla-net-review` spec package MUST record the completed implementation phases, validation evidence, remaining hardening work, and exact code touchpoints needed for future continuation.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -122,6 +146,36 @@ As a maintainer, I need the runtime configuration, contracts, quickstart flow, a
 - **SC-003**: Another developer can inspect the generated artifacts and trace the path from reduced-scene export to RandLA point predictions to final segment labels without needing to infer hidden mapping steps.
 - **SC-004**: A scene that exceeds the worker's single-pass point budget still yields one complete, deterministic final classification set after internal chunk handling or equivalent merged processing.
 - **SC-005**: Runtime logs, contracts, and quickstart steps consistently describe RandLA-Net as the active learned-model experiment and clearly flag any geometry-only downgrade.
+- **SC-006**: The `006` spec package lets a future maintainer identify both the completed implementation history and the remaining productionization tasks without referring back to chat logs.
+
+## Implementation Status
+
+### Completed Phases
+
+- **Phase 1**: strict `office_1.txt` reader
+- **Phase 2**: deterministic `XYZRGB` feature contract preparation
+- **Phase 3**: offline RandLA hierarchy builder
+- **Phase 4**: offline TF1 checkpoint inference
+- **Phase 5**: point-indexed worker-contract packaging
+- **Phase 6**: worker backend integration behind `POST /predict_randla`
+- **Phase 7**: RGB-enabled C# export plus end-to-end validation against the custom TF1 backend
+
+### Validated Evidence
+
+- Phase-3 hierarchy artifact and summary under `ml/artifacts/`
+- Phase-4 checkpoint inference artifacts under `ml/artifacts/`
+- Phase-5 worker-contract scene prediction artifacts under `ml/artifacts/`
+- Multi-block coverage artifacts under `ml/artifacts/`
+- End-to-end pipeline validation artifacts under `.tmp/phase7_full_run_relaxed_v2/`
+
+### Remaining Hardening Work
+
+- Promote the validated custom TF1 backend into the default or recommended runtime path.
+- Decide how worker auto-launch should pass backend and TensorFlow environment settings.
+- Tune default scan-quality threshold profiles for RandLA evaluation runs.
+- Tune multi-block coverage defaults for accuracy-versus-runtime tradeoffs.
+- Validate on additional rooms beyond `office_1`.
+- Remove or update stale wording that still describes the learned path as geometry-only or placeholder-only where no longer accurate.
 
 ## Constitution Alignment *(mandatory)*
 
@@ -133,9 +187,9 @@ As a maintainer, I need the runtime configuration, contracts, quickstart flow, a
 
 ## Assumptions
 
-- The available trained RandLA assets are TensorFlow-style checkpoint bundles, not PyTorch `.pth` weights, so the first worker implementation must either load TensorFlow checkpoints directly or wrap a compatible inference path around them.
-- The current checkpoint folders are area-specific (`Area_1`, `Area_2`, `Area_3`), so runtime configuration will need a clear way to choose which bundle is active for a run.
-- The current reduced-cloud point order is stable enough to act as the canonical identity bridge between C# and the worker as long as the segmentation stage preserves point-to-segment assignments.
-- The first implementation pass may run geometry-only because the current core pipeline input is `.xyz`; optional RGB remains part of the interop contract for higher-fidelity later evaluation.
+- The available trained RandLA assets are TensorFlow-style checkpoint bundles, not PyTorch `.pth` weights.
+- The current checkpoint folders are area-specific (`Area_1`, `Area_2`, `Area_3`), so runtime configuration needs a clear way to choose which bundle is active for a run.
+- The reduced-cloud point order is the canonical identity bridge between C# and the worker as long as the segmentation stage preserves point-to-segment assignments.
+- RGB remains optional at the interop boundary, but RGB-backed runs are preferred for the validated custom TF1 path.
 - The downstream semantic vocabulary remains the current `SegmentLabel` set, with out-of-domain indoor classes collapsing to clutter or triggering fallback rather than expanding scope.
-- The current implementation validates the TensorFlow checkpoint bundle and preserves the full RandLA scene contract, while the point-labeling backend remains an experimental geometry-only bridge until the local TensorFlow runtime is installed.
+- The custom TF1 XYZRGB bridge, multi-block coverage path, RGB-enabled scene export, and end-to-end validation are implemented already; the remaining work is productionization, defaults, tuning, and broader validation.
