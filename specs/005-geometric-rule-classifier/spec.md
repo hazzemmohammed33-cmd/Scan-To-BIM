@@ -521,6 +521,7 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **SC-059**: In the representative office 3 smoke run, elevated normal wall/corner segments whose bottom is more than 0.20 m above the detected floor band do not emit `Door`.
 - **SC-060**: `Ceiling` and `CeilingCandidate` share the same inspection RGB in `*_semantic_candidates.xyz`, while JSON/CSV labels remain distinct and authoritative.
 - **SC-061**: In the representative office 3 smoke run, low floor-adjacent vertical table/furniture fragments whose top remains below the configured small-coplanar finish furniture-height guard emit `Clutter`, not `FinishSurfaceCandidate`, even when loosely coplanar with a nearby finish/wall plane.
+- **SC-062**: After a primary physical window instance is selected, tiny nearby vertical fragments below the configured point-count threshold, within the configured 3D distance threshold, and within the configured max `abs(normal_z)` gate may emit `Window` with `window_instance_role = secondary_fragment`, but they inherit the primary `window_instance_id` and do not create additional physical window instances.
 
 ## Constitution Alignment *(mandatory)*
 

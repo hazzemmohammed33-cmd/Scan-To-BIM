@@ -776,6 +776,27 @@
 
 ---
 
+## Phase 33: User Story 2Y - Small Nearby Window Fragment Promotion (Priority: P1)
+
+**Goal**: Recover tiny missing vertical frame/glass leftovers near an already-selected physical window as secondary `Window` fragments without increasing physical window counts.
+
+**Independent Test**: Run segmentation/classification on offices 1, 2, 3, and 4 and verify tiny vertical fragments below the configured point-count threshold and within the configured 3D distance threshold can become secondary `Window` members, while each office still reports one distinct physical `window_instance_id`.
+
+### Tests for User Story 2Y
+
+- [X] T286 [P] [US2] Update quickstart and classification artifact contracts for small point-count secondary window fragment promotion
+- [X] T287 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for post-primary point-count/distance window fragments
+
+### Implementation for User Story 2Y
+
+- [X] T288 [US2] Add configurable small secondary window fragment point-count, vertical-orientation, and distance thresholds in `config/geometric_rules.yaml` and threshold loading in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T289 [US2] Promote tiny nearby vertical fragments as `secondary_fragment` windows only after primary window instance selection in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs`
+- [X] T290 [US2] Run build, artifact validation, ground-truth evaluator tests, and offices 1-4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Missing tiny vertical pieces around the selected window appear yellow as secondary fragments, while physical window counts remain based on one shared instance ID per office.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -809,6 +830,7 @@
 - **US2V Office 3 Large Strong-Color Window Guard (Phase 30)**: depends on US2U instance consolidation and blocks downstream layout/BIM from consuming a beige wall patch as the selected physical window while the real large glass panel is missed.
 - **US2W Secondary Window Pane Fragment Recovery (Phase 31)**: depends on US2V guarded primary selection and blocks visual QA from missing top/continuation panes that are too small to be standalone windows.
 - **US2X Unified Ceiling Visuals and Low Furniture Finish Guard (Phase 32)**: depends on US2W and blocks visual QA confusion between ceiling states while preventing low furniture from using small-coplanar finish recovery.
+- **US2Y Small Nearby Window Fragment Promotion (Phase 33)**: depends on US2W/US2X and blocks visual QA from leaving tiny close frame/glass leftovers grey when a physical window instance already exists.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -843,6 +865,7 @@
 - **US2V (P1)**: required before US3/US4 so fallback window recovery cannot select beige wall patches over large average-glass-color window panes.
 - **US2W (P1)**: required before US3/US4 so small real pane fragments are visually attached to selected window instances without changing physical counts.
 - **US2X (P1)**: required before US3/US4 so ceiling visual QA remains readable and low table/furniture strips are not consumed as finish evidence.
+- **US2Y (P1)**: required before US3/US4 so tiny close window leftovers are visually attached to selected window instances without changing physical counts.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -919,7 +942,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, US2Q RGB-aware region-growing boundaries, US2R unified door/floor-contact guards, US2S Office 4 window/finish segmentation guards, US2T Office 2 noisy-window recovery, US2U window instance consolidation, US2V Office 3 large strong-color window guarding, US2W secondary window pane fragment recovery, and US2X unified ceiling visuals/low furniture finish guard.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, US2Q RGB-aware region-growing boundaries, US2R unified door/floor-contact guards, US2S Office 4 window/finish segmentation guards, US2T Office 2 noisy-window recovery, US2U window instance consolidation, US2V Office 3 large strong-color window guarding, US2W secondary window pane fragment recovery, US2X unified ceiling visuals/low furniture finish guard, and US2Y small nearby window fragment promotion.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -934,7 +957,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 285
+- Total tasks: 290
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -961,6 +984,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2V tasks: 5
 - US2W tasks: 5
 - US2X tasks: 5
+- US2Y tasks: 5
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

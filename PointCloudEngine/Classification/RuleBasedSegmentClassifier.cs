@@ -273,8 +273,7 @@ namespace PointCloudEngine.Classification
             IReadOnlyList<WindowInstanceCandidate> selectedGroup)
         {
             if (!_thresholds.EmitWindowCandidates ||
-                !feature.HasRgb ||
-                feature.PointCount < 24 ||
+                feature.PointCount < 12 ||
                 classification.Label == SegmentLabel.Door ||
                 classification.Label == SegmentLabel.Floor ||
                 classification.Label == SegmentLabel.FloorCandidate ||
@@ -288,6 +287,17 @@ namespace PointCloudEngine.Classification
             float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float area = Math.Max(0f, Safe(feature.AreaM2));
+            bool smallAdjacentFragment = IsSmallWindowAdjacentFragment(feature, selectedGroup);
+            if (smallAdjacentFragment)
+            {
+                return true;
+            }
+
+            if (!feature.HasRgb)
+            {
+                return false;
+            }
+
             float colorContrast = ColorContrast(feature);
             float red = Safe(feature.AverageRed);
             float green = Safe(feature.AverageGreen);
@@ -314,6 +324,47 @@ namespace PointCloudEngine.Classification
             }
 
             float maxGap = _thresholds.WindowInstanceGroupMaxGapM + 0.25f;
+            foreach (WindowInstanceCandidate anchor in selectedGroup)
+            {
+                SegmentFeatures anchorFeature = anchor.Feature;
+                if (BoundingBoxDistance(feature, anchorFeature) > maxGap)
+                {
+                    continue;
+                }
+
+                bool verticalTouchOrOverlap = RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    anchorFeature.MinZ,
+                    anchorFeature.MaxZ,
+                    maxGap);
+                bool planTouchOrOverlap =
+                    RangesOverlap(feature.MinX, feature.MaxX, anchorFeature.MinX, anchorFeature.MaxX, maxGap) &&
+                    RangesOverlap(feature.MinY, feature.MaxY, anchorFeature.MinY, anchorFeature.MaxY, maxGap);
+                if (verticalTouchOrOverlap && planTouchOrOverlap)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsSmallWindowAdjacentFragment(
+            SegmentFeatures feature,
+            IReadOnlyList<WindowInstanceCandidate> selectedGroup)
+        {
+            if (feature.PointCount > _thresholds.WindowSecondarySmallFragmentMaxPointCount)
+            {
+                return false;
+            }
+
+            if (Math.Abs(Safe(feature.NormalZ)) > _thresholds.WindowSecondarySmallFragmentMaxAbsNormalZ)
+            {
+                return false;
+            }
+
+            float maxGap = _thresholds.WindowSecondarySmallFragmentMaxDistanceM;
             foreach (WindowInstanceCandidate anchor in selectedGroup)
             {
                 SegmentFeatures anchorFeature = anchor.Feature;
@@ -3091,6 +3142,9 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
         public float WindowInstanceGroupMaxGapM { get; set; } = 0.35f;
         public float WindowInstanceMinPromoteScore { get; set; } = 45.0f;
+        public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
+        public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
+        public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
 
         public TierBThresholds Validate()
         {
@@ -3245,6 +3299,10 @@ namespace PointCloudEngine.Classification
             RequirePositive(WindowNeighborMaxFrameThicknessM, nameof(WindowNeighborMaxFrameThicknessM));
             RequirePositive(WindowInstanceGroupMaxGapM, nameof(WindowInstanceGroupMaxGapM));
             RequirePositive(WindowInstanceMinPromoteScore, nameof(WindowInstanceMinPromoteScore));
+            if (WindowSecondarySmallFragmentMaxPointCount <= 0)
+                throw new InvalidOperationException($"{nameof(WindowSecondarySmallFragmentMaxPointCount)} must be > 0.");
+            RequirePositive(WindowSecondarySmallFragmentMaxDistanceM, nameof(WindowSecondarySmallFragmentMaxDistanceM));
+            RequireFinite(WindowSecondarySmallFragmentMaxAbsNormalZ, nameof(WindowSecondarySmallFragmentMaxAbsNormalZ));
 
             return this;
         }
@@ -3418,7 +3476,10 @@ namespace PointCloudEngine.Classification
                 WindowNeighborMinAreaM2 = Classification.DoorWindowReview.WindowNeighborMinAreaM2,
                 WindowNeighborMaxFrameThicknessM = Classification.DoorWindowReview.WindowNeighborMaxFrameThicknessM,
                 WindowInstanceGroupMaxGapM = Classification.DoorWindowReview.WindowInstanceGroupMaxGapM,
-                WindowInstanceMinPromoteScore = Classification.DoorWindowReview.WindowInstanceMinPromoteScore
+                WindowInstanceMinPromoteScore = Classification.DoorWindowReview.WindowInstanceMinPromoteScore,
+                WindowSecondarySmallFragmentMaxPointCount = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxPointCount,
+                WindowSecondarySmallFragmentMaxDistanceM = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxDistanceM,
+                WindowSecondarySmallFragmentMaxAbsNormalZ = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxAbsNormalZ
             };
         }
     }
@@ -3488,6 +3549,9 @@ namespace PointCloudEngine.Classification
         public float WindowNeighborMaxFrameThicknessM { get; set; } = 0.22f;
         public float WindowInstanceGroupMaxGapM { get; set; } = 0.35f;
         public float WindowInstanceMinPromoteScore { get; set; } = 45.0f;
+        public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
+        public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
+        public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
     }
 
     public sealed class HvacCandidateRuleConfig

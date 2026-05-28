@@ -57,6 +57,8 @@ The follow-up window-instance correction handles correctly segmented top/continu
 
 The current visual-QA correction unifies ceiling inspection colors while preserving semantic distinction. `Ceiling` and `CeilingCandidate` now share one blue RGB in `*_semantic_candidates.xyz`, but JSON/CSV labels remain authoritative. Small coplanar finish-patch recovery also rejects floor-adjacent, low-height vertical fragments whose top stays below the configured furniture guard, so Office 3 table pieces and similar low furniture strips do not become `FinishSurfaceCandidate` only because they are loosely coplanar with a nearby wall.
 
+The follow-up window-coverage correction expands secondary window fragments by proximity, point count, and vertical orientation. Once a physical window instance has a primary member, very small nearby vertical segments under the configured point-count threshold may become `secondary_fragment` `Window` members when their 3D bounding boxes sit within the configured distance of the selected window group. This path is intended for tiny frame/glass leftovers, does not create a new physical window instance, and keeps door/floor/ceiling labels excluded.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -220,6 +222,7 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Secondary window fragments are selected only after a primary window exists; they must be close, skinny, glass-colored, and texture-supported, and they inherit the primary `window_instance_id` instead of creating a new physical window.
 - `Ceiling` and `CeilingCandidate` use the same inspection RGB in semantic XYZ artifacts while preserving distinct JSON/CSV labels.
 - Small coplanar finish-patch recovery rejects floor-adjacent vertical fragments whose top remains below the configured furniture-height guard, keeping low table/furniture pieces out of `FinishSurfaceCandidate`.
+- Tiny nearby secondary window fragments may also be promoted by point-count, vertical-orientation, and 3D distance thresholds after primary window selection; they inherit the selected physical `window_instance_id` and cannot become independent windows.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.
