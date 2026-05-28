@@ -116,7 +116,7 @@ Fields:
 Validation:
 
 - Thresholds must be finite and in `[0, 1]`.
-- Built-in defaults must match code defaults, checked-in YAML, CLI examples, contracts, canonical docs, and smoke artifacts.
+- Built-in defaults must match code defaults, checked-in YAML, CLI examples, xUnit tests, contracts, canonical docs, and smoke artifacts.
 - CLI values override checked-in config; config values override built-in defaults.
 
 ## Fusion Decision
@@ -191,6 +191,7 @@ Fields:
 
 - `schema_version` (string)
 - `room_id` (string)
+- `observation_role` (string: `fixed_baseline` or `configurable_second_room`)
 - `checkpoint_area` (string)
 - `checkpoint_snapshot` (string)
 - `label_space` (string)
@@ -202,9 +203,32 @@ Fields:
 
 Validation:
 
+- `office_1` observation must use `observation_role=fixed_baseline`.
+- The configurable second representative room must use `observation_role=configurable_second_room`.
+- `room_id` and `observation_role` must come from explicit CLI arguments, not path inference.
+- The two-room observation gate is incomplete unless both roles are present before final fusion authority is finalized.
 - Annotation-derived accuracy may be present only when annotation files exist.
 - Annotation labels must not be used as model input features.
 - Outputs are observation artifacts and must not be required for runtime fusion.
+
+## .NET Validation Harness
+
+Dedicated C# test project for deterministic classifier and pipeline behavior.
+
+Fields:
+
+- `project_path` (string: `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`)
+- `test_framework` (string: `xUnit`)
+- `target_framework` (string)
+- `covered_areas` (list: classifier aggregation, geometry plausibility, artifact writing, threshold precedence, worker fallback)
+- `test_result` (pass/fail)
+
+Validation:
+
+- Build and smoke runs alone are insufficient for this feature.
+- The test project must use xUnit.
+- The test project must reference `PointCloudEngine/PointCloudEngine.csproj`.
+- Focused classifier, fusion, artifact, threshold precedence, and fallback tests must pass before implementation is considered complete.
 
 ## Degraded Operation Record
 

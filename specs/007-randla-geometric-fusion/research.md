@@ -61,6 +61,30 @@
 - Make official S3DIS pipeline the runtime path: rejected because it requires annotation-folder structure not present in real scans.
 - Remove official observation after custom bridge exists: rejected because observation provides a trusted baseline for checkpoint behavior.
 
+## Decision: Use Fixed Baseline Plus Configurable Second Observation Room
+
+**Decision**: RandLA-only observation must include `office_1` as the fixed baseline plus one configurable second representative room. Both room identities and roles must be passed explicitly using `--room-id` and `--observation-role`, then recorded in observation artifacts before fusion authority rules are finalized.
+
+**Rationale**: `office_1` is the known repeatable baseline already used for checkpoint setup and visual inspection. A configurable second room prevents overfitting trust decisions to one scene while keeping the workflow flexible when different S3DIS rooms are available locally.
+
+**Alternatives considered**:
+
+- Exactly two fixed rooms in the spec: rejected because local dataset availability may vary and the second room should be selected for the current observation goal.
+- Inferring identity and role from paths: rejected because it can hide mistakes when output directories or annotation folders are renamed.
+- Defer the second room until after fusion: rejected because the spec requires observing RandLA strengths before final fusion authority is trusted.
+
+## Decision: Add Dedicated .NET Test Project
+
+**Decision**: C# classifier, fusion, artifact, threshold precedence, and pipeline fallback behavior must be validated in a dedicated xUnit .NET test project under `tests/PointCloudPipeline.Tests`.
+
+**Rationale**: Build and smoke runs catch coarse failures, but this feature changes deterministic label routing and artifact contracts. Focused xUnit tests make the fusion policy repeatable and keep regressions visible without requiring a full point-cloud smoke run for every case.
+
+**Alternatives considered**:
+
+- Build plus smoke runs only: rejected because it leaves threshold precedence, artifact fields, and fallback branches under-tested.
+- NUnit or MSTest: rejected because xUnit is a lightweight default for focused .NET unit tests and keeps test examples terse.
+- Post-MVP test hardening: rejected because the constitution requires validation tasks for changes touching C#, config, pipeline contracts, and artifacts.
+
 ## Decision: Reconcile Runtime Defaults During Implementation
 
 **Decision**: Implementation must update and validate code defaults, checked-in YAML, CLI examples, contracts, canonical docs, and smoke artifacts for threshold/routing defaults.

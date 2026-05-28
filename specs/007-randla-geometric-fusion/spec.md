@@ -15,6 +15,10 @@
 - Q: When RandLA and geometry disagree, which source can control the final label? -> A: RandLA can choose the final label when confidence and vote thresholds pass and deterministic geometry says the learned label is physically plausible.
 - Q: Which points should segment-level RandLA voting use for final fusion? -> A: Aggregate RandLA evidence only on reduced-scene points with existing segment assignments.
 - Q: What initial thresholds define enough learned evidence for a segment? -> A: Use moderate defaults: at least 50% segment coverage, 60% winning vote ratio, and 0.70 mean confidence.
+- Q: Which rooms satisfy the two-room RandLA-only observation gate? -> A: Use `office_1` as the fixed baseline plus one configurable second representative room recorded in the observation artifact.
+- Q: How should C# classifier and pipeline behavior be validated? -> A: Create a dedicated .NET test project under `tests/PointCloudPipeline.Tests`.
+- Q: How should observation room identity and role be supplied? -> A: Require explicit `--room-id` and `--observation-role` CLI arguments.
+- Q: Which .NET test framework should the dedicated test project use? -> A: Use xUnit for `tests/PointCloudPipeline.Tests`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -24,13 +28,13 @@ As a scan-to-BIM operator, I need to run RandLA on representative rooms and insp
 
 **Why this priority**: Segment fusion should be based on observed RandLA behavior, not on assumptions. The official-style S3DIS observation path provides a baseline for what the checkpoint can detect when preprocessing matches its expected data shape.
 
-**Independent Test**: Run RandLA-only observation on at least two representative rooms and inspect raw categories, confidence distributions, colored point outputs, and per-room summaries without applying geometric override or segment voting.
+**Independent Test**: Run RandLA-only observation on `office_1` plus one configurable second representative room and inspect raw categories, confidence distributions, colored point outputs, and per-room summaries without applying geometric override or segment voting. The second room identity must be recorded in the observation artifact.
 
 **Acceptance Scenarios**:
 
 1. **Given** a representative room with valid RandLA-compatible input, **When** RandLA-only observation runs, **Then** the output shows raw RandLA category IDs/names, mapped project labels, per-category point counts, confidence summaries, and colored point-cloud output.
 2. **Given** a room with S3DIS annotation files available for evaluation, **When** the official-style observation path runs, **Then** the output records prediction accuracy against annotations without using labels as model input features.
-3. **Given** two or more rooms are observed, **When** the reviewer compares outputs, **Then** the reviewer can identify which categories appear stable, weak, missing, or commonly confused.
+3. **Given** `office_1` and one configurable second representative room are observed, **When** the reviewer compares outputs, **Then** the reviewer can identify which categories appear stable, weak, missing, or commonly confused.
 
 ---
 
@@ -111,7 +115,7 @@ As an operator running locally, I need the pipeline to keep producing determinis
 ### Functional Requirements
 
 - **FR-001**: The system MUST support RandLA-only scene observation without segment voting, geometric-rule override, or fusion.
-- **FR-002**: RandLA-only observation MUST run on at least two representative rooms before final fusion authority rules are selected.
+- **FR-002**: RandLA-only observation MUST run on `office_1` plus one configurable second representative room before final fusion authority rules are selected, and both room identities MUST be recorded in observation artifacts.
 - **FR-003**: RandLA-only observation artifacts MUST show raw RandLA category IDs/names, mapped project labels, point counts, confidence summaries, and visualizable colored output per room.
 - **FR-004**: The system MUST document the RandLA category set used during observation and how each category maps into the project label vocabulary.
 - **FR-005**: The system MUST provide reproducible local setup instructions for the RandLA TF1 observation runtime, including pinned dependencies, environment creation, and a validation command that proves the checkpoint can restore before inference is attempted.
@@ -133,6 +137,8 @@ As an operator running locally, I need the pipeline to keep producing determinis
 - **FR-021**: The system MUST preserve local offline operation with deterministic classifications when learned inference is unavailable.
 - **FR-022**: The system MUST expose effective fusion thresholds and routing choices through runtime configuration and/or run artifacts so reviewers can determine which defaults controlled a run.
 - **FR-023**: Any implementation that changes pipeline behavior, defaults, stages, artifacts, or handoff contracts MUST update the canonical architecture document in the same change.
+- **FR-024**: C# classifier, fusion, artifact, and pipeline fallback behavior MUST be covered by a dedicated xUnit .NET test project under `tests/PointCloudPipeline.Tests`; build and smoke runs alone are not sufficient validation for this feature.
+- **FR-025**: RandLA-only observation commands MUST accept explicit `--room-id` and `--observation-role` CLI arguments, and observation artifacts MUST preserve those values without relying on path inference.
 
 ### Key Entities
 
@@ -152,13 +158,15 @@ As an operator running locally, I need the pipeline to keep producing determinis
 ### Measurable Outcomes
 
 - **SC-001**: 100% of classified segments in a completed run have a final label, confidence, decision source, and provenance summary.
-- **SC-002**: At least two representative rooms have RandLA-only observation summaries before fusion authority rules are finalized.
+- **SC-002**: `office_1` and one configurable second representative room have RandLA-only observation summaries before fusion authority rules are finalized.
 - **SC-003**: RandLA-only observation reports show all raw categories present in each room, their mapped project labels, and confidence summaries without geometric override.
 - **SC-004**: 100% of segments with any learned prediction coverage have a learned evidence summary before final fusion decisions are made.
 - **SC-005**: 100% of learned-evidence rejection cases include a machine-readable rejection reason in the emitted artifacts.
 - **SC-006**: A run with learned inference unavailable completes classification using deterministic fallback and records degraded operation without producing unknown final labels.
 - **SC-007**: A representative validation run includes at least one artifact that shows agreement, accepted learned evidence, deterministic fallback, below-threshold learned evidence, and review-required outcomes when those cases occur.
 - **SC-008**: Runtime defaults, checked-in configuration, CLI examples, and canonical documentation agree on the effective fusion thresholds and routing behavior before implementation is considered complete.
+- **SC-009**: The dedicated xUnit .NET test project under `tests/PointCloudPipeline.Tests` passes focused classifier, fusion, artifact, and fallback tests before implementation is considered complete.
+- **SC-010**: RandLA-only observation summaries for both required rooms contain the exact `room_id` and `observation_role` values passed on the command line.
 
 ## Constitution Alignment *(mandatory)*
 

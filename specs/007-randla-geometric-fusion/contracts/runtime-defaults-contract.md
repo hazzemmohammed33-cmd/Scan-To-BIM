@@ -29,6 +29,7 @@ Implementation is not complete until these sources agree or explicitly document 
 - `PointCloudEngine/Pipeline/PipelineConfig.cs`
 - `config/pipeline_runtime.yaml`
 - pipeline CLI help and examples
+- focused xUnit test expectations under `tests/PointCloudPipeline.Tests`
 - `specs/007-randla-geometric-fusion/quickstart.md`
 - `specs/007-randla-geometric-fusion/contracts/*.md`
 - `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
@@ -38,6 +39,7 @@ Implementation is not complete until these sources agree or explicitly document 
 
 - Thresholds must be finite floats in `[0, 1]`.
 - CLI parsing must reject invalid threshold values.
+- xUnit tests must cover built-in defaults, config override precedence, CLI override precedence, and invalid threshold rejection.
 - Runtime logs or artifacts must expose effective values for each run.
 - If examples intentionally override defaults, the example must state why and what artifact impact is expected.
 
