@@ -72,6 +72,7 @@ class PreparedFeatureTensor:
     absolute_xyz: np.ndarray
     rgb_uint8: np.ndarray
     point_indices: np.ndarray
+    source_point_indices: np.ndarray | None = None
 
 
 def _raise_contract(path: Path, message: str) -> None:
@@ -200,7 +201,47 @@ def prepare_checkpoint_xyzrgb_features(room: StrictRoomTensor) -> PreparedFeatur
         absolute_xyz=room.xyz.astype(np.float32, copy=True),
         rgb_uint8=room.rgb.copy(),
         point_indices=np.arange(room.point_count, dtype=np.int64),
+        source_point_indices=None,
     )
+
+
+def prepare_s3dis_subsampled_room(
+    room: StrictRoomTensor,
+    grid_size: float = 0.04,
+) -> tuple[StrictRoomTensor, np.ndarray]:
+    """
+    Build a deterministic S3DIS-style subcloud for RandLA inference.
+
+    Official S3DIS RandLA preprocesses each room by translating XYZ to the
+    room-local minimum corner, grid-subsampling at 0.04m, running inference on
+    the subcloud, then projecting predictions back to original points. This
+    local implementation uses the first point in each deterministic voxel as
+    the representative so original point identity remains traceable without the
+    compiled RandLA subsampling extension.
+    """
+
+    if grid_size <= 0:
+        raise RoomContractError(f"{room.source_path}: grid_size must be greater than 0.")
+
+    local_xyz = room.xyz - room.xyz_min.reshape(1, 3)
+    voxel_keys = np.floor(local_xyz / grid_size).astype(np.int64)
+    _, first_indices = np.unique(voxel_keys, axis=0, return_index=True)
+    representative_indices = np.sort(first_indices.astype(np.int64, copy=False))
+
+    matrix = room.matrix[representative_indices].astype(np.float64, copy=True)
+    xyz = matrix[:, 0:3]
+    rgb = matrix[:, 3:6].astype(np.uint8, copy=True)
+
+    sub_room = StrictRoomTensor(
+        source_path=room.source_path,
+        matrix=matrix,
+        xyz=xyz,
+        rgb=rgb,
+        point_count=int(matrix.shape[0]),
+        xyz_min=room.xyz_min.copy(),
+        xyz_max=room.xyz_max.copy(),
+    )
+    return sub_room, representative_indices
 
 
 def summarize_bridge_contract(room: StrictRoomTensor, prepared: PreparedFeatureTensor) -> dict[str, Any]:

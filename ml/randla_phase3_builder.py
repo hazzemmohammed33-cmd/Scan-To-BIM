@@ -107,6 +107,25 @@ def _repeat_indices_to_length(indices: np.ndarray, target_length: int) -> np.nda
     return tiled[:target_length].astype(np.int64, copy=False)
 
 
+def _deterministic_shuffle_indices(indices: np.ndarray, seed: int) -> np.ndarray:
+    """
+    Return a stable permutation of queried point indices.
+
+    The official S3DIS RandLA input pipeline shuffles each KD-tree query result
+    before hierarchy construction. Without this, nearest-neighbor queries remain
+    distance-sorted and the first subsampling layer over-represents points near
+    the block center.
+    """
+
+    indices = np.asarray(indices, dtype=np.int64)
+    if indices.shape[0] <= 1:
+        return indices.astype(np.int64, copy=False)
+
+    rng = np.random.RandomState(int(seed) & 0xFFFFFFFF)
+    order = rng.permutation(indices.shape[0])
+    return indices[order].astype(np.int64, copy=False)
+
+
 def _build_tree(points_xyz: np.ndarray) -> cKDTree:
     return cKDTree(points_xyz.astype(np.float64, copy=False))
 
@@ -136,6 +155,7 @@ def _sample_query_block(
     _, block_indices = room_tree.query(center_point_absolute64, k=query_count)
     block_indices = np.asarray(block_indices, dtype=np.int64).reshape(-1)
     block_indices = _repeat_indices_to_length(block_indices, config.num_points)
+    block_indices = _deterministic_shuffle_indices(block_indices, center_index)
 
     block_xyz_absolute = prepared.absolute_xyz[block_indices].astype(np.float32, copy=False)
     block_xyz_centered = block_xyz_absolute - center_point_absolute.reshape(1, 3)

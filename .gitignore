@@ -13,11 +13,13 @@ obj/
 
 # Misc
 .tmp/
+tmp/
 .cache/
 .dotnet-home/
 .nuget/
 *.cache
 *.log
+events.out.tfevents.*
 *.user
 .env*
 credentials.json

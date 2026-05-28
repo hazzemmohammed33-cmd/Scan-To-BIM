@@ -1,0 +1,112 @@
+# Contract: Segment Fusion Evidence and Final Classification
+
+## Purpose
+
+Define how scene-level RandLA point predictions are aggregated onto existing geometric segments and how final classification artifacts expose the decision.
+
+## Input Contracts
+
+### Reduced Scene Point Identity
+
+- `scene.xyz` row index is the canonical reduced-scene point identity.
+- `ReducedPointSegmentAssignments` maps each reduced-scene point index to a segment index or an unassigned marker.
+- Final fusion must not use a separate full-resolution remapping as the primary segment vote source.
+
+### RandLA Scene Prediction
+
+The learned response must include:
+
+- `schema_version`
+- `label_space`
+- `point_count`
+- `checkpoint_area`
+- `checkpoint_snapshot`
+- `predictions`
+
+Each prediction contains:
+
+- `point_index`
+- `class_id`
+- `confidence`
+
+## Learned Segment Evidence
+
+Each segment must receive a learned evidence record.
+
+Required fields:
+
+- `segment_index`
+- `segment_point_count`
+- `matched_prediction_count`
+- `mapped_prediction_count`
+- `coverage_ratio`
+- `winning_raw_class_id`
+- `winning_raw_class_name`
+- `mapped_label`
+- `winning_vote_ratio`
+- `mean_confidence`
+- `top_competing_classes`
+- `checkpoint_area`
+- `checkpoint_snapshot`
+- `label_space`
+- `status`
+- `rejection_reason`
+
+## Acceptance Rules
+
+Learned evidence is accepted only when all are true:
+
+1. `coverage_ratio >= effective.minimum_coverage_ratio`
+2. `winning_vote_ratio >= effective.minimum_winning_vote_ratio`
+3. `mean_confidence >= effective.minimum_mean_confidence`
+4. `mapped_label` is present
+5. the geometry plausibility check passes for `mapped_label`
+
+Initial default thresholds:
+
+- `minimum_coverage_ratio = 0.50`
+- `minimum_winning_vote_ratio = 0.60`
+- `minimum_mean_confidence = 0.70`
+
+## Geometry Plausibility Check
+
+The plausibility check must return:
+
+- `plausible`
+- `checked_rules`
+- `failure_reasons`
+- `geometry_summary`
+
+If `plausible=false`, learned evidence cannot choose the final label.
+
+## Final Classification Outcomes
+
+Allowed outcomes:
+
+- `learned_and_geometry_agree`
+- `learned_accepted_after_geometry_check`
+- `geometry_fallback`
+- `degraded_learned_unavailable`
+- `invalid_learned_evidence`
+- `below_learned_threshold`
+- `review_required`
+
+## Artifact Requirements
+
+Final CSV/JSON artifacts must allow a reviewer to answer:
+
+1. What label was assigned?
+2. Which source controlled the decision?
+3. What did RandLA propose?
+4. Did RandLA pass thresholds?
+5. Did geometry plausibility pass?
+6. Why did fallback or review happen?
+7. Which checkpoint and label space produced the learned evidence?
+
+## Failure Semantics
+
+- Missing segment assignment map: fail learned fusion and use deterministic fallback only if the run explicitly supports degraded operation.
+- Point-count mismatch between scene bundle and learned response: reject learned evidence.
+- Unknown label space or unmappable class IDs: reject affected learned evidence.
+- Non-finite confidence, coverage, or vote ratio: reject affected learned evidence.
+- Final output may not contain `Unknown` labels.

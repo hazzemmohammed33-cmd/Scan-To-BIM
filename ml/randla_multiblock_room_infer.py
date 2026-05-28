@@ -25,11 +25,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from ml.randla_custom_bridge import PreparedFeatureTensor
 from ml.randla_custom_bridge import StrictRoomTensor
 from ml.randla_custom_bridge import load_strict_xyzrgb_room_txt
 from ml.randla_custom_bridge import prepare_checkpoint_xyzrgb_features
+from ml.randla_custom_bridge import prepare_s3dis_subsampled_room
 from ml.randla_phase3_builder import DEFAULT_K_NEIGHBORS
 from ml.randla_phase3_builder import DEFAULT_NUM_POINTS
 from ml.randla_phase3_builder import Phase3Config
@@ -38,6 +40,7 @@ from ml.randla_phase3_builder import QueryBlock
 from ml.randla_phase3_builder import _build_interp_indices
 from ml.randla_phase3_builder import _build_knn_indices
 from ml.randla_phase3_builder import _build_tree
+from ml.randla_phase3_builder import _deterministic_shuffle_indices
 from ml.randla_phase3_builder import _deterministic_subsample_indices
 from ml.randla_phase3_builder import _repeat_indices_to_length
 from ml.randla_phase4_tf1_infer import DummyS3DISConfig
@@ -66,6 +69,8 @@ DEFAULT_MAX_BLOCKS = 16
 DEFAULT_COVERAGE_TARGET = 0.60
 DEFAULT_MIN_NEW_POINTS = 2048
 DEFAULT_PROFILE_NAME = "balanced"
+DEFAULT_PREPROCESS_MODE = "raw"
+DEFAULT_S3DIS_SUB_GRID_SIZE = 0.04
 
 
 @dataclass(frozen=True)
@@ -181,7 +186,8 @@ def _query_block_indices(
     query_count = min(num_points, prepared.point_count)
     _, block_indices = room_tree.query(center_point_absolute, k=query_count)
     block_indices = np.asarray(block_indices, dtype=np.int64).reshape(-1)
-    return _repeat_indices_to_length(block_indices, num_points)
+    block_indices = _repeat_indices_to_length(block_indices, num_points)
+    return _deterministic_shuffle_indices(block_indices, center_point_index)
 
 
 def _build_candidate_blocks(
@@ -432,6 +438,34 @@ def _merge_probability_votes(probability_sum: np.ndarray, vote_counts: np.ndarra
     }
 
 
+def _project_subcloud_predictions_to_full_room(
+    full_room: StrictRoomTensor,
+    sub_room: StrictRoomTensor,
+    sub_merged: dict[str, np.ndarray],
+) -> dict[str, np.ndarray]:
+    covered_sub_indices = sub_merged["original_point_indices"].astype(np.int64, copy=False)
+    if covered_sub_indices.size == 0:
+        raise RuntimeError("Cannot project empty subcloud predictions to the full room.")
+
+    covered_xyz = sub_room.xyz[covered_sub_indices].astype(np.float64, copy=False)
+    tree = cKDTree(covered_xyz)
+    _, nearest_predicted = tree.query(full_room.xyz.astype(np.float64, copy=False), k=1)
+    nearest_predicted = np.asarray(nearest_predicted, dtype=np.int64).reshape(-1)
+
+    probabilities = sub_merged["probabilities"][nearest_predicted].astype(np.float32, copy=False)
+    class_ids = sub_merged["class_ids"][nearest_predicted].astype(np.int32, copy=False)
+    confidences = sub_merged["confidences"][nearest_predicted].astype(np.float32, copy=False)
+    vote_counts = sub_merged["vote_counts"][nearest_predicted].astype(np.int32, copy=False)
+
+    return {
+        "original_point_indices": np.arange(full_room.point_count, dtype=np.int64),
+        "probabilities": probabilities,
+        "class_ids": class_ids,
+        "confidences": confidences,
+        "vote_counts": vote_counts,
+    }
+
+
 def _save_phase4_merged_outputs(path: str | Path, merged: dict[str, np.ndarray]) -> Path:
     output_path = Path(path).expanduser().resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -505,6 +539,22 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-blocks", type=int, default=None)
     parser.add_argument("--coverage-target", type=float, default=None)
     parser.add_argument("--min-new-points", type=int, default=None)
+    parser.add_argument(
+        "--preprocess-mode",
+        choices=("raw", "s3dis_subsampled"),
+        default=DEFAULT_PREPROCESS_MODE,
+        help=(
+            "Point cloud fed to RandLA. 'raw' preserves the previous dense custom bridge; "
+            "'s3dis_subsampled' uses a deterministic 0.04m S3DIS-style subcloud and "
+            "projects predictions back to the full room."
+        ),
+    )
+    parser.add_argument(
+        "--sub-grid-size",
+        type=float,
+        default=DEFAULT_S3DIS_SUB_GRID_SIZE,
+        help="Grid size in meters for --preprocess-mode s3dis_subsampled.",
+    )
     parser.add_argument("--label-space", default="s3dis13")
     parser.add_argument("--merged-phase4-outputs", type=Path, required=True)
     parser.add_argument("--run-summary-json", type=Path, required=True)
@@ -545,11 +595,15 @@ def main() -> int:
         sub_sampling_ratio=_parse_ratio_text(args.sub_sampling_ratio),
     )
 
-    room = load_strict_xyzrgb_room_txt(args.input_room)
-    prepared = prepare_checkpoint_xyzrgb_features(room)
+    full_room = load_strict_xyzrgb_room_txt(args.input_room)
+    if args.preprocess_mode == "s3dis_subsampled":
+        inference_room, _ = prepare_s3dis_subsampled_room(full_room, grid_size=args.sub_grid_size)
+    else:
+        inference_room = full_room
+    prepared = prepare_checkpoint_xyzrgb_features(inference_room)
 
     selected_blocks, selection_summary = select_multiblock_hierarchies(
-        room=room,
+        room=inference_room,
         prepared=prepared,
         config=config,
         voxel_size=float(profile_settings["center_voxel_size"]),
@@ -561,21 +615,36 @@ def main() -> int:
     probability_sum, vote_counts, inference_summary = _run_multiblock_inference(
         checkpoint=args.checkpoint,
         selected_blocks=selected_blocks,
-        room_point_count=room.point_count,
+        room_point_count=inference_room.point_count,
         log_dir=args.log_dir,
     )
     merged = _merge_probability_votes(probability_sum, vote_counts)
-    merged_npz_path = _save_phase4_merged_outputs(args.merged_phase4_outputs, merged)
+    if args.preprocess_mode == "s3dis_subsampled":
+        saved_merged = _project_subcloud_predictions_to_full_room(
+            full_room=full_room,
+            sub_room=inference_room,
+            sub_merged=merged,
+        )
+    else:
+        saved_merged = merged
+    merged_npz_path = _save_phase4_merged_outputs(args.merged_phase4_outputs, saved_merged)
 
     run_summary = _summarize_multiblock_phase4(
         checkpoint=args.checkpoint,
-        room_point_count=room.point_count,
-        merged=merged,
+        room_point_count=full_room.point_count,
+        merged=saved_merged,
         selection_summary=selection_summary,
         inference_summary=inference_summary,
         profile_settings=profile_settings,
         duration_seconds=float(time.perf_counter() - started_at),
     )
+    run_summary["preprocess"] = {
+        "mode": args.preprocess_mode,
+        "sub_grid_size": args.sub_grid_size if args.preprocess_mode == "s3dis_subsampled" else None,
+        "inference_point_count": inference_room.point_count,
+        "full_room_point_count": full_room.point_count,
+        "projected_to_full_room": args.preprocess_mode == "s3dis_subsampled",
+    }
     run_summary_path = _write_phase4_json(args.run_summary_json, run_summary)
 
     scene_prediction = package_scene_prediction(

@@ -59,6 +59,17 @@ The repository now ships a validated learned RandLA bridge.
 
 - `custom_tf1_xyzrgb_bridge` is the active learned backend when selected
 - it runs the TF1 checkpoint through the custom multi-block XYZRGB path
+- RandLA observation runs can use an S3DIS-style preprocessing mode that
+  deterministically grid-subsamples the room at `0.04m` before inference and
+  projects predictions back to the full room, matching the checkpoint's expected
+  density scale more closely than raw dense-room inference
+- `ml/randla_official_s3dis_observe.py` provides a Windows-compatible
+  official-style observation path for annotated S3DIS rooms; it uses the
+  official `RandLANet.py` graph and S3DIS voting loop with local Python
+  fallbacks for the legacy compiled helper modules
+- each queried block is deterministically shuffled before hierarchy
+  subsampling to match the official S3DIS RandLA preprocessing expectation
+  without making repeated local runs nondeterministic
 - it requires an RGB-backed scene bundle
 - `experimental_geometry_bridge` remains available only as an explicit geometry-based fallback backend
 
