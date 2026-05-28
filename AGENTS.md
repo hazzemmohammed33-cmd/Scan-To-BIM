@@ -1,4 +1,4 @@
-﻿# Agent Instructions
+# Agent Instructions
 
 ## Documentation (canonical docs)
 
@@ -85,8 +85,6 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/005-geometric-rule-classifier/plan.md`
+Current Spec Kit plan: `specs/006-randla-net-review/plan.md`
 <!-- SPECKIT END -->
-
-
 

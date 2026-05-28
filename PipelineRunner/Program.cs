@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using PointCloudEngine.IO;
+using PointCloudEngine.Classification;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
 
@@ -116,12 +117,26 @@ namespace PipelineRunner
             logger.Info($"  Tier-B thresholds: {config.FeatureExtraction.TierBThresholdsPath}");
             logger.Info($"  Intermediate artifacts: {(config.OutputArtifacts.WriteFilteredCloud || config.OutputArtifacts.WriteNormals || config.OutputArtifacts.WriteSegments ? "enabled" : "disabled")}");
             logger.Info($"  BIM-Net endpoint: {config.BimNetEndpoint}");
+            logger.Info($"  RandLA endpoint: {config.RandLaEndpoint}");
+            logger.Info($"  RandLA label space: {config.RandLa.LabelSpace}");
+            logger.Info($"  RandLA request timeout: {config.RandLa.RequestTimeoutSeconds}s");
+            logger.Info($"  RandLA max points per pass: {config.RandLa.MaxPointsPerPass:N0}");
+            logger.Info($"  RandLA min coverage ratio: {config.RandLa.MinimumCoverageRatio:F2}");
+            logger.Info($"  RandLA min winning vote ratio: {config.RandLa.MinimumWinningVoteRatio:F2}");
+            logger.Info($"  RandLA min mean confidence: {config.RandLa.MinimumMeanConfidence:F2}");
             logger.Info($"  Dense BIM-Net blocks: {(config.DenseBimNet.Enabled ? "enabled" : "disabled")}");
             logger.Info($"  Dense BIM-Net endpoint: {config.DenseBimNet.Endpoint}");
             logger.Info($"  Dense BIM-Net voxel/grid/overlap: {config.DenseBimNet.VoxelSizeM:F3} m / {config.DenseBimNet.GridSize} / {config.DenseBimNet.OverlapRatio:P0}");
-            logger.Info($"  BIM-Net Conda env: {config.CondaEnvName}");
-            logger.Info($"  BIM-Net sidecar port: {config.Sidecar.SidecarPort}");
-            logger.Info($"  BIM-Net health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
+            logger.Info($"  RandLA checkpoint root: {Path.GetFullPath(config.Sidecar.CheckpointRoot)}");
+            logger.Info($"  RandLA checkpoint area: {config.Sidecar.CheckpointArea}");
+            logger.Info($"  RandLA checkpoint snapshot override: {(string.IsNullOrWhiteSpace(config.Sidecar.CheckpointSnapshot) ? "<auto>" : config.Sidecar.CheckpointSnapshot)}");
+            logger.Info($"  RandLA worker backend: {config.Sidecar.Backend}");
+            logger.Info($"  RandLA Conda env: {config.CondaEnvName}");
+            logger.Info($"  RandLA Conda executable: {config.Sidecar.CondaExecutable}");
+            logger.Info($"  RandLA TF1 Conda executable: {config.Sidecar.Tf1CondaExecutable}");
+            logger.Info($"  RandLA TF1 env: {config.Sidecar.Tf1EnvName}");
+            logger.Info($"  RandLA sidecar port: {config.Sidecar.SidecarPort}");
+            logger.Info($"  RandLA health polling: every {config.Sidecar.HealthPollIntervalSeconds}s for up to {config.Sidecar.HealthPollTimeoutSeconds}s");
             logger.Info($"  Tier-A confidence threshold: {config.TierAConfidenceThreshold:F2}");
             logger.Info($"  Export mode: {config.ExportMode}");
             logger.Info($"  Layout rules: {config.Layout.RulesPath}");
@@ -129,8 +144,8 @@ namespace PipelineRunner
             logger.Info($"  Project transform: {(string.IsNullOrWhiteSpace(config.BimExport.ProjectTransformPath) ? "<identity/default>" : config.BimExport.ProjectTransformPath)}");
             logger.Info($"  Final export minimum confidence: {config.BimExport.FinalExportMinConfidence:F2}");
             logger.Info(config.DenseBimNet.Enabled
-                ? "  Active classifier path: geometric rules authoritative; dense BIM-Net comparison artifacts only"
-                : "  Active classifier path: geometric rules authoritative; learned sidecars do not override labels");
+                ? "  Active classifier path: RandLA scene worker + geometric-rule fallback + dense BIM-Net comparison artifacts"
+                : "  Active classifier path: RandLA scene worker + geometric-rule fallback");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
                 logger.Info("  Phase-2 stub, skipping.");
@@ -187,7 +202,15 @@ namespace PipelineRunner
                 Console.WriteLine($"  Segment classifications: {context.SegmentClassifications.Count:N0}");
             }
 
-            Console.WriteLine($"  BIM-Net sidecar available: {context.SidecarAvailable}");
+            Console.WriteLine($"  RandLA worker available: {context.SidecarAvailable}");
+            if (!string.IsNullOrWhiteSpace(context.ActiveCheckpointArea))
+            {
+                Console.WriteLine($"  Active checkpoint: {context.ActiveCheckpointArea}/{context.ActiveCheckpointSnapshot}");
+            }
+            if (!string.IsNullOrWhiteSpace(context.SidecarBackend))
+            {
+                Console.WriteLine($"  Worker backend: {context.SidecarBackend}");
+            }
 
             if (context.StageMetrics.Count > 0)
             {
@@ -221,7 +244,7 @@ namespace PipelineRunner
             Console.WriteLine("Structured run summary:");
             Console.WriteLine(BuildStructuredRunSummary(context));
             Console.WriteLine();
-            Console.WriteLine("Reserved next step: classifier inference consumes PCA descriptors; training stays in the future ml/ workspace.");
+            Console.WriteLine("Next tuning step: refine scan-quality thresholds, coverage targets, and worker launch defaults for learned RandLA production runs.");
         }
 
         private static string BuildStructuredRunSummary(PipelineContext context)
@@ -281,6 +304,11 @@ namespace PipelineRunner
                     context.BimHandoffPath,
                     context.RevitBimQaPath
                 },
+                sidecarBackend = context.SidecarBackend,
+                checkpointArea = context.ActiveCheckpointArea,
+                checkpointSnapshot = context.ActiveCheckpointSnapshot,
+                randLaPredictionPointCount = context.RandLaPrediction?.Predictions.Count ?? 0,
+                randLaPredictionLabelSpace = context.RandLaPrediction?.LabelSpace,
                 stageMetrics = context.StageMetrics,
                 stageMetricsTotals = new
                 {
@@ -332,8 +360,14 @@ namespace PipelineRunner
 
             while (directory != null)
             {
-                string marker = Path.Combine(directory.FullName, "ml", "bimnet_worker.py");
-                if (File.Exists(marker))
+                string randLaMarker = Path.Combine(directory.FullName, "ml", "randla_worker.py");
+                if (File.Exists(randLaMarker))
+                {
+                    return directory.FullName;
+                }
+
+                string bimNetMarker = Path.Combine(directory.FullName, "ml", "bimnet_worker.py");
+                if (File.Exists(bimNetMarker))
                 {
                     return directory.FullName;
                 }
@@ -348,30 +382,29 @@ namespace PipelineRunner
         {
             public static void EnsureSidecarAvailable(PipelineContext context, string repoRoot)
             {
-                Uri activeEndpoint = context.Config.DenseBimNet.Enabled
-                    ? context.Config.DenseBimNet.Endpoint
-                    : context.Config.Sidecar.BimNetEndpoint;
-                Uri healthUri = BuildHealthUri(activeEndpoint);
+                Uri healthUri = BuildHealthUri(context.Config.RandLaEndpoint);
                 IPipelineLogger log = context.Logger;
                 context.SidecarAvailable = false;
 
-                if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2)))
+                if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2), out RandLaWorkerHealth? existingHealth))
                 {
                     context.SidecarAvailable = true;
-                    log.Info("BIM-Net sidecar health check succeeded (existing process).");
+                    ApplyHealth(context, existingHealth);
+                    log.Info("RandLA worker health check succeeded (existing process).");
                     return;
                 }
 
                 TimeSpan pollInterval = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollIntervalSeconds);
                 TimeSpan pollTimeout = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollTimeoutSeconds);
 
-                if (!activeEndpoint.IsLoopback)
+                if (!context.Config.RandLaEndpoint.IsLoopback)
                 {
-                    log.Info($"BIM-Net endpoint {activeEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
-                    if (PollUntilReady(healthUri, pollInterval, pollTimeout))
+                    log.Info($"RandLA endpoint {context.Config.RandLaEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
+                    if (PollUntilReady(healthUri, pollInterval, pollTimeout, out RandLaWorkerHealth? remoteHealth))
                     {
                         context.SidecarAvailable = true;
-                        log.Info("BIM-Net sidecar became reachable while polling non-loopback endpoint.");
+                        ApplyHealth(context, remoteHealth);
+                        log.Info("RandLA worker became reachable while polling non-loopback endpoint.");
                         return;
                     }
 
@@ -380,16 +413,17 @@ namespace PipelineRunner
                 }
 
                 string condaEnv = context.Config.Sidecar.CondaEnvName;
+                string condaExecutable = context.Config.Sidecar.CondaExecutable;
                 int launchPort = context.Config.Sidecar.SidecarPort;
                 string arguments =
-                    $"run -n {condaEnv} uvicorn ml.bimnet_worker:app --host 127.0.0.1 --port {launchPort}";
-                log.Info($"BIM-Net sidecar launch port resolved from runtime config: {launchPort}");
+                    $"run -n {condaEnv} uvicorn ml.randla_worker:app --host 127.0.0.1 --port {launchPort}";
+                log.Info($"RandLA worker launch port resolved from runtime config: {launchPort}");
 
                 try
                 {
                     var psi = new ProcessStartInfo
                     {
-                        FileName = "conda",
+                        FileName = condaExecutable,
                         Arguments = arguments,
                         WorkingDirectory = repoRoot,
                         UseShellExecute = false,
@@ -397,6 +431,17 @@ namespace PipelineRunner
                         RedirectStandardOutput = true,
                         RedirectStandardError = true
                     };
+                    psi.Environment["RANDLA_CHECKPOINT_ROOT"] = ResolveWorkerPath(repoRoot, context.Config.Sidecar.CheckpointRoot);
+                    psi.Environment["RANDLA_CHECKPOINT_AREA"] = context.Config.Sidecar.CheckpointArea;
+                    psi.Environment["RANDLA_BACKEND"] = context.Config.Sidecar.Backend;
+                    psi.Environment["RANDLA_TF1_CONDA_EXE"] = context.Config.Sidecar.Tf1CondaExecutable;
+                    psi.Environment["RANDLA_TF1_ENV_NAME"] = context.Config.Sidecar.Tf1EnvName;
+                    if (!string.IsNullOrWhiteSpace(context.Config.Sidecar.CheckpointSnapshot))
+                    {
+                        psi.Environment["RANDLA_CHECKPOINT_SNAPSHOT"] = context.Config.Sidecar.CheckpointSnapshot!;
+                    }
+                    psi.Environment["RANDLA_LABEL_SPACE"] = context.Config.RandLa.LabelSpace;
+                    psi.Environment["RANDLA_MAX_POINTS_PER_PASS"] = context.Config.RandLa.MaxPointsPerPass.ToString();
 
                     Process? proc = Process.Start(psi);
                     if (proc != null)
@@ -405,17 +450,18 @@ namespace PipelineRunner
                         _ = Task.Run(() => DrainStream(proc.StandardError));
                     }
 
-                    log.Info($"Started BIM-Net sidecar: conda {arguments}");
+                    log.Info($"Started RandLA worker: {condaExecutable} {arguments}");
                 }
                 catch (Exception ex)
                 {
-                    log.Info($"WARNING: Failed to start BIM-Net sidecar process: {ex.Message}");
+                    log.Info($"WARNING: Failed to start RandLA worker process: {ex.Message}");
                 }
 
-                if (PollUntilReady(healthUri, pollInterval, pollTimeout))
+                if (PollUntilReady(healthUri, pollInterval, pollTimeout, out RandLaWorkerHealth? launchedHealth))
                 {
                     context.SidecarAvailable = true;
-                    log.Info("BIM-Net sidecar became reachable after launch/poll.");
+                    ApplyHealth(context, launchedHealth);
+                    log.Info("RandLA worker became reachable after launch/poll.");
                     return;
                 }
 
@@ -450,12 +496,17 @@ namespace PipelineRunner
                 return builder.Uri;
             }
 
-            private static bool PollUntilReady(Uri healthUri, TimeSpan pollInterval, TimeSpan pollTimeout)
+            private static bool PollUntilReady(
+                Uri healthUri,
+                TimeSpan pollInterval,
+                TimeSpan pollTimeout,
+                out RandLaWorkerHealth? health)
             {
+                health = null;
                 DateTime deadline = DateTime.UtcNow.Add(pollTimeout);
                 while (DateTime.UtcNow < deadline)
                 {
-                    if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2)))
+                    if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2), out health))
                     {
                         return true;
                     }
@@ -472,8 +523,9 @@ namespace PipelineRunner
                 return false;
             }
 
-            private static bool TryPollHealth(Uri healthUri, TimeSpan timeout)
+            private static bool TryPollHealth(Uri healthUri, TimeSpan timeout, out RandLaWorkerHealth? health)
             {
+                health = null;
                 try
                 {
                     using var client = new HttpClient
@@ -482,7 +534,19 @@ namespace PipelineRunner
                     };
 
                     using HttpResponseMessage response = client.GetAsync(healthUri).GetAwaiter().GetResult();
-                    return response.IsSuccessStatusCode;
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return false;
+                    }
+
+                    string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    health = JsonSerializer.Deserialize<RandLaWorkerHealth>(
+                        body,
+                        new JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        });
+                    return true;
                 }
                 catch
                 {
@@ -490,9 +554,36 @@ namespace PipelineRunner
                 }
             }
 
+            private static void ApplyHealth(PipelineContext context, RandLaWorkerHealth? health)
+            {
+                if (health == null)
+                {
+                    return;
+                }
+
+                context.ActiveCheckpointArea = health.CheckpointArea;
+                context.ActiveCheckpointSnapshot = health.CheckpointSnapshot;
+                context.SidecarBackend = string.IsNullOrWhiteSpace(health.Backend) ? "randla_worker" : health.Backend;
+                if (!string.IsNullOrWhiteSpace(health.Detail))
+                {
+                    context.Logger.Info($"RandLA worker detail: {health.Detail}");
+                }
+                context.Logger.Info($"RandLA worker checkpoint: {health.CheckpointArea}/{health.CheckpointSnapshot} ({health.CheckpointFormat})");
+            }
+
+            private static string ResolveWorkerPath(string repoRoot, string path)
+            {
+                if (Path.IsPathRooted(path))
+                {
+                    return Path.GetFullPath(path);
+                }
+
+                return Path.GetFullPath(Path.Combine(repoRoot, path));
+            }
+
             private static void WarnTierBOnly(IPipelineLogger log)
             {
-                log.Info("WARNING: BIM-Net sidecar unavailable - Tier-B only.");
+                log.Info("WARNING: RandLA worker unavailable - Tier-B only.");
             }
         }
     }

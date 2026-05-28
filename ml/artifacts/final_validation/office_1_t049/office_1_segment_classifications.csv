@@ -1,0 +1,19 @@
+segment_index,label,source,confidence,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary;;;
+0,Clutter,randla,0.986256,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.66; mean_confidence=0.99; mapped_points=1185/1185
+1,Floor,randla,0.989473,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.97; mean_confidence=0.99; mapped_points=2012/2012
+2,Wall,randla,0.961475,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.75; mean_confidence=0.96; mapped_points=2137/2137
+3,Ceiling,randla,0.998677,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.99; mean_confidence=1.00; mapped_points=1920/1920
+4,HvacCandidate,tier_b,0.000000,s3dis13,Area_1,snap-26001,tier_b fallback: winning vote ratio 0.46 below 0.50;;;
+5,Clutter,randla,0.994919,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=0.99; mapped_points=286/286
+6,Wall,randla,0.990776,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.98; mean_confidence=0.99; mapped_points=1016/1016
+7,Wall,randla,0.889226,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.52; mean_confidence=0.89; mapped_points=447/447
+8,Clutter,randla,0.983108,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=0.98; mapped_points=107/107
+9,Beam,randla,0.996084,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=1.00; mapped_points=308/308
+10,Column,randla,0.839540,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.91; mean_confidence=0.84; mapped_points=120/120
+11,Beam,randla,0.999814,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=1.00; mapped_points=56/56
+12,Clutter,randla,0.990021,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=0.99; mapped_points=91/91
+13,Clutter,randla,0.995575,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=1.00; mapped_points=52/52
+14,Clutter,randla,0.975688,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=0.98; mapped_points=79/79
+15,Clutter,randla,0.787195,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.79; mean_confidence=0.79; mapped_points=56/56
+16,Clutter,randla,0.892993,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=0.98; mean_confidence=0.89; mapped_points=99/99
+17,Clutter,randla,0.963037,s3dis13,Area_1,snap-26001,accepted randla vote: coverage=1.00; vote_ratio=1.00; mean_confidence=0.96; mapped_points=55/55

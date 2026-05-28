@@ -51,11 +51,13 @@ namespace PointCloudEngine.Pipeline
         public RegistrationConfig Registration { get; init; } = new();
         public LayoutConfig Layout { get; init; } = new();
         public BimExportConfig BimExport { get; init; } = new();
+        public RandLaInferenceConfig RandLa { get; init; } = new();
 
         public SidecarConfig Sidecar { get; init; } = new();
 
-        /// <summary>BIM-Net++ HTTP predict endpoint (mirrors <see cref="Sidecar.BimNetEndpoint"/>).</summary>
+        /// <summary>Active learned-model HTTP predict endpoint (mirrors <see cref="Sidecar.BimNetEndpoint"/> for compatibility).</summary>
         public Uri BimNetEndpoint => Sidecar.BimNetEndpoint;
+        public Uri RandLaEndpoint => Sidecar.BimNetEndpoint;
 
         public float TierAConfidenceThreshold { get; init; } = 0.75f;
 
@@ -132,22 +134,42 @@ namespace PointCloudEngine.Pipeline
             string? projectTransformPath = null;
             float finalExportMinConfidence = 0.85f;
 
-            Uri bimNetEndpoint = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
+            Uri bimNetEndpoint = new("http://localhost:8000/predict_randla", UriKind.Absolute);
             Uri denseBimNetEndpoint = new("http://localhost:8000/predict_bimnet_dense", UriKind.Absolute);
             string condaEnvName = "scan2bim";
+            string condaExecutable = "conda";
+            string sidecarBackend = "experimental_geometry_bridge";
+            string? tf1CondaExecutableOverride = null;
+            string tf1EnvName = "randla-tf1";
             int sidecarPort = 8000;
             int healthPollIntervalSeconds = 2;
             int healthPollTimeoutSeconds = 30;
+            string checkpointRoot = Path.Combine("Trained Model", "RandLA-Net");
+            string checkpointArea = "Area_1";
+            string? checkpointSnapshot = null;
             ExportMode exportMode = ExportMode.Ifc;
             float tierAConfidenceThreshold = 0.75f;
+            string randLaLabelSpace = "s3dis13";
+            int randLaRequestTimeoutSeconds = 30;
+            int randLaMaxPointsPerPass = 120000;
+            float randLaMinCoverageRatio = 0.60f;
+            float randLaMinWinningVoteRatio = 0.50f;
+            float randLaMinMeanConfidence = 0.50f;
 
             ApplyRuntimeOptions(
                 TryLoadRuntimeOptions(),
                 ref bimNetEndpoint,
                 ref condaEnvName,
+                ref condaExecutable,
+                ref sidecarBackend,
+                ref tf1CondaExecutableOverride,
+                ref tf1EnvName,
                 ref sidecarPort,
                 ref healthPollIntervalSeconds,
                 ref healthPollTimeoutSeconds,
+                ref checkpointRoot,
+                ref checkpointArea,
+                ref checkpointSnapshot,
                 ref exportMode,
                 ref tierAConfidenceThreshold,
                 ref preflightArtifactPath,
@@ -165,7 +187,13 @@ namespace PointCloudEngine.Pipeline
                 ref layoutRulesPath,
                 ref bimExportConfigPath,
                 ref projectTransformPath,
-                ref finalExportMinConfidence);
+                ref finalExportMinConfidence,
+                ref randLaLabelSpace,
+                ref randLaRequestTimeoutSeconds,
+                ref randLaMaxPointsPerPass,
+                ref randLaMinCoverageRatio,
+                ref randLaMinWinningVoteRatio,
+                ref randLaMinMeanConfidence);
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -325,6 +353,7 @@ namespace PointCloudEngine.Pipeline
                     case "--run-segment-classification":
                         runSegmentClassification = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
+                    case "--randla-endpoint":
                     case "--bimnet-endpoint":
                         bimNetEndpoint = ParseAbsoluteUri(ReadNext(args, ref i, arg), arg);
                         denseBimNetEndpoint = BuildDenseEndpointFrom(bimNetEndpoint);
@@ -347,14 +376,45 @@ namespace PointCloudEngine.Pipeline
                     case "--dense-bimnet-threshold":
                         denseBimNetConfidenceThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
+                    case "--randla-label-space":
+                        randLaLabelSpace = ReadNext(args, ref i, arg);
+                        break;
+                    case "--randla-request-timeout":
+                        randLaRequestTimeoutSeconds = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--randla-max-points-per-pass":
+                        randLaMaxPointsPerPass = ParseInt(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--randla-min-coverage":
+                        randLaMinCoverageRatio = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--randla-min-vote":
+                        randLaMinWinningVoteRatio = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--randla-min-confidence":
+                        randLaMinMeanConfidence = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--randla-checkpoint-root":
+                        checkpointRoot = ReadNext(args, ref i, arg);
+                        break;
+                    case "--randla-checkpoint-area":
+                        checkpointArea = ReadNext(args, ref i, arg);
+                        break;
+                    case "--randla-checkpoint-snapshot":
+                        checkpointSnapshot = ReadNext(args, ref i, arg);
+                        break;
                     case "--conda-env":
                         condaEnvName = ReadNext(args, ref i, arg);
+                        break;
+                    case "--conda-exe":
+                        condaExecutable = ReadNext(args, ref i, arg);
                         break;
                     case "--export-mode":
                         exportMode = ParseExportMode(ReadNext(args, ref i, arg));
                         break;
                     case "--tier-a-threshold":
                         tierAConfidenceThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        randLaMinMeanConfidence = tierAConfidenceThreshold;
                         break;
                     default:
                         if (arg.StartsWith("--", StringComparison.Ordinal))
@@ -417,12 +477,25 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--python-exe cannot be empty.");
             }
 
+            string tf1CondaExecutable = string.IsNullOrWhiteSpace(tf1CondaExecutableOverride)
+                ? condaExecutable
+                : tf1CondaExecutableOverride;
+
             ValidateRuntimeOptions(
                 bimNetEndpoint,
                 condaEnvName,
+                condaExecutable,
+                sidecarBackend,
+                tf1CondaExecutable,
+                tf1EnvName,
                 sidecarPort,
                 healthPollIntervalSeconds,
-                healthPollTimeoutSeconds);
+                healthPollTimeoutSeconds,
+                randLaRequestTimeoutSeconds,
+                randLaMaxPointsPerPass,
+                randLaMinCoverageRatio,
+                randLaMinWinningVoteRatio,
+                randLaMinMeanConfidence);
             ValidateDenseBimNetOptions(
                 denseBimNetEndpoint,
                 denseBimNetVoxelSize,
@@ -531,13 +604,29 @@ namespace PointCloudEngine.Pipeline
                     ProjectTransformPath = projectTransformPath,
                     FinalExportMinConfidence = finalExportMinConfidence
                 },
+                RandLa = new RandLaInferenceConfig
+                {
+                    LabelSpace = randLaLabelSpace,
+                    RequestTimeoutSeconds = randLaRequestTimeoutSeconds,
+                    MaxPointsPerPass = randLaMaxPointsPerPass,
+                    MinimumCoverageRatio = randLaMinCoverageRatio,
+                    MinimumWinningVoteRatio = randLaMinWinningVoteRatio,
+                    MinimumMeanConfidence = randLaMinMeanConfidence
+                },
                 Sidecar = new SidecarConfig
                 {
                     BimNetEndpoint = bimNetEndpoint,
                     CondaEnvName = condaEnvName,
+                    CondaExecutable = condaExecutable,
+                    Backend = sidecarBackend,
+                    Tf1CondaExecutable = tf1CondaExecutable,
+                    Tf1EnvName = tf1EnvName,
                     SidecarPort = sidecarPort,
                     HealthPollIntervalSeconds = healthPollIntervalSeconds,
-                    HealthPollTimeoutSeconds = healthPollTimeoutSeconds
+                    HealthPollTimeoutSeconds = healthPollTimeoutSeconds,
+                    CheckpointRoot = checkpointRoot,
+                    CheckpointArea = checkpointArea,
+                    CheckpointSnapshot = checkpointSnapshot
                 },
                 TierAConfidenceThreshold = tierAConfidenceThreshold,
                 ExportMode = exportMode,
@@ -549,9 +638,16 @@ namespace PointCloudEngine.Pipeline
             RuntimeOptionsFile? options,
             ref Uri bimNetEndpoint,
             ref string condaEnvName,
+            ref string condaExecutable,
+            ref string sidecarBackend,
+            ref string? tf1CondaExecutableOverride,
+            ref string tf1EnvName,
             ref int sidecarPort,
             ref int healthPollIntervalSeconds,
             ref int healthPollTimeoutSeconds,
+            ref string checkpointRoot,
+            ref string checkpointArea,
+            ref string? checkpointSnapshot,
             ref ExportMode exportMode,
             ref float tierAConfidenceThreshold,
             ref string? preflightArtifactPath,
@@ -569,7 +665,13 @@ namespace PointCloudEngine.Pipeline
             ref string layoutRulesPath,
             ref string bimExportConfigPath,
             ref string? projectTransformPath,
-            ref float finalExportMinConfidence)
+            ref float finalExportMinConfidence,
+            ref string randLaLabelSpace,
+            ref int randLaRequestTimeoutSeconds,
+            ref int randLaMaxPointsPerPass,
+            ref float randLaMinCoverageRatio,
+            ref float randLaMinWinningVoteRatio,
+            ref float randLaMinMeanConfidence)
         {
             if (options == null)
             {
@@ -626,6 +728,26 @@ namespace PointCloudEngine.Pipeline
                 condaEnvName = options.Sidecar.CondaEnv;
             }
 
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.CondaExecutable))
+            {
+                condaExecutable = options.Sidecar.CondaExecutable;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Backend))
+            {
+                sidecarBackend = options.Sidecar.Backend;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Tf1CondaExecutable))
+            {
+                tf1CondaExecutableOverride = options.Sidecar.Tf1CondaExecutable;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.Tf1EnvName))
+            {
+                tf1EnvName = options.Sidecar.Tf1EnvName;
+            }
+
             int? configuredPort = options.Sidecar?.Port;
             bool yamlPortProvided = false;
             if (configuredPort is int port)
@@ -644,9 +766,25 @@ namespace PointCloudEngine.Pipeline
                 healthPollTimeoutSeconds = timeoutSeconds;
             }
 
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.CheckpointRoot))
+            {
+                checkpointRoot = options.Sidecar.CheckpointRoot;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.CheckpointArea))
+            {
+                checkpointArea = options.Sidecar.CheckpointArea;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Sidecar?.CheckpointSnapshot))
+            {
+                checkpointSnapshot = options.Sidecar.CheckpointSnapshot;
+            }
+
             if (options.Classification?.TierAConfidenceThreshold is float threshold)
             {
                 tierAConfidenceThreshold = threshold;
+                randLaMinMeanConfidence = threshold;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Classification?.PreflightArtifactPath))
@@ -654,7 +792,13 @@ namespace PointCloudEngine.Pipeline
                 preflightArtifactPath = options.Classification.PreflightArtifactPath;
             }
 
-            if (!string.IsNullOrWhiteSpace(options.Classification?.BimNetEndpoint))
+            if (!string.IsNullOrWhiteSpace(options.Classification?.RandLaEndpoint))
+            {
+                bimNetEndpoint = ParseAbsoluteUri(
+                    options.Classification.RandLaEndpoint,
+                    "classification.randla_endpoint");
+            }
+            else if (!string.IsNullOrWhiteSpace(options.Classification?.BimNetEndpoint))
             {
                 bimNetEndpoint = ParseAbsoluteUri(
                     options.Classification.BimNetEndpoint,
@@ -663,7 +807,7 @@ namespace PointCloudEngine.Pipeline
             }
             else if (yamlPortProvided && bimNetEndpoint.IsLoopback)
             {
-                bimNetEndpoint = BuildDefaultBimNetEndpoint(sidecarPort);
+                bimNetEndpoint = BuildDefaultRandLaEndpoint(sidecarPort);
                 denseBimNetEndpoint = BuildDefaultDenseBimNetEndpoint(sidecarPort);
             }
 
@@ -697,6 +841,36 @@ namespace PointCloudEngine.Pipeline
             if (options.Classification?.DenseBimNetConfidenceThreshold is float denseThreshold)
             {
                 denseBimNetConfidenceThreshold = denseThreshold;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.Classification?.RandLaLabelSpace))
+            {
+                randLaLabelSpace = options.Classification.RandLaLabelSpace;
+            }
+
+            if (options.Classification?.RandLaRequestTimeoutSeconds is int requestTimeoutSeconds)
+            {
+                randLaRequestTimeoutSeconds = requestTimeoutSeconds;
+            }
+
+            if (options.Classification?.RandLaMaxPointsPerPass is int maxPointsPerPass)
+            {
+                randLaMaxPointsPerPass = maxPointsPerPass;
+            }
+
+            if (options.Classification?.RandLaMinCoverageRatio is float minCoverageRatio)
+            {
+                randLaMinCoverageRatio = minCoverageRatio;
+            }
+
+            if (options.Classification?.RandLaMinWinningVoteRatio is float minWinningVoteRatio)
+            {
+                randLaMinWinningVoteRatio = minWinningVoteRatio;
+            }
+
+            if (options.Classification?.RandLaMinMeanConfidence is float minMeanConfidence)
+            {
+                randLaMinMeanConfidence = minMeanConfidence;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Export?.Mode))
@@ -735,10 +909,16 @@ namespace PointCloudEngine.Pipeline
                 DirectoryInfo? directory = new DirectoryInfo(start);
                 while (directory != null)
                 {
-                    string candidate = Path.Combine(directory.FullName, "config", "pipeline_runtime.yaml");
-                    if (File.Exists(candidate))
+                    string localCandidate = Path.Combine(directory.FullName, "config", "pipeline_runtime.local.yaml");
+                    if (File.Exists(localCandidate))
                     {
-                        return candidate;
+                        return localCandidate;
+                    }
+
+                    string defaultCandidate = Path.Combine(directory.FullName, "config", "pipeline_runtime.yaml");
+                    if (File.Exists(defaultCandidate))
+                    {
+                        return defaultCandidate;
                     }
 
                     directory = directory.Parent;
@@ -748,9 +928,9 @@ namespace PointCloudEngine.Pipeline
             return null;
         }
 
-        private static Uri BuildDefaultBimNetEndpoint(int port)
+        private static Uri BuildDefaultRandLaEndpoint(int port)
         {
-            return new Uri($"http://localhost:{port.ToString(CultureInfo.InvariantCulture)}/predict_bimnet", UriKind.Absolute);
+            return new Uri($"http://localhost:{port.ToString(CultureInfo.InvariantCulture)}/predict_randla", UriKind.Absolute);
         }
 
         private static Uri BuildDefaultDenseBimNetEndpoint(int port)
@@ -782,19 +962,48 @@ namespace PointCloudEngine.Pipeline
         private static void ValidateRuntimeOptions(
             Uri bimNetEndpoint,
             string condaEnvName,
+            string condaExecutable,
+            string sidecarBackend,
+            string tf1CondaExecutable,
+            string tf1EnvName,
             int sidecarPort,
             int healthPollIntervalSeconds,
-            int healthPollTimeoutSeconds)
+            int healthPollTimeoutSeconds,
+            int randLaRequestTimeoutSeconds,
+            int randLaMaxPointsPerPass,
+            float randLaMinCoverageRatio,
+            float randLaMinWinningVoteRatio,
+            float randLaMinMeanConfidence)
         {
             if (!bimNetEndpoint.IsAbsoluteUri ||
                 (bimNetEndpoint.Scheme != Uri.UriSchemeHttp && bimNetEndpoint.Scheme != Uri.UriSchemeHttps))
             {
-                throw new ArgumentException("--bimnet-endpoint must be an absolute HTTP or HTTPS URI.");
+                throw new ArgumentException("--randla-endpoint must be an absolute HTTP or HTTPS URI.");
             }
 
             if (string.IsNullOrWhiteSpace(condaEnvName))
             {
                 throw new ArgumentException("--conda-env cannot be empty.");
+            }
+
+            if (string.IsNullOrWhiteSpace(condaExecutable))
+            {
+                throw new ArgumentException("--conda-exe cannot be empty.");
+            }
+
+            if (!IsAllowedSidecarBackend(sidecarBackend))
+            {
+                throw new ArgumentException("sidecar.backend must be one of: custom_tf1_xyzrgb_bridge, experimental_geometry_bridge.");
+            }
+
+            if (string.IsNullOrWhiteSpace(tf1CondaExecutable))
+            {
+                throw new ArgumentException("sidecar.tf1_conda_executable cannot be empty when resolved.");
+            }
+
+            if (string.IsNullOrWhiteSpace(tf1EnvName))
+            {
+                throw new ArgumentException("sidecar.tf1_env_name cannot be empty.");
             }
 
             if (sidecarPort < 1 || sidecarPort > 65535)
@@ -811,6 +1020,37 @@ namespace PointCloudEngine.Pipeline
             {
                 throw new ArgumentException("sidecar.health_poll_timeout_seconds must be greater than 0.");
             }
+
+            if (randLaRequestTimeoutSeconds <= 0)
+            {
+                throw new ArgumentException("classification.randla_request_timeout_seconds must be greater than 0.");
+            }
+
+            if (randLaMaxPointsPerPass <= 0)
+            {
+                throw new ArgumentException("classification.randla_max_points_per_pass must be greater than 0.");
+            }
+
+            if (randLaMinCoverageRatio < 0f || randLaMinCoverageRatio > 1f)
+            {
+                throw new ArgumentException("classification.randla_min_coverage_ratio must be in the range [0, 1].");
+            }
+
+            if (randLaMinWinningVoteRatio < 0f || randLaMinWinningVoteRatio > 1f)
+            {
+                throw new ArgumentException("classification.randla_min_winning_vote_ratio must be in the range [0, 1].");
+            }
+
+            if (randLaMinMeanConfidence < 0f || randLaMinMeanConfidence > 1f)
+            {
+                throw new ArgumentException("classification.randla_min_mean_confidence must be in the range [0, 1].");
+            }
+        }
+
+        private static bool IsAllowedSidecarBackend(string value)
+        {
+            return value.Equals("experimental_geometry_bridge", StringComparison.Ordinal) ||
+                   value.Equals("custom_tf1_xyzrgb_bridge", StringComparison.Ordinal);
         }
 
         private static void ValidateDenseBimNetOptions(
@@ -1178,11 +1418,25 @@ namespace PointCloudEngine.Pipeline
     {
         public string? CondaEnv { get; set; }
 
+        public string? CondaExecutable { get; set; }
+
+        public string? Backend { get; set; }
+
+        public string? Tf1CondaExecutable { get; set; }
+
+        public string? Tf1EnvName { get; set; }
+
         public int? Port { get; set; }
 
         public int? HealthPollIntervalSeconds { get; set; }
 
         public int? HealthPollTimeoutSeconds { get; set; }
+
+        public string? CheckpointRoot { get; set; }
+
+        public string? CheckpointArea { get; set; }
+
+        public string? CheckpointSnapshot { get; set; }
     }
 
     internal sealed class RuntimeClassificationOptions
@@ -1190,6 +1444,20 @@ namespace PointCloudEngine.Pipeline
         public float? TierAConfidenceThreshold { get; set; }
 
         public string? BimNetEndpoint { get; set; }
+
+        public string? RandLaEndpoint { get; set; }
+
+        public string? RandLaLabelSpace { get; set; }
+
+        public int? RandLaRequestTimeoutSeconds { get; set; }
+
+        public int? RandLaMaxPointsPerPass { get; set; }
+
+        public float? RandLaMinCoverageRatio { get; set; }
+
+        public float? RandLaMinWinningVoteRatio { get; set; }
+
+        public float? RandLaMinMeanConfidence { get; set; }
 
         public string? PreflightArtifactPath { get; set; }
 
@@ -1336,16 +1604,40 @@ namespace PointCloudEngine.Pipeline
         public float StrideM => BlockSizeM * (1.0f - OverlapRatio);
     }
 
+    public sealed class RandLaInferenceConfig
+    {
+        public string LabelSpace { get; init; } = "s3dis13";
+        public int RequestTimeoutSeconds { get; init; } = 30;
+        public int MaxPointsPerPass { get; init; } = 120000;
+        public float MinimumCoverageRatio { get; init; } = 0.60f;
+        public float MinimumWinningVoteRatio { get; init; } = 0.50f;
+        public float MinimumMeanConfidence { get; init; } = 0.50f;
+    }
+
     public sealed class SidecarConfig
     {
-        public Uri BimNetEndpoint { get; init; } = new("http://localhost:8000/predict_bimnet", UriKind.Absolute);
+        public Uri BimNetEndpoint { get; init; } = new("http://localhost:8000/predict_randla", UriKind.Absolute);
 
         public string CondaEnvName { get; init; } = "scan2bim";
+
+        public string CondaExecutable { get; init; } = "conda";
+
+        public string Backend { get; init; } = "experimental_geometry_bridge";
+
+        public string Tf1CondaExecutable { get; init; } = "conda";
+
+        public string Tf1EnvName { get; init; } = "randla-tf1";
 
         public int SidecarPort { get; init; } = 8000;
 
         public int HealthPollIntervalSeconds { get; init; } = 2;
 
         public int HealthPollTimeoutSeconds { get; init; } = 30;
+
+        public string CheckpointRoot { get; init; } = Path.Combine("Trained Model", "RandLA-Net");
+
+        public string CheckpointArea { get; init; } = "Area_1";
+
+        public string? CheckpointSnapshot { get; init; }
     }
 }

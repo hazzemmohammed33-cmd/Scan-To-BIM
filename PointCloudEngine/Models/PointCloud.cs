@@ -14,6 +14,7 @@ namespace PointCloudEngine.Models
         public float? Intensity;
 
         public bool HasRgb => R.HasValue && G.HasValue && B.HasValue;
+        public bool HasColor => HasRgb;
         public bool HasIntensity => Intensity.HasValue;
 
         public Point3D(float x, float y, float z, byte? r = null, byte? g = null, byte? b = null, float? intensity = null)
@@ -57,6 +58,27 @@ namespace PointCloudEngine.Models
         public PointCloudMetadata? Metadata { get; }
 
         public int Count => Points.Count;
+
+        public bool HasColor
+        {
+            get
+            {
+                if (Points.Count == 0)
+                {
+                    return false;
+                }
+
+                foreach (Point3D point in Points)
+                {
+                    if (!point.HasColor)
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
 
         public PointCloud(PointCloudMetadata? metadata = null)
         {

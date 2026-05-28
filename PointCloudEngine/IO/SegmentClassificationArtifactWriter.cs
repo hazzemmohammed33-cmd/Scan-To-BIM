@@ -15,7 +15,7 @@ namespace PointCloudEngine.IO
             IReadOnlyList<SegmentClassification> classifications)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,label,source,confidence,decision_tier,promotion_status,residual_reason,method_ids,context_evidence,palette_r,palette_g,palette_b");
+            writer.WriteLine("segment_index,label,source,confidence,decision_tier,promotion_status,residual_reason,method_ids,context_evidence,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary,palette_r,palette_g,palette_b");
 
             foreach (SegmentClassification classification in classifications.OrderBy(c => c.SegmentIndex))
             {
@@ -30,6 +30,10 @@ namespace PointCloudEngine.IO
                     EscapeCsv(classification.ResidualReason),
                     EscapeCsv(string.Join("|", classification.MethodIds)),
                     EscapeCsv(SerializeContextEvidence(classification.ContextEvidence)),
+                    EscapeCsv(classification.RandLaLabelSpace ?? string.Empty),
+                    EscapeCsv(classification.CheckpointArea ?? string.Empty),
+                    EscapeCsv(classification.CheckpointSnapshot ?? string.Empty),
+                    EscapeCsv(classification.EvidenceSummary ?? string.Empty),
                     r.ToString(CultureInfo.InvariantCulture),
                     g.ToString(CultureInfo.InvariantCulture),
                     b.ToString(CultureInfo.InvariantCulture)));
@@ -75,6 +79,10 @@ namespace PointCloudEngine.IO
                 ResidualReason = classification.ResidualReason,
                 PromotionStatus = classification.PromotionStatus,
                 ContextEvidence = classification.ContextEvidence,
+                RandLaLabelSpace = classification.RandLaLabelSpace,
+                CheckpointArea = classification.CheckpointArea,
+                CheckpointSnapshot = classification.CheckpointSnapshot,
+                EvidenceSummary = classification.EvidenceSummary,
                 PaletteColorRgb = [r, g, b]
             };
         }
@@ -117,6 +125,10 @@ namespace PointCloudEngine.IO
             public string ResidualReason { get; init; } = string.Empty;
             public string PromotionStatus { get; init; } = string.Empty;
             public StructuralContextEvidence? ContextEvidence { get; init; }
+            public string? RandLaLabelSpace { get; init; }
+            public string? CheckpointArea { get; init; }
+            public string? CheckpointSnapshot { get; init; }
+            public string? EvidenceSummary { get; init; }
             public IReadOnlyList<int> PaletteColorRgb { get; init; } = Array.Empty<int>();
         }
     }

@@ -7,6 +7,16 @@ namespace PointCloudEngine.Classification
     /// </summary>
     public static class BimNetLabelMapper
     {
+        public static bool TryMap(string? labelSpace, int classId, out SegmentLabel label)
+        {
+            if (string.Equals(labelSpace, "s3dis13", StringComparison.OrdinalIgnoreCase))
+            {
+                return TryMapS3Dis(classId, out label);
+            }
+
+            return TryMap(classId, out label);
+        }
+
         public static string ToDenseLabel(int classId)
         {
             return classId switch
@@ -120,6 +130,41 @@ namespace PointCloudEngine.Classification
                 case 5:
                 case 6:
                     label = SegmentLabel.FinishSurface;
+                    return true;
+                default:
+                    label = SegmentLabel.Unknown;
+                    return false;
+            }
+        }
+
+        private static bool TryMapS3Dis(int classId, out SegmentLabel label)
+        {
+            switch (classId)
+            {
+                case 0:
+                    label = SegmentLabel.Ceiling;
+                    return true;
+                case 1:
+                    label = SegmentLabel.Floor;
+                    return true;
+                case 2:
+                    label = SegmentLabel.Wall;
+                    return true;
+                case 3:
+                    label = SegmentLabel.Beam;
+                    return true;
+                case 4:
+                    label = SegmentLabel.Column;
+                    return true;
+                case 5:
+                case 6:
+                case 7:
+                case 8:
+                case 9:
+                case 10:
+                case 11:
+                case 12:
+                    label = SegmentLabel.Clutter;
                     return true;
                 default:
                     label = SegmentLabel.Unknown;

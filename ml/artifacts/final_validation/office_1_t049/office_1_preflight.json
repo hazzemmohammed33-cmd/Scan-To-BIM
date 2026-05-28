@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "z_bands": {
+    "floor": {
+      "low": -0.041015,
+      "high": 0.158985
+    },
+    "ceiling": {
+      "low": 3.118985,
+      "high": 3.318985
+    }
+  },
+  "pd_pts_per_m3_p50": 208.0,
+  "pd_pts_per_m3_p10": 154.8,
+  "doc_p50": 0.90625,
+  "doc_p10": 0.897917,
+  "passes": {
+    "pd_p10_above_threshold": true,
+    "doc_p10_above_threshold": true
+  }
+}

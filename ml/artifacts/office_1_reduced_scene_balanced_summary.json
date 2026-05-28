@@ -1,0 +1,40 @@
+{
+  "validation_scene": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\.tmp\\phase7_full_run_relaxed_v2\\office_1_scene_bundle",
+  "source": "phase7 reduced-scene bundle",
+  "backend": "custom_tf1_xyzrgb_bridge",
+  "multiblock_profile": "balanced",
+  "worker_health": {
+    "status": "ok",
+    "checkpoint_area": "Area_1",
+    "checkpoint_snapshot": "snap-26001",
+    "checkpoint_format": "tensorflow_checkpoint",
+    "rgb_supported": true,
+    "backend": "custom_tf1_xyzrgb_bridge",
+    "detail": "validated TensorFlow checkpoint bundle; custom TF1 XYZRGB bridge is selected and expects an RGB-backed scene bundle before request-time offline multi-block inference"
+  },
+  "point_count": 15402,
+  "prediction_count": 15402,
+  "coverage_ratio": 1.0,
+  "chunked_internally": true,
+  "checkpoint_area": "Area_1",
+  "checkpoint_snapshot": "snap-26001",
+  "class_histogram": {
+    "0": 2224,
+    "1": 2294,
+    "2": 4177,
+    "3": 963,
+    "4": 478,
+    "5": 1074,
+    "6": 663,
+    "7": 790,
+    "8": 871,
+    "10": 219,
+    "11": 515,
+    "12": 1134
+  },
+  "confidence_stats": {
+    "min": 0.2366543412208557,
+    "max": 1.0,
+    "mean": 0.9420289600149732
+  }
+}

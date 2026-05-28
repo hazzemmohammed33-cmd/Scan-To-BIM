@@ -20,6 +20,10 @@ namespace PointCloudEngine.Classification
         public string PromotionStatus { get; init; } = "review_only";
         public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
         public StructuralContextEvidence? ContextEvidence { get; init; }
+        public string? RandLaLabelSpace { get; init; }
+        public string? CheckpointArea { get; init; }
+        public string? CheckpointSnapshot { get; init; }
+        public string? EvidenceSummary { get; init; }
     }
 
     public sealed record StructuralContextEvidence

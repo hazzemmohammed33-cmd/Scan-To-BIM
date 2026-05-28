@@ -1,0 +1,37 @@
+{
+  "phase": 4,
+  "status": "success",
+  "checkpoint": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\Trained Model\\RandLA-Net\\Area_1\\snap-26001",
+  "phase3_artifact": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\ml\\artifacts\\office_1_phase3.npz",
+  "point_count": 40960,
+  "class_count": 13,
+  "logits_shape": [
+    40960,
+    13
+  ],
+  "probabilities_shape": [
+    40960,
+    13
+  ],
+  "output_tensor_name": "results/Softmax:0",
+  "confidence_stats": {
+    "min": 0.18504592776298523,
+    "max": 1.0,
+    "mean": 0.8385078310966492
+  },
+  "class_histogram": {
+    "0": 1783,
+    "1": 12775,
+    "2": 4974,
+    "4": 250,
+    "6": 1147,
+    "7": 4026,
+    "8": 161,
+    "10": 1351,
+    "12": 14493
+  },
+  "original_point_index_range": [
+    249590,
+    808171
+  ]
+}

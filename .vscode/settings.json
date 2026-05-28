@@ -1,0 +1,8 @@
+{
+    "python.defaultInterpreterPath": "C:\\Users\\KTS\\miniconda3\\envs\\scan2bim\\python.exe",
+    "python.condaPath": "C:\\Users\\KTS\\miniconda3\\Scripts\\conda.exe",
+    "python.terminal.activateEnvironment": true,
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}"
+    ]
+}

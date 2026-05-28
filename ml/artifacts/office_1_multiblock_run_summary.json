@@ -1,0 +1,287 @@
+{
+  "phase": "4-5-multiblock",
+  "status": "success",
+  "checkpoint": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\Trained Model\\RandLA-Net\\Area_1\\snap-26001",
+  "room_point_count": 884955,
+  "prediction_count": 551049,
+  "coverage_ratio": 0.6226858992830144,
+  "selected_block_count": 14,
+  "candidate_block_count": 67,
+  "confidence_stats": {
+    "min": 0.18495111167430878,
+    "max": 1.0,
+    "mean": 0.910434365272522
+  },
+  "class_histogram": {
+    "0": 129955,
+    "1": 66509,
+    "2": 200667,
+    "3": 11,
+    "4": 37895,
+    "5": 621,
+    "6": 10715,
+    "7": 4779,
+    "8": 4512,
+    "10": 1523,
+    "11": 57,
+    "12": 93805
+  },
+  "vote_count_stats": {
+    "min": 1,
+    "max": 2,
+    "mean": 1.0406334100960168
+  },
+  "selection": {
+    "candidate_block_count": 67,
+    "selected_block_count": 14,
+    "coverage_target": 0.6,
+    "achieved_coverage_ratio": 0.6226858992830144,
+    "max_blocks": 16,
+    "min_new_points": 2048,
+    "voxel_size": 1.0,
+    "blocks": [
+      {
+        "order": 0,
+        "center_point_index": 542171,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.04628483934211344,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 1,
+        "center_point_index": 38077,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.09256967868422689,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 2,
+        "center_point_index": 100871,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.13885451802634033,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 3,
+        "center_point_index": 390929,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.18513935736845377,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 4,
+        "center_point_index": 330377,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.23142419671056721,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 5,
+        "center_point_index": 100869,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.27770903605268066,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 6,
+        "center_point_index": 92421,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.3239938753947941,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 7,
+        "center_point_index": 294736,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.37027871473690754,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 8,
+        "center_point_index": 20141,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.41656355407902096,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 9,
+        "center_point_index": 264453,
+        "gain_points": 40960,
+        "coverage_ratio_after": 0.46284839342113443,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 10,
+        "center_point_index": 68312,
+        "gain_points": 40274,
+        "coverage_ratio_after": 0.5083580521043443,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 11,
+        "center_point_index": 289428,
+        "gain_points": 34710,
+        "coverage_ratio_after": 0.5475803854433277,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 12,
+        "center_point_index": 152,
+        "gain_points": 33548,
+        "coverage_ratio_after": 0.585489657666209,
+        "unique_points_in_block": 40960
+      },
+      {
+        "order": 13,
+        "center_point_index": 116426,
+        "gain_points": 32917,
+        "coverage_ratio_after": 0.6226858992830144,
+        "unique_points_in_block": 40960
+      }
+    ]
+  },
+  "inference": {
+    "block_inference_summaries": [
+      {
+        "order": 0,
+        "center_point_index": 542171,
+        "point_index_range": [
+          249590,
+          808171
+        ],
+        "mean_confidence": 0.8385303616523743,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 1,
+        "center_point_index": 38077,
+        "point_index_range": [
+          38008,
+          884322
+        ],
+        "mean_confidence": 0.9373868107795715,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 2,
+        "center_point_index": 100871,
+        "point_index_range": [
+          38032,
+          884834
+        ],
+        "mean_confidence": 0.9724399447441101,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 3,
+        "center_point_index": 390929,
+        "point_index_range": [
+          239637,
+          877388
+        ],
+        "mean_confidence": 0.8697801828384399,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 4,
+        "center_point_index": 330377,
+        "point_index_range": [
+          289831,
+          884096
+        ],
+        "mean_confidence": 0.8788644671440125,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 5,
+        "center_point_index": 100869,
+        "point_index_range": [
+          100869,
+          324220
+        ],
+        "mean_confidence": 0.9621313810348511,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 6,
+        "center_point_index": 92421,
+        "point_index_range": [
+          92421,
+          694062
+        ],
+        "mean_confidence": 0.8504568338394165,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 7,
+        "center_point_index": 294736,
+        "point_index_range": [
+          176116,
+          808057
+        ],
+        "mean_confidence": 0.9173097610473633,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 8,
+        "center_point_index": 20141,
+        "point_index_range": [
+          0,
+          693616
+        ],
+        "mean_confidence": 0.905739426612854,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 9,
+        "center_point_index": 264453,
+        "point_index_range": [
+          257125,
+          827271
+        ],
+        "mean_confidence": 0.8801941871643066,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 10,
+        "center_point_index": 68312,
+        "point_index_range": [
+          53817,
+          693592
+        ],
+        "mean_confidence": 0.9572775959968567,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 11,
+        "center_point_index": 289428,
+        "point_index_range": [
+          131073,
+          808233
+        ],
+        "mean_confidence": 0.918439507484436,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 12,
+        "center_point_index": 152,
+        "point_index_range": [
+          152,
+          825412
+        ],
+        "mean_confidence": 0.9022365808486938,
+        "max_confidence": 1.0
+      },
+      {
+        "order": 13,
+        "center_point_index": 116426,
+        "point_index_range": [
+          101758,
+          884257
+        ],
+        "mean_confidence": 0.9749665260314941,
+        "max_confidence": 1.0
+      }
+    ]
+  }
+}

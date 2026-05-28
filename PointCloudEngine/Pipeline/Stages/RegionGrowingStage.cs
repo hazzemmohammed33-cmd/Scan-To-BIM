@@ -68,6 +68,7 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             context.Segments = segments;
+            context.ReducedPointSegmentAssignments = growResult.PointClusterId;
 
             context.Logger.Info($"  Discovered regions: {segments.Count:N0}");
             if (pointsWithNormals.Count > 0)

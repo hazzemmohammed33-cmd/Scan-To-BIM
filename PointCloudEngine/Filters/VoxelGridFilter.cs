@@ -36,7 +36,7 @@ namespace PointCloudEngine.Filters
                 throw new ArgumentException("Voxel size must be positive.", nameof(voxelSize));
 
             // Dictionary key: voxel grid index (ix, iy, iz)
-            // Dictionary value: accumulated (sumX, sumY, sumZ, count)
+            // Dictionary value: accumulated centroid, optional RGB, and optional intensity sums.
             var voxelMap = new Dictionary<(int ix, int iy, int iz), (double sumX, double sumY, double sumZ, double sumR, double sumG, double sumB, double sumIntensity, int rgbCount, int intensityCount, int count)>();
 
             float invVoxelSize = 1.0f / voxelSize;

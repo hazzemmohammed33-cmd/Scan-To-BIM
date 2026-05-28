@@ -7,14 +7,18 @@ using PointCloudEngine.Models;
 namespace PointCloudEngine.IO
 {
     /// <summary>
-    /// Reads and writes point cloud data in XYZ-compatible text format.
-    /// Format: one point per line, space-separated "X Y Z" values.
+    /// Reads and writes point cloud data in .xyz format.
+    /// Format: one point per line, space-separated "X Y Z" values, optionally
+    /// followed by integer "R G B" values in 0..255 or intensity.
     /// </summary>
     public static class XyzFileHandler
     {
         /// <summary>
         /// Reads a .xyz/.txt file and returns a PointCloud.
         /// Skips blank lines and lines starting with # or //.
+        /// Accepts either:
+        /// - X Y Z
+        /// - X Y Z R G B
         /// </summary>
         public static PointCloud ReadXyz(string filePath, Action<string>? warningSink = null)
         {
@@ -102,6 +106,22 @@ namespace PointCloudEngine.IO
             };
 
             return new PointCloud(points, metadata);
+        }
+
+        private static byte ParseRgb(string token, int lineNumber, Action<string>? warningSink)
+        {
+            if (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+            {
+                throw new FormatException($"Invalid RGB token '{token}' at line {lineNumber}.");
+            }
+
+            if (value < 0 || value > 255)
+            {
+                warningSink?.Invoke($"RGB value {value} at line {lineNumber} is outside 0..255; clamping.");
+                value = Math.Clamp(value, 0, 255);
+            }
+
+            return (byte)value;
         }
 
         /// <summary>

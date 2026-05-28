@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -25,7 +24,7 @@ import torch.nn.functional as F
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
-from .bimnet_model import BIMNet
+from .bimnet_model import BIMNet, infer_layout_from_state
 
 logger = logging.getLogger("bimnet_worker")
 
@@ -36,22 +35,11 @@ DEFAULT_NUM_CLASSES = 8
 
 _model: Optional[nn.Module] = None
 _device: torch.device = torch.device("cpu")
-_class_names: dict[str, str] = {
-    "0": "wall",
-    "1": "floor",
-    "2": "roof",
-    "3": "door",
-    "4": "window",
-    "5": "beam",
-    "6": "column",
-    "7": "stair",
-}
+_label_space: str = "scan_to_bim8"
+_model_num_classes: int = DEFAULT_NUM_CLASSES
 
 
 def _weights_path() -> Path:
-    override = os.environ.get("BIMNET_WEIGHTS_PATH")
-    if override:
-        return Path(override).expanduser().resolve()
     return Path(__file__).resolve().parent / WEIGHTS_REL
 
 
@@ -60,18 +48,6 @@ def _sha256sums_path() -> Path:
 
 
 def _read_expected_digest(weights_path: Path) -> Optional[str]:
-    override_digest = os.environ.get("BIMNET_WEIGHTS_SHA256")
-    if override_digest:
-        return override_digest.strip().lower()
-
-    if os.environ.get("BIMNET_WEIGHTS_PATH"):
-        logger.warning(
-            "BIMNET_WEIGHTS_PATH override is set for %s; continuing without SHA-256 validation. "
-            "Set BIMNET_WEIGHTS_SHA256 to enforce checksum validation.",
-            weights_path,
-        )
-        return None
-
     sums_path = _sha256sums_path()
     if not sums_path.is_file():
         logger.warning("Checksum metadata missing at %s; continuing without SHA-256 validation.", sums_path)
@@ -143,43 +119,10 @@ def _infer_num_classes(state: dict[str, torch.Tensor]) -> int:
     return DEFAULT_NUM_CLASSES
 
 
-def _class_names_for(num_classes: int) -> dict[str, str]:
+def _infer_label_space(num_classes: int) -> str:
     if num_classes == 13:
-        return {
-            "0": "ceiling",
-            "1": "floor",
-            "2": "wall",
-            "3": "beam",
-            "4": "column",
-            "5": "window",
-            "6": "door",
-            "7": "table",
-            "8": "chair",
-            "9": "sofa",
-            "10": "bookcase",
-            "11": "board",
-            "12": "clutter",
-        }
-
-    return {
-        "0": "wall",
-        "1": "floor",
-        "2": "roof",
-        "3": "door",
-        "4": "window",
-        "5": "beam",
-        "6": "column",
-        "7": "stair",
-    }
-
-
-def _infer_channel_variant(state: dict[str, torch.Tensor]) -> str:
-    conv2 = state.get("conv2.proj.weight")
-    conv3 = state.get("conv3.proj.weight")
-    if conv2 is not None and conv3 is not None:
-        if int(conv2.shape[0]) == 16 and int(conv3.shape[0]) == 32:
-            return "s3dis"
-    return "default"
+        return "s3dis13"
+    return "scan_to_bim8"
 
 
 def _unwrap_checkpoint(raw: Any) -> tuple[Optional[dict[str, torch.Tensor]], Optional[nn.Module]]:
@@ -223,7 +166,7 @@ def _verify_forward(net: nn.Module, device: torch.device) -> bool:
 
 
 def _load_model() -> Optional[nn.Module]:
-    global _class_names
+    global _label_space, _model_num_classes
     path = _weights_path()
     if not path.is_file():
         logger.warning("Weights file missing at %s — /predict_bimnet will return 503.", path)
@@ -246,6 +189,9 @@ def _load_model() -> Optional[nn.Module]:
         net = embedded.to(device)
         net.eval()
         if _verify_forward(net, device):
+            state = {k: v for k, v in net.state_dict().items() if isinstance(v, torch.Tensor)}
+            _model_num_classes = _infer_num_classes(state)
+            _label_space = _infer_label_space(_model_num_classes)
             logger.info("Loaded BIM-Net checkpoint (embedded nn.Module) from %s on %s", path, device)
             return net
         logger.error("Embedded module failed forward sanity check.")
@@ -256,9 +202,8 @@ def _load_model() -> Optional[nn.Module]:
         return None
 
     num_classes = _infer_num_classes(state)
-    channel_variant = _infer_channel_variant(state)
-    _class_names = _class_names_for(num_classes)
-    net = BIMNet(num_classes=num_classes, channel_variant=channel_variant)
+    layout = infer_layout_from_state(state)
+    net = BIMNet(num_classes=num_classes, layout=layout)
     try:
         net.load_state_dict(state, strict=True)
     except RuntimeError as ex:
@@ -275,13 +220,15 @@ def _load_model() -> Optional[nn.Module]:
         logger.error("Loaded weights but BIMNet forward check failed — refusing to serve inference.")
         return None
 
+    _model_num_classes = num_classes
+    _label_space = _infer_label_space(num_classes)
     logger.info(
-        "Loaded BIM-Net weights from %s on %s (num_classes=%d).",
+        "Loaded BIM-Net weights from %s on %s (num_classes=%d, label_space=%s).",
         path,
         device,
         num_classes,
+        _label_space,
     )
-    logger.info("BIM-Net channel variant: %s.", channel_variant)
     return net
 
 
@@ -307,11 +254,13 @@ def _segment_logits_from_dense(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _model, _device
+    global _model, _device, _label_space, _model_num_classes
     _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     _model = _load_model()
     yield
     _model = None
+    _label_space = "scan_to_bim8"
+    _model_num_classes = DEFAULT_NUM_CLASSES
 
 
 app = FastAPI(title="BIM-Net++ sidecar", lifespan=lifespan)
@@ -326,7 +275,11 @@ def health(response: Response) -> dict[str, str]:
             "status": "not_ready",
             "detail": f"BIM-Net weights not loaded. Expected: {_weights_path()}",
         }
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "label_space": _label_space,
+        "num_classes": str(_model_num_classes),
+    }
 
 
 @app.get("/ready")
@@ -345,50 +298,6 @@ class PredictBimNetRequest(BaseModel):
     @field_validator("voxel_grid")
     @classmethod
     def grid_is_96_cube(cls, v: list[list[list[bool]]]) -> list[list[list[bool]]]:
-        if len(v) != 96:
-            raise ValueError("voxel_grid must have outer length 96.")
-        for i, plane in enumerate(v):
-            if len(plane) != 96:
-                raise ValueError(f"voxel_grid plane {i} must have length 96.")
-            for j, row in enumerate(plane):
-                if len(row) != 96:
-                    raise ValueError(f"voxel_grid row [{i}][{j}] must have length 96.")
-        return v
-
-
-class DenseOrigin(BaseModel):
-    x: float
-    y: float
-    z: float
-
-
-class PredictDenseBimNetRequest(BaseModel):
-    schema_version: str = Field("1.0", description="Dense endpoint contract version.")
-    block_id: str = Field(..., description="Stable block identifier from the C# pipeline.")
-    voxel_size_m: float = Field(..., gt=0, description="Physical voxel size in metres.")
-    origin_world: DenseOrigin = Field(..., description="Minimum world coordinate of the block.")
-    voxel_grid: list[list[list[bool]]] = Field(
-        ...,
-        description="96×96×96 occupancy / boolean voxel grid.",
-    )
-
-    @field_validator("schema_version")
-    @classmethod
-    def schema_version_is_supported(cls, v: str) -> str:
-        if v != "1.0":
-            raise ValueError("schema_version must be '1.0'.")
-        return v
-
-    @field_validator("voxel_size_m")
-    @classmethod
-    def voxel_size_is_2cm(cls, v: float) -> float:
-        if abs(v - 0.02) > 1e-6:
-            raise ValueError("voxel_size_m must be 0.02 for the current dense contract.")
-        return v
-
-    @field_validator("voxel_grid")
-    @classmethod
-    def dense_grid_is_96_cube(cls, v: list[list[list[bool]]]) -> list[list[list[bool]]]:
         if len(v) != 96:
             raise ValueError("voxel_grid must have outer length 96.")
         for i, plane in enumerate(v):
@@ -437,48 +346,6 @@ def predict_bimnet(body: PredictBimNetRequest) -> dict[str, Any]:
         "segment_id": body.segment_id,
         "labels": [int(pred.item())],
         "confidences": [float(conf.item())],
-    }
-
-
-@app.post("/predict_bimnet_dense")
-def predict_bimnet_dense(body: PredictDenseBimNetRequest) -> dict[str, Any]:
-    if _model is None:
-        raise HTTPException(
-            status_code=503,
-            detail="BIM-Net++ model is not loaded (missing or invalid weights). "
-            f"Expected file: {_weights_path()}",
-        )
-
-    try:
-        t = torch.tensor(body.voxel_grid, dtype=torch.float32, device=_device)
-        if t.shape != (96, 96, 96):
-            raise HTTPException(status_code=422, detail="voxel_grid must be exactly 96×96×96.")
-        x = t.unsqueeze(0).unsqueeze(0)
-    except HTTPException:
-        raise
-    except Exception as ex:
-        raise HTTPException(status_code=422, detail=f"Invalid voxel_grid tensor: {ex}") from ex
-
-    with torch.no_grad():
-        logits = _model(x)
-        if logits.dim() != 5:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Dense endpoint requires 5D model output (B,C,D,H,W); got rank {logits.dim()}.",
-            )
-        if tuple(logits.shape[2:]) != (96, 96, 96):
-            raise HTTPException(
-                status_code=500,
-                detail=f"Dense endpoint expected spatial output 96×96×96; got {tuple(logits.shape[2:])}.",
-            )
-
-        probs = F.softmax(logits, dim=1)
-        conf, pred = torch.max(probs, dim=1)
-
-    return {
-        "schema_version": "1.0",
-        "block_id": body.block_id,
-        "labels": pred.squeeze(0).to(dtype=torch.int64).cpu().tolist(),
-        "confidences": conf.squeeze(0).to(dtype=torch.float32).cpu().tolist(),
-        "class_names": _class_names,
+        "label_space": _label_space,
+        "num_classes": _model_num_classes,
     }

@@ -1,0 +1,150 @@
+{
+  "source_path": "E:\\ITI 5 Month Program\\ITI\\Graduation Project\\Project\\Project-SecondStage\\PointCloudPipeline\\Test Data Stanford for RandLA\\Stanford Scene from Noran\\office_1.txt",
+  "phase": 3,
+  "custom_bridge_path": true,
+  "worker_integration_done": false,
+  "tensorflow_inference_done": false,
+  "config": {
+    "num_points": 40960,
+    "k_neighbors": 16,
+    "sub_sampling_ratio": [
+      4,
+      4,
+      4,
+      4,
+      2
+    ],
+    "num_layers": 5,
+    "center_mode": "bbox_center_nearest"
+  },
+  "room_contract": {
+    "point_count": 884955,
+    "feature_shape": [
+      884955,
+      6
+    ],
+    "feature_dtype": "float32"
+  },
+  "query_block": {
+    "center_point_index": 542171,
+    "center_point_absolute": [
+      -18.128000259399414,
+      35.84299850463867,
+      0.847000002861023
+    ],
+    "center_point_local": [
+      2.9990005493164062,
+      2.1299972534179688,
+      0.8019999861717224
+    ],
+    "block_point_indices_shape": [
+      40960
+    ],
+    "block_xyz_centered_shape": [
+      40960,
+      3
+    ],
+    "block_features_shape": [
+      40960,
+      6
+    ],
+    "block_feature_dtype": "float32"
+  },
+  "layers": [
+    {
+      "layer": 0,
+      "xyz_shape": [
+        40960,
+        3
+      ],
+      "neigh_idx_shape": [
+        40960,
+        16
+      ],
+      "sub_idx_shape": [
+        10240,
+        16
+      ],
+      "interp_idx_shape": [
+        40960,
+        1
+      ]
+    },
+    {
+      "layer": 1,
+      "xyz_shape": [
+        10240,
+        3
+      ],
+      "neigh_idx_shape": [
+        10240,
+        16
+      ],
+      "sub_idx_shape": [
+        2560,
+        16
+      ],
+      "interp_idx_shape": [
+        10240,
+        1
+      ]
+    },
+    {
+      "layer": 2,
+      "xyz_shape": [
+        2560,
+        3
+      ],
+      "neigh_idx_shape": [
+        2560,
+        16
+      ],
+      "sub_idx_shape": [
+        640,
+        16
+      ],
+      "interp_idx_shape": [
+        2560,
+        1
+      ]
+    },
+    {
+      "layer": 3,
+      "xyz_shape": [
+        640,
+        3
+      ],
+      "neigh_idx_shape": [
+        640,
+        16
+      ],
+      "sub_idx_shape": [
+        160,
+        16
+      ],
+      "interp_idx_shape": [
+        640,
+        1
+      ]
+    },
+    {
+      "layer": 4,
+      "xyz_shape": [
+        160,
+        3
+      ],
+      "neigh_idx_shape": [
+        160,
+        16
+      ],
+      "sub_idx_shape": [
+        80,
+        16
+      ],
+      "interp_idx_shape": [
+        160,
+        1
+      ]
+    }
+  ]
+}

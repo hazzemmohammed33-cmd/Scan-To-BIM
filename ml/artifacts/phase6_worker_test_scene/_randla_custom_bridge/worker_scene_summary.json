@@ -1,0 +1,36 @@
+{
+  "phase": 5,
+  "status": "success",
+  "schema_version": "1.1.0",
+  "label_space": "s3dis13",
+  "point_count": 884955,
+  "prediction_count": 551049,
+  "coverage_ratio": 0.6226858992830144,
+  "checkpoint_area": "Area_1",
+  "checkpoint_snapshot": "snap-26001",
+  "chunked_internally": true,
+  "partial_coverage": true,
+  "confidence_stats": {
+    "min": 0.18495111167430878,
+    "max": 1.0,
+    "mean": 0.910434365272522
+  },
+  "class_histogram": {
+    "0": 129955,
+    "1": 66509,
+    "2": 200667,
+    "3": 11,
+    "4": 37895,
+    "5": 621,
+    "6": 10715,
+    "7": 4779,
+    "8": 4512,
+    "10": 1523,
+    "11": 57,
+    "12": 93805
+  },
+  "point_index_range": [
+    0,
+    884834
+  ]
+}

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using PointCloudEngine.Classification;
@@ -11,7 +10,8 @@ using PointCloudEngine.Models;
 namespace PointCloudEngine.Pipeline.Stages
 {
     /// <summary>
-    /// Optional inference step after PCA. T2 wires the deterministic Tier-B classifier.
+    /// Optional semantic inference step after PCA. The active learned path exports one
+    /// reduced scene for the RandLA worker and falls back to Tier-B per segment.
     /// </summary>
     public sealed class SegmentClassificationStage : IPipelineStage
     {
@@ -38,163 +38,170 @@ namespace PointCloudEngine.Pipeline.Stages
             context.Logger.Info(File.Exists(geometricRulesPath)
                 ? $"  Geometric rules: {geometricRulesPath}"
                 : $"  Tier-B thresholds: {thresholdPath}");
-            context.Logger.Info("  Placeholder classifier path is disabled.");
 
             ZBands zBands = ResolveZBands(context);
             var tierBClassifier = new RuleBasedSegmentClassifier(zBands, thresholds);
-            context.Logger.Info($"  Classifier: {tierBClassifier.Name}");
+            context.Logger.Info($"  Tier-B classifier: {tierBClassifier.Name}");
 
-            if (context.Config.DenseBimNet.Enabled)
+            IReadOnlyList<SegmentClassification> tierBResults = tierBClassifier.Classify(context.SegmentFeatures);
+            var tierBBySegment = tierBResults.ToDictionary(c => c.SegmentIndex, c => c);
+
+            RandLaScenePrediction? prediction = null;
+            IReadOnlyList<RandLaSegmentVote>? votes = null;
+
+            if (CanAttemptRandLa(context, out string skipReason))
             {
-                RunDenseBlockClassification(context, tierBClassifier, thresholds);
-            }
+                SceneInteropBundle bundle = ExportSceneBundle(context);
+                context.SceneBundle = bundle;
+                context.Logger.Info($"  RandLA export: {bundle.SceneDirectory}");
+                context.Logger.Info($"  RandLA request metadata: point_count={bundle.PointCount:N0}, geometry_only={bundle.GeometryOnly}, label_space={context.Config.RandLa.LabelSpace}, max_points_per_pass={context.Config.RandLa.MaxPointsPerPass:N0}");
 
-            context.SegmentClassifications = tierBClassifier.Classify(context.SegmentFeatures);
-            FinalizeClassification(context);
-        }
-
-        private static void RunDenseBlockClassification(
-            PipelineContext context,
-            RuleBasedSegmentClassifier tierBClassifier,
-            TierBThresholds thresholds)
-        {
-            IReadOnlyList<SegmentFeatures> features = context.SegmentFeatures
-                ?? throw new InvalidOperationException("Segment features are required before dense classification.");
-            PointCloud reducedCloud = context.ReducedCloud
-                ?? throw new InvalidOperationException("Reduced cloud is required before dense classification.");
-
-            IReadOnlyList<SegmentClassification> tierBFallback = tierBClassifier.Classify(features);
-            var merger = new SemanticPredictionMerger(context.Config.DenseBimNet);
-
-            if (!context.SidecarAvailable)
-            {
-                context.Logger.Info("  Dense BIM-Net skipped: sidecar unavailable; preserving Tier-B classifications.");
-                context.DenseSemanticField = merger.CreateUnavailableField(reducedCloud, DenseResidualReasons.SidecarUnavailable);
-                context.SegmentClassifications = tierBFallback;
-                WriteDenseArtifacts(context);
-                return;
-            }
-
-            IReadOnlyList<DenseSceneBlock> blocks = DenseBlockGrid.Enumerate(reducedCloud, context.Config.DenseBimNet);
-            var nonEmptyBlocks = blocks.Where(b => !b.IsEmpty).ToList();
-            context.Logger.Info($"  Dense blocks: {blocks.Count:N0} total, {nonEmptyBlocks.Count:N0} non-empty");
-
-            var classifier = new BimNetBlockSemanticClassifier(context.Config.DenseBimNet.Endpoint);
-            var predictions = new List<DenseBlockPrediction>(nonEmptyBlocks.Count);
-            var stopwatch = Stopwatch.StartNew();
-            foreach (DenseSceneBlock block in nonEmptyBlocks)
-            {
-                if (!classifier.TryPredict(block, timeoutSeconds: 30, out DenseBlockPrediction? prediction, out string error))
+                var sceneClassifier = new RandLaSceneClassifier(context.Config.RandLaEndpoint);
+                if (sceneClassifier.TryPredict(
+                    bundle,
+                    context.Config.Sidecar.CheckpointArea,
+                    context.Config.RandLa.LabelSpace,
+                    context.Config.RandLa.MaxPointsPerPass,
+                    context.Config.RandLa.RequestTimeoutSeconds,
+                    out prediction,
+                    out string error))
                 {
-                    stopwatch.Stop();
-                    context.DenseBimNetUnavailableForRun = true;
-                    context.Logger.Info($"  Dense BIM-Net failed on {block.BlockId}: {error}; preserving Tier-B classifications.");
-                    context.DenseSemanticField = merger.CreateUnavailableField(reducedCloud, DenseResidualReasons.SidecarUnavailable);
-                    context.DenseSemanticField.Statistics.TotalBlocks = blocks.Count;
-                    context.DenseSemanticField.Statistics.NonEmptyBlocks = nonEmptyBlocks.Count;
-                    context.DenseSemanticField.Statistics.ElapsedInferenceMs = stopwatch.ElapsedMilliseconds;
-                    context.SegmentClassifications = tierBFallback;
-                    WriteDenseArtifacts(context);
-                    return;
+                    context.RandLaPrediction = prediction;
+                    context.ActiveCheckpointArea = prediction!.CheckpointArea;
+                    context.ActiveCheckpointSnapshot = prediction.CheckpointSnapshot;
+                    context.Logger.Info($"  RandLA response: predictions={prediction.Predictions.Count:N0}, label_space={prediction.LabelSpace}, chunked_internally={prediction.ChunkedInternally}");
+
+                    var aggregator = new RandLaSegmentAggregator(
+                        context.Config.RandLa.MinimumCoverageRatio,
+                        context.Config.RandLa.MinimumWinningVoteRatio,
+                        context.Config.RandLa.MinimumMeanConfidence);
+                    votes = aggregator.Aggregate(
+                        context.Segments!,
+                        context.ReducedPointSegmentAssignments!,
+                        prediction);
+                    LogVoteSummary(context, votes);
                 }
-
-                predictions.Add(prediction!);
+                else
+                {
+                    context.Logger.Info($"  RandLA unavailable for this run: {error}");
+                }
             }
-
-            stopwatch.Stop();
-
-            ISet<int> hvacPointIndices = BuildHvacPointIndexSet(context, thresholds);
-            DenseSemanticField field = merger.Merge(reducedCloud, predictions, stopwatch.ElapsedMilliseconds, hvacPointIndices);
-            field.Statistics.TotalBlocks = blocks.Count;
-            field.Statistics.NonEmptyBlocks = nonEmptyBlocks.Count;
-            context.DenseSemanticField = field;
-
-            context.Logger.Info(
-                $"  Dense merge: covered={field.Statistics.CoveredPointCount:N0}, merged={field.Statistics.MergedPointCount:N0}, residual={field.Statistics.ResidualPointCount:N0}, elapsed={field.Statistics.ElapsedInferenceMs:N0} ms");
-            foreach (SemanticArchitecturalCandidate candidate in field.SemanticCandidates.Take(8))
+            else
             {
-                context.Logger.Info($"  Candidate {candidate.CandidateId}: {candidate.Label}, points={candidate.PointCount:N0}, status={candidate.CoherenceStatus}");
+                context.Logger.Info($"  RandLA skipped: {skipReason}");
             }
 
-            context.SegmentClassifications = ProjectDenseFieldToSegments(context, field, tierBFallback);
-            WriteDenseArtifacts(context);
-        }
+            context.SegmentClassifications = BuildFinalClassifications(
+                context,
+                tierBBySegment,
+                prediction,
+                votes);
 
-        private static void FinalizeClassification(PipelineContext context)
-        {
-            context.Logger.Info($"  Predictions: {context.SegmentClassifications!.Count:N0} segments");
+            context.Logger.Info($"  Predictions: {context.SegmentClassifications.Count:N0} segments");
             LogCounts(context);
             EnsureNoUnknown(context);
             WriteClassificationArtifacts(context);
         }
 
-        private static SegmentClassification ClassifyWithTierB(
-            RuleBasedSegmentClassifier tierB,
-            SegmentFeatures feature)
+        private static bool CanAttemptRandLa(PipelineContext context, out string reason)
         {
-            return tierB.Classify(new[] { feature })[0];
-        }
-
-        private static Dictionary<int, SegmentCluster> BuildSegmentLookup(IReadOnlyList<SegmentCluster>? segments)
-        {
-            if (segments == null)
-            {
-                return new Dictionary<int, SegmentCluster>();
-            }
-
-            return segments.ToDictionary(s => s.Index, s => s);
-        }
-
-        private static bool CanUseTierA(
-            PipelineContext context,
-            SegmentFeatures feature,
-            TierBThresholds thresholds,
-            Dictionary<int, SegmentCluster> segmentsByIndex,
-            out SegmentCluster? cluster,
-            out string reason)
-        {
-            cluster = null;
-            reason = string.Empty;
-
-            if (context.TierADisabledForRun)
-            {
-                reason = "Tier-A disabled for run";
-                return false;
-            }
-
             if (!context.SidecarAvailable)
             {
-                reason = "sidecar unavailable";
+                reason = "worker unavailable";
                 return false;
             }
 
-            if (feature.PointCount < 64)
+            if (context.ReducedCloud == null || context.ReducedCloud.Count == 0)
             {
-                reason = "point count < 64";
+                reason = "reduced cloud unavailable";
                 return false;
             }
 
-            float volume = Math.Max(0f, feature.SizeX) * Math.Max(0f, feature.SizeY) * Math.Max(0f, feature.SizeZ);
-            if (!float.IsFinite(volume) || volume <= 1e-6f)
+            if (context.Segments == null || context.Segments.Count == 0)
             {
-                reason = "degenerate bounds";
+                reason = "segments unavailable";
                 return false;
             }
 
-            if (RuleBasedSegmentClassifier.IsHvacCandidate(feature, thresholds))
+            if (context.ReducedPointSegmentAssignments == null ||
+                context.ReducedPointSegmentAssignments.Length != context.ReducedCloud.Count)
             {
-                reason = "HVAC candidate";
+                reason = "point-to-segment assignment map unavailable";
                 return false;
             }
 
-            if (!segmentsByIndex.TryGetValue(feature.SegmentIndex, out cluster))
-            {
-                reason = "segment points unavailable";
-                return false;
-            }
-
-            reason = "Tier-A eligible";
+            reason = string.Empty;
             return true;
+        }
+
+        private static SceneInteropBundle ExportSceneBundle(PipelineContext context)
+        {
+            PointCloud reducedCloud = context.ReducedCloud
+                ?? throw new InvalidOperationException("ReducedCloud is required before exporting the RandLA scene bundle.");
+
+            string bundleDirectory = context.ResolveArtifactPath("scene_bundle");
+            return SceneInteropArtifactWriter.WriteReducedSceneBundle(bundleDirectory, reducedCloud);
+        }
+
+        private static IReadOnlyList<SegmentClassification> BuildFinalClassifications(
+            PipelineContext context,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            RandLaScenePrediction? prediction,
+            IReadOnlyList<RandLaSegmentVote>? votes)
+        {
+            var results = new List<SegmentClassification>(context.SegmentFeatures!.Count);
+            Dictionary<int, RandLaSegmentVote>? votesBySegment = votes?.ToDictionary(v => v.SegmentIndex, v => v);
+
+            foreach (SegmentFeatures feature in context.SegmentFeatures)
+            {
+                if (!tierBBySegment.TryGetValue(feature.SegmentIndex, out SegmentClassification? tierB))
+                {
+                    throw new InvalidOperationException($"Missing Tier-B classification for segment {feature.SegmentIndex}.");
+                }
+
+                if (votesBySegment != null &&
+                    votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? vote) &&
+                    vote.Accepted &&
+                    vote.WinningLabel.HasValue)
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = feature.SegmentIndex,
+                        Label = vote.WinningLabel.Value,
+                        Confidence = vote.MeanConfidence,
+                        Source = "randla",
+                        RandLaLabelSpace = prediction?.LabelSpace,
+                        CheckpointArea = prediction?.CheckpointArea,
+                        CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                        EvidenceSummary = $"accepted randla vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
+                    });
+                    continue;
+                }
+
+                string fallbackReason = "worker unavailable or not requested";
+                if (votesBySegment != null && votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? rejectedVote))
+                {
+                    fallbackReason = rejectedVote.RejectionReason;
+                }
+                else if (prediction != null)
+                {
+                    fallbackReason = "segment vote unavailable after learned response";
+                }
+
+                results.Add(new SegmentClassification
+                {
+                    SegmentIndex = tierB.SegmentIndex,
+                    Label = tierB.Label,
+                    Confidence = tierB.Confidence,
+                    Source = "tier_b",
+                    RandLaLabelSpace = prediction?.LabelSpace,
+                    CheckpointArea = prediction?.CheckpointArea ?? context.ActiveCheckpointArea,
+                    CheckpointSnapshot = prediction?.CheckpointSnapshot ?? context.ActiveCheckpointSnapshot,
+                    EvidenceSummary = $"tier_b fallback: {fallbackReason}"
+                });
+            }
+
+            return results;
         }
 
         private static ZBands ResolveZBands(PipelineContext context)
@@ -240,132 +247,42 @@ namespace PointCloudEngine.Pipeline.Stages
             }.Validate();
         }
 
-        private static ISet<int> BuildHvacPointIndexSet(PipelineContext context, TierBThresholds thresholds)
+        private static void LogVoteSummary(PipelineContext context, IReadOnlyList<RandLaSegmentVote> votes)
         {
-            var hvacPointIndices = new HashSet<int>();
-            if (context.SegmentFeatures == null || context.Segments == null || context.ReducedCloud == null)
+            int accepted = 0;
+            int rejected = 0;
+            foreach (RandLaSegmentVote vote in votes)
             {
-                return hvacPointIndices;
-            }
-
-            Dictionary<PointKey, int> reducedPointLookup = BuildReducedPointLookup(context.ReducedCloud);
-            Dictionary<int, SegmentCluster> segmentsByIndex = BuildSegmentLookup(context.Segments);
-            foreach (SegmentFeatures feature in context.SegmentFeatures)
-            {
-                if (!RuleBasedSegmentClassifier.IsHvacCandidate(feature, thresholds) ||
-                    !segmentsByIndex.TryGetValue(feature.SegmentIndex, out SegmentCluster? segment))
+                if (vote.Accepted)
                 {
-                    continue;
+                    accepted++;
                 }
-
-                foreach (PointWithNormal point in segment.Points)
+                else
                 {
-                    if (reducedPointLookup.TryGetValue(PointKey.From(point), out int pointIndex))
-                    {
-                        hvacPointIndices.Add(pointIndex);
-                    }
+                    rejected++;
                 }
             }
 
-            return hvacPointIndices;
-        }
-
-        private static IReadOnlyList<SegmentClassification> ProjectDenseFieldToSegments(
-            PipelineContext context,
-            DenseSemanticField field,
-            IReadOnlyList<SegmentClassification> tierBFallback)
-        {
-            if (context.Segments == null || context.ReducedCloud == null || context.SegmentFeatures == null)
-            {
-                return tierBFallback;
-            }
-
-            Dictionary<int, SegmentClassification> fallbackBySegment = tierBFallback.ToDictionary(c => c.SegmentIndex);
-            Dictionary<PointKey, int> reducedPointLookup = BuildReducedPointLookup(context.ReducedCloud);
-            Dictionary<int, DensePointSemanticRecord> denseByPoint = field.Points.ToDictionary(p => p.PointIndex);
-            var results = new List<SegmentClassification>(context.SegmentFeatures.Count);
-
-            foreach (SegmentFeatures feature in context.SegmentFeatures)
-            {
-                SegmentClassification fallback = fallbackBySegment[feature.SegmentIndex];
-                SegmentCluster? segment = context.Segments.FirstOrDefault(s => s.Index == feature.SegmentIndex);
-                if (segment == null || fallback.Label == SegmentLabel.HvacCandidate)
-                {
-                    results.Add(fallback);
-                    continue;
-                }
-
-                var votes = new Dictionary<SegmentLabel, SegmentVote>();
-                foreach (PointWithNormal point in segment.Points)
-                {
-                    if (!reducedPointLookup.TryGetValue(PointKey.From(point), out int pointIndex) ||
-                        !denseByPoint.TryGetValue(pointIndex, out DensePointSemanticRecord? densePoint) ||
-                        densePoint.IsResidual ||
-                        densePoint.SegmentLabel == null)
-                    {
-                        continue;
-                    }
-
-                    SegmentLabel label = densePoint.SegmentLabel.Value;
-                    if (!votes.TryGetValue(label, out SegmentVote? vote))
-                    {
-                        vote = new SegmentVote(label);
-                        votes[label] = vote;
-                    }
-
-                    vote.Add(densePoint.Confidence);
-                }
-
-                if (votes.Count == 0)
-                {
-                    results.Add(fallback);
-                    continue;
-                }
-
-                SegmentVote winner = votes.Values
-                    .OrderByDescending(v => v.Count)
-                    .ThenByDescending(v => v.AverageConfidence)
-                    .First();
-                results.Add(new SegmentClassification
-                {
-                    SegmentIndex = feature.SegmentIndex,
-                    Label = winner.Label,
-                    Confidence = winner.AverageConfidence,
-                    Source = "dense_bimnet"
-                });
-            }
-
-            return results;
-        }
-
-        private static Dictionary<PointKey, int> BuildReducedPointLookup(PointCloud reducedCloud)
-        {
-            var lookup = new Dictionary<PointKey, int>();
-            for (int i = 0; i < reducedCloud.Points.Count; i++)
-            {
-                lookup.TryAdd(PointKey.From(reducedCloud.Points[i]), i);
-            }
-
-            return lookup;
+            context.Logger.Info($"  RandLA segment votes: accepted={accepted:N0}, rejected={rejected:N0}");
         }
 
         private static void LogCounts(PipelineContext context)
         {
             var counts = new Dictionary<SegmentLabel, int>();
-            int geometricRuleCount = 0;
-            int denseCount = 0;
+            int randLaCount = 0;
+            int tierBCount = 0;
             foreach (SegmentClassification classification in context.SegmentClassifications!)
             {
                 counts.TryGetValue(classification.Label, out int count);
                 counts[classification.Label] = count + 1;
 
-                if (string.Equals(classification.Source, "geometric_rule", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(classification.Source, "randla", StringComparison.OrdinalIgnoreCase))
                 {
-                    geometricRuleCount++;
+                    randLaCount++;
                 }
-                else if (string.Equals(classification.Source, "dense_bimnet", StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(classification.Source, "tier_b", StringComparison.OrdinalIgnoreCase))
                 {
-                    denseCount++;
+                    tierBCount++;
                 }
             }
 
@@ -374,8 +291,8 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.Logger.Info($"  {pair.Key}: {pair.Value:N0}");
             }
 
-            context.Logger.Info($"  provenance geometric_rule: {geometricRuleCount:N0}");
-            context.Logger.Info($"  provenance dense_bimnet_comparison: {denseCount:N0}");
+            context.Logger.Info($"  provenance randla: {randLaCount:N0}");
+            context.Logger.Info($"  provenance tier_b: {tierBCount:N0}");
         }
 
         private static void EnsureNoUnknown(PipelineContext context)
@@ -384,7 +301,7 @@ namespace PointCloudEngine.Pipeline.Stages
             {
                 if (classification.Label == SegmentLabel.Unknown)
                 {
-                    throw new InvalidOperationException("Tier-B classification produced Unknown labels.");
+                    throw new InvalidOperationException("Final classification produced Unknown labels.");
                 }
             }
         }
@@ -398,42 +315,15 @@ namespace PointCloudEngine.Pipeline.Stages
             SegmentClassificationArtifactWriter.WriteCsv(csvPath, classifications);
             context.Logger.Info($"  Saved segment classifications: {csvPath}");
 
-            string? semanticXyzPath = null;
             if (context.Segments == null || context.Segments.Count == 0)
             {
                 context.Logger.Info("  Semantic colored XYZ skipped: no segment points available.");
-            }
-            else
-            {
-                semanticXyzPath = context.ResolveArtifactPath("semantic_candidates.xyz");
-                SemanticFieldArtifactWriter.WriteCandidateColoredXyz(semanticXyzPath, context.Segments, classifications);
-                context.Logger.Info($"  Saved semantic candidate colors: {semanticXyzPath}");
-            }
-
-            string jsonPath = context.ResolveArtifactPath("segment_classifications.json");
-            SegmentClassificationArtifactWriter.WriteJson(jsonPath, classifications, semanticXyzPath);
-            context.Logger.Info($"  Saved segment classification JSON: {jsonPath}");
-        }
-
-        private static void WriteDenseArtifacts(PipelineContext context)
-        {
-            DenseSemanticField? field = context.DenseSemanticField;
-            if (field == null)
-            {
                 return;
             }
 
-            string fieldPath = context.ResolveArtifactPath("dense_semantic_field.json");
-            SemanticFieldArtifactWriter.WriteSemanticFieldJson(fieldPath, field);
-            context.Logger.Info($"  Saved dense semantic field: {fieldPath}");
-
-            string xyzPath = context.ResolveArtifactPath("dense_semantic_labels.xyz");
-            SemanticFieldArtifactWriter.WriteSemanticColoredXyz(xyzPath, field);
-            context.Logger.Info($"  Saved dense semantic labels: {xyzPath}");
-
-            string residualPath = context.ResolveArtifactPath("dense_residual_routing.json");
-            SemanticFieldArtifactWriter.WriteResidualRoutingJson(residualPath, field);
-            context.Logger.Info($"  Saved dense residual routing: {residualPath}");
+            string xyzPath = context.ResolveArtifactPath("semantic_candidates.xyz");
+            SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
+            context.Logger.Info($"  Saved semantic labels: {xyzPath}");
         }
 
         private static string ResolvePath(string path)
@@ -459,61 +349,6 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             return Path.GetFullPath(path);
-        }
-
-        private sealed class SegmentVote
-        {
-            public SegmentVote(SegmentLabel label)
-            {
-                Label = label;
-            }
-
-            public SegmentLabel Label { get; }
-            public int Count { get; private set; }
-            private float ConfidenceSum { get; set; }
-            public float AverageConfidence => Count == 0 ? 0f : ConfidenceSum / Count;
-
-            public void Add(float confidence)
-            {
-                ConfidenceSum += confidence;
-                Count++;
-            }
-        }
-
-        private readonly struct PointKey : IEquatable<PointKey>
-        {
-            private const double Scale = 1_000_000.0;
-
-            private PointKey(long x, long y, long z)
-            {
-                X = x;
-                Y = y;
-                Z = z;
-            }
-
-            private long X { get; }
-            private long Y { get; }
-            private long Z { get; }
-
-            public static PointKey From(Point3D point)
-            {
-                return new PointKey(
-                    (long)Math.Round(point.X * Scale),
-                    (long)Math.Round(point.Y * Scale),
-                    (long)Math.Round(point.Z * Scale));
-            }
-
-            public static PointKey From(PointWithNormal point)
-            {
-                return new PointKey(
-                    (long)Math.Round(point.X * Scale),
-                    (long)Math.Round(point.Y * Scale),
-                    (long)Math.Round(point.Z * Scale));
-            }
-
-            public bool Equals(PointKey other) => X == other.X && Y == other.Y && Z == other.Z;
-            public override bool Equals(object? obj) => obj is PointKey other && Equals(other);
-            public override int GetHashCode() => HashCode.Combine(X, Y, Z);
         }
     }
 }

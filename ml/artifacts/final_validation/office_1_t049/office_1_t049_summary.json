@@ -1,0 +1,56 @@
+﻿{
+    "run_dir":  ".tmp/t049_final_run",
+    "input_room":  ".\\Test Data Stanford for RandLA\\Stanford Scene from Noran\\office_1.txt",
+    "backend":  "custom_tf1_xyzrgb_bridge",
+    "multiblock_profile":  "balanced (worker default)",
+    "thresholds":  ".\\config\\scan_quality_thresholds_evaluation.yaml",
+    "worker_health":  {
+                          "status":  "ok",
+                          "checkpoint_area":  "Area_1",
+                          "checkpoint_snapshot":  "snap-26001",
+                          "checkpoint_format":  "tensorflow_checkpoint",
+                          "rgb_supported":  true,
+                          "backend":  "custom_tf1_xyzrgb_bridge",
+                          "detail":  "validated TensorFlow checkpoint bundle; custom TF1 XYZRGB bridge is selected and expects an RGB-backed scene bundle before request-time offline multi-block inference"
+                      },
+    "scene_metadata":  {
+                           "interop_contract_version":  "1.1.0",
+                           "point_count":  15402,
+                           "rgb_available":  true,
+                           "geometry_only":  false,
+                           "created_utc":  "2026-05-24T22:33:21.9384995Z",
+                           "source":  "PointCloudPipeline reduced scene export"
+                       },
+    "preflight":  {
+                      "schema_version":  "1.0",
+                      "z_bands":  {
+                                      "floor":  {
+                                                    "low":  -0.041015,
+                                                    "high":  0.158985
+                                                },
+                                      "ceiling":  {
+                                                      "low":  3.118985,
+                                                      "high":  3.318985
+                                                  }
+                                  },
+                      "pd_pts_per_m3_p50":  208.0,
+                      "pd_pts_per_m3_p10":  154.8,
+                      "doc_p50":  0.90625,
+                      "doc_p10":  0.897917,
+                      "passes":  {
+                                     "pd_p10_above_threshold":  true,
+                                     "doc_p10_above_threshold":  true
+                                 }
+                  },
+    "segment_source_counts":  [
+                                  {
+                                      "count":  17,
+                                      "source":  "randla"
+                                  },
+                                  {
+                                      "count":  1,
+                                      "source":  "tier_b"
+                                  }
+                              ],
+    "segment_count":  18
+}
