@@ -189,6 +189,7 @@ Validation:
 - Window-neighborhood promotion requires both a plausible window anchor and local RGB/glass/frame or frame-shape evidence; pure proximity to a window-like segment is insufficient.
 - Mixed-orientation inspection coloring must use point normal orientation so vertical side points in over-merged finish/window/ceiling shells are never colored as ceiling.
 - Palette color must be derived from the label/candidate type or inspection-only review subtype and must not be treated as the authoritative label. `FinishSurface` and `FinishSurfaceCandidate` may share the same inspection color while retaining distinct labels and promotion states.
+- `Ceiling` and `CeilingCandidate` may share the same inspection RGB while retaining distinct labels and promotion states.
 - Inspection-only window hints in mixed segments must apply a sill-height guard so low floor-adjacent strips are not colored as `Window`.
 
 Window instance evidence fields in `context_evidence`:
@@ -261,6 +262,7 @@ Validation:
 - Window-neighborhood labels must record the window anchor support IDs plus local RGB/color/frame evidence; unsupported nearby fragments remain finish labels only when finish evidence applies, otherwise target-category review or `Clutter`.
 - Horizontal opening-like or furniture-like surfaces must be rejected from door/window routing before label assignment.
 - Small coplanar finish patches must record aligned finish/wall-plane evidence before recovering as `FinishSurfaceCandidate`; unsupported small patches remain `Clutter`.
+- Small coplanar finish patches whose bottom is floor-adjacent and whose top remains below the configured furniture-height guard must remain `Clutter`, even if they are near or loosely coplanar with a finish/wall plane.
 - `review_required_suppressed_below_scene_mid_height` and `review_required_suppressed_above_ceiling_band` outcomes must emit `Clutter`, not `ReviewRequired`.
 - Review subtypes may drive inspection-only XYZ colors, but they do not change the authoritative `label` value in classification JSON/CSV.
 
@@ -280,7 +282,7 @@ Validation:
 - The artifact is inspection-only; JSON/CSV semantic label artifacts remain authoritative.
 - Identical input and configuration must produce identical point colors for the same labels.
 - Every color used in the XYZ output must exist in the paired palette mapping.
-- Multiple labels may intentionally share one inspection RGB color when documented, such as `FinishSurface` and `FinishSurfaceCandidate`.
+- Multiple labels may intentionally share one inspection RGB color when documented, such as `FinishSurface`/`FinishSurfaceCandidate` and `Ceiling`/`CeilingCandidate`.
 - The paired palette mapping must not include `CableTray` for this feature.
 
 ## Ground Truth Scene

@@ -755,6 +755,27 @@
 
 ---
 
+## Phase 32: User Story 2X - Unified Ceiling Visuals and Low Furniture Finish Guard (Priority: P1)
+
+**Goal**: Make ceiling/candidate visual QA less confusing by using one ceiling RGB while blocking low floor-adjacent table/furniture pieces from small-coplanar finish-patch recovery.
+
+**Independent Test**: Run segmentation/classification on offices 1, 2, 3, and 4 and verify `Ceiling` and `CeilingCandidate` share one inspection RGB, Office 3 table-like low vertical fragments emit `Clutter`, and existing window counts remain stable.
+
+### Tests for User Story 2X
+
+- [X] T281 [P] [US2] Update quickstart and classification artifact contracts for unified ceiling inspection color and low small-coplanar furniture guards
+- [X] T282 [P] [US2] Update spec, plan, data model, tasks, and canonical architecture for ceiling palette sharing and low furniture finish rejection
+
+### Implementation for User Story 2X
+
+- [X] T283 [US2] Use the same inspection RGB for `Ceiling` and `CeilingCandidate` in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`
+- [X] T284 [US2] Add configurable low floor-adjacent furniture guards to small coplanar finish-patch recovery in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` and `config/geometric_rules.yaml`
+- [X] T285 [US2] Run build, artifact validation, ground-truth evaluator tests, and offices 1-4 smoke validation using `specs/005-geometric-rule-classifier/quickstart.md`
+
+**Checkpoint**: Visual QA shows one ceiling color for ceiling/final-candidate distinctions, while low table/furniture strips in Office 3 remain grey clutter instead of finish-colored candidates.
+
+---
+
 ## Dependencies and Execution Order
 
 ### Phase Dependencies
@@ -787,6 +808,7 @@
 - **US2U Office Window Instance Consolidation (Phase 29)**: depends on US2T noisy-window recovery and blocks downstream layout/BIM from treating close pane/frame fragments as separate physical windows while preserving visual window coverage.
 - **US2V Office 3 Large Strong-Color Window Guard (Phase 30)**: depends on US2U instance consolidation and blocks downstream layout/BIM from consuming a beige wall patch as the selected physical window while the real large glass panel is missed.
 - **US2W Secondary Window Pane Fragment Recovery (Phase 31)**: depends on US2V guarded primary selection and blocks visual QA from missing top/continuation panes that are too small to be standalone windows.
+- **US2X Unified Ceiling Visuals and Low Furniture Finish Guard (Phase 32)**: depends on US2W and blocks visual QA confusion between ceiling states while preventing low furniture from using small-coplanar finish recovery.
 - **US3 Layout (Phase 6)**: depends on US1/US2/US2A/US2B/US2C/US2D/US2E outputs for cleaned clouds, segments, features, and recovered structural context.
 - **US5 BIM Handoff (Phase 7)**: depends on US3 layout candidates; can initially run on architectural candidates before US4.
 - **US4 MEP (Phase 8)**: depends on US1/US2/US2A outputs; integrates into US5 once MEP candidates exist.
@@ -820,6 +842,7 @@
 - **US2U (P1)**: required before US3/US4 so one physical window does not become multiple physical window instances when segmentation splits close pane/frame fragments.
 - **US2V (P1)**: required before US3/US4 so fallback window recovery cannot select beige wall patches over large average-glass-color window panes.
 - **US2W (P1)**: required before US3/US4 so small real pane fragments are visually attached to selected window instances without changing physical counts.
+- **US2X (P1)**: required before US3/US4 so ceiling visual QA remains readable and low table/furniture strips are not consumed as finish evidence.
 - **US3 (P1)**: prerequisite for architectural BIM handoff.
 - **US5 (P1)**: primary downstream value once US3 exists.
 - **US4 (P2)**: can start after US2 and integrate into handoff after US5 gate exists.
@@ -896,7 +919,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 6. Add US2E mixed-orientation split/blocking, final column promotion, permanent no-cabletray outputs, and post-beam wall recovery.
 7. Add US2F window-aware wall review and vertical-safe mixed coloring.
 8. Add US2G unified wall visuals and window sill guard.
-9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, US2Q RGB-aware region-growing boundaries, US2R unified door/floor-contact guards, US2S Office 4 window/finish segmentation guards, US2T Office 2 noisy-window recovery, US2U window instance consolidation, US2V Office 3 large strong-color window guarding, and US2W secondary window pane fragment recovery.
+9. Add US2H finish-surface-first semantics, US2I connected finish/window-neighborhood recovery, US2J targeted review routing, US2K vertical-band review suppression, US2L door/HVAC geometry guards, US2M strong-color window recovery, US2N window-neighbor strip suppression, US2O direct window surface-shape gating, US2P door/small-coplanar finish recovery, US2Q RGB-aware region-growing boundaries, US2R unified door/floor-contact guards, US2S Office 4 window/finish segmentation guards, US2T Office 2 noisy-window recovery, US2U window instance consolidation, US2V Office 3 large strong-color window guarding, US2W secondary window pane fragment recovery, and US2X unified ceiling visuals/low furniture finish guard.
 10. Add US3 layout reconstruction from geometry.
 11. Add US5 BIM handoff and final-export gating.
 12. Add US4 MEP/HVAC candidates.
@@ -911,7 +934,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 
 ## Summary
 
-- Total tasks: 280
+- Total tasks: 285
 - US1 tasks: 13
 - US2 tasks: 15
 - US2A tasks: 10
@@ -937,6 +960,7 @@ Task: "T149 [US2] Remove CableTray from active palette/output contracts in Point
 - US2U tasks: 5
 - US2V tasks: 5
 - US2W tasks: 5
+- US2X tasks: 5
 - US3 tasks: 15
 - US5 tasks: 12
 - US4 tasks: 10

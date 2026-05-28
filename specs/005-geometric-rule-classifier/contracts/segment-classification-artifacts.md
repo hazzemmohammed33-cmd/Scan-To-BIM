@@ -74,8 +74,10 @@ Validation:
 - Direct strong-color `Window` artifacts may exceed the generic 5.00 m2 cap only up to the configured strong-color area cap when average RGB is cool/dark, blue-shifted, or high-contrast. Fallback-selected windows must not rely on RGB spread/range alone.
 - Secondary-fragment `Window` artifacts must include the shared `window_instance_id`, `window_instance_role = secondary_fragment`, and `rule_outcome = window_instance_secondary_fragment`; they must be close to a selected primary instance and may not create a separate physical instance.
 - Small coplanar finish-patch artifacts must record aligned finish/wall-plane evidence before emitting `FinishSurfaceCandidate`.
+- Floor-adjacent, low-height small coplanar finish-patch candidates must emit `Clutter` when their top remains below the configured furniture-height guard, even if nearby wall/finish-plane evidence exists.
 - `palette_color_rgb` must match `palette[label]` unless the inspection-only XYZ uses a documented review-subtype color based on `context_evidence`; JSON/CSV `label` remains authoritative.
 - `FinishSurface` and `FinishSurfaceCandidate` may intentionally share one finish inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
+- `Ceiling` and `CeilingCandidate` may intentionally share one ceiling inspection RGB color, but the labels and promotion states must remain distinct in JSON/CSV.
 - Learned comparison records must not override geometric-primary labels.
 
 ## `context_evidence`
@@ -138,6 +140,7 @@ Rules:
 - `ReviewRequired` points may use subtype-specific inspection colors derived from `context_evidence.review_subtype` or `context_evidence.rule_outcome`; this does not change the authoritative JSON/CSV label.
 - Mixed-orientation inspection coloring must use point normal orientation: top-slice ceiling color is allowed only for horizontal-normal points, while vertical-normal points use finish/window/review colors.
 - Mixed-orientation window-color hints must be suppressed below the sill-height guard so floor-adjacent strips remain finish/review colored.
+- `Ceiling` and `CeilingCandidate` points use the same documented ceiling inspection RGB; downstream tools must read JSON/CSV labels instead of inferring final-vs-candidate ceiling state from color.
 - Points from unknown, clutter, residual, low-confidence, and review-required categories must remain visible using explicit palette colors.
 - Identical inputs and configuration must produce identical candidate colors for the same labels and review subtypes.
 

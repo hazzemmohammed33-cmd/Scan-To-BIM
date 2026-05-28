@@ -121,6 +121,8 @@ Finish-surface-first classifier expectation:
 - In Office 3, the large cool/dark glass panel around 6.15 m2 should emit `Window` through guarded strong-color evidence, while the beige wall-colored patch with only RGB spread/range evidence remains non-window.
 - In Office 2, the small cool/dark upper pane fragments should be yellow `Window` secondary fragments sharing the main window instance rather than finish-only labels. In Office 3, the small cool/dark top/continuation pane should likewise join the selected primary window instance.
 - Low connected table/furniture strips whose top stays below 1.00 m above the floor should not recover as `FinishSurfaceCandidate`.
+- `Ceiling` and `CeilingCandidate` should appear with the same blue inspection color in `*_semantic_candidates.xyz`; use the JSON/CSV label to distinguish final ceiling from candidate ceiling.
+- Small coplanar floor-adjacent table/furniture strips whose top stays below 1.00 m above the floor should remain grey `Clutter`, even when they sit near or loosely align with a wall/finish plane.
 - A color-distinct, floor-adjacent, thin vertical door panel with standard door dimensions should emit `Door` before generic finish-surface promotion.
 - Elevated thin wall/corner segments whose bottom is more than 0.20 m above the detected floor band should not emit `Door`.
 - Small grey/noisy wall fragments that are coplanar with existing finish/wall planes should emit `FinishSurfaceCandidate` with small-coplanar finish evidence instead of unsupported `Clutter`.

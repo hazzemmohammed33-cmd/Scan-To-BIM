@@ -55,6 +55,8 @@ The Office 3 large-window correction separates generic window scale from strong 
 
 The follow-up window-instance correction handles correctly segmented top/continuation pane pieces that are not standalone windows. After the primary physical window instance is chosen, the consolidation pass may add nearby skinny cool/dark or blue-shifted glass fragments with RGB texture support as `secondary_fragment` `Window` members. These fragments are not eligible to create or select a physical window by themselves, which preserves the one-instance count while improving visual coverage of the actual panes.
 
+The current visual-QA correction unifies ceiling inspection colors while preserving semantic distinction. `Ceiling` and `CeilingCandidate` now share one blue RGB in `*_semantic_candidates.xyz`, but JSON/CSV labels remain authoritative. Small coplanar finish-patch recovery also rejects floor-adjacent, low-height vertical fragments whose top stays below the configured furniture guard, so Office 3 table pieces and similar low furniture strips do not become `FinishSurfaceCandidate` only because they are loosely coplanar with a nearby wall.
+
 ## Technical Context
 
 **Language/Version**: C#/.NET 10.0 for `PointCloudEngine` and `PipelineRunner`; Python 3.x sidecars under `ml/`  
@@ -216,6 +218,8 @@ Research synthesis lives in [research.md](./research.md). The planning decisions
 - Window instance consolidation runs after per-segment window rules so close oversegmented pane/frame fragments count as one physical window instance with one primary `Window` role and optional secondary `Window` fragments.
 - Strong average glass color can allow direct window routing up to the guarded 7.00 m2 cap, while fallback promotion must require average glass-like color plus RGB spread/range/contrast so beige wall patches are not selected as windows.
 - Secondary window fragments are selected only after a primary window exists; they must be close, skinny, glass-colored, and texture-supported, and they inherit the primary `window_instance_id` instead of creating a new physical window.
+- `Ceiling` and `CeilingCandidate` use the same inspection RGB in semantic XYZ artifacts while preserving distinct JSON/CSV labels.
+- Small coplanar finish-patch recovery rejects floor-adjacent vertical fragments whose top remains below the configured furniture-height guard, keeping low table/furniture pieces out of `FinishSurfaceCandidate`.
 - IFC4 is the primary open BIM exchange; Revit point-cloud linking is documented as ReCap `.rcp`/`.rcs`.
 - `.tmp/` smoke outputs are runtime-only and must remain untracked.
 - Final IFC/Revit promotion gates are configurable in `config/bim_export.yaml`, defaulting to confidence >= 0.85 plus required fit/support metrics and no review-required flags.

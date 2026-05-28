@@ -27,7 +27,7 @@ namespace PointCloudEngine.IO
             [nameof(SegmentLabel.Deferred)] = [170, 120, 60],
             [nameof(SegmentLabel.FinishSurfaceCandidate)] = [220, 60, 60],
             [nameof(SegmentLabel.FloorCandidate)] = [120, 220, 120],
-            [nameof(SegmentLabel.CeilingCandidate)] = [130, 170, 255],
+            [nameof(SegmentLabel.CeilingCandidate)] = [80, 120, 230],
             [nameof(SegmentLabel.Clutter)] = [150, 150, 150],
             [nameof(SegmentLabel.Unknown)] = [255, 255, 255]
         };

@@ -1269,11 +1269,22 @@ namespace PointCloudEngine.Classification
             float height = Math.Max(0f, Safe(feature.SizeZ));
             float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float area = Math.Max(0f, Safe(feature.AreaM2));
+            float floorGap = Safe(feature.MinZ) - _zBands.Floor.High;
+            float topAboveFloor = Safe(feature.MaxZ) - _zBands.Floor.High;
 
             if (Math.Abs(Safe(feature.NormalZ)) > _thresholds.SmallCoplanarFinishMaxAbsNormalZ ||
                 height < _thresholds.SmallCoplanarFinishMinHeightM ||
                 thickness > _thresholds.SmallCoplanarFinishMaxThicknessM ||
                 area < _thresholds.SmallCoplanarFinishMinAreaM2)
+            {
+                return false;
+            }
+
+            string boundarySupport = RoomBoundarySupport(feature, context.Bounds, _thresholds.WallLineBoundaryToleranceM);
+            bool floorAdjacentLowFurnitureLike =
+                floorGap <= _thresholds.SmallCoplanarFinishMaxFloorGapM &&
+                topAboveFloor < _thresholds.SmallCoplanarFinishMinTopAboveFloorM;
+            if (floorAdjacentLowFurnitureLike)
             {
                 return false;
             }
@@ -1293,6 +1304,7 @@ namespace PointCloudEngine.Classification
             evidence = wallEvidence with
             {
                 StructuralContextStage = "classify.structural_context_pass",
+                RoomBoundarySupport = boundarySupport,
                 WallPlaneAssociation = "small_aligned_coplanar_finish_patch",
                 Orientation = "vertical",
                 ReviewSubtype = "generic_review",
@@ -2992,6 +3004,8 @@ namespace PointCloudEngine.Classification
         public float SmallCoplanarFinishMinAreaM2 { get; set; } = 0.05f;
         public float SmallCoplanarFinishMaxThicknessM { get; set; } = 0.12f;
         public float SmallCoplanarFinishMaxAbsNormalZ { get; set; } = 0.35f;
+        public float SmallCoplanarFinishMaxFloorGapM { get; set; } = 0.20f;
+        public float SmallCoplanarFinishMinTopAboveFloorM { get; set; } = 1.00f;
         public float LowHorizontalHvacMaxCentroidHeightM { get; set; } = 1.2f;
         public float LowHorizontalHvacMaxThicknessM { get; set; } = 0.18f;
         public float LowHorizontalHvacNormalZMin { get; set; } = 0.65f;
@@ -3138,6 +3152,8 @@ namespace PointCloudEngine.Classification
             RequirePositive(SmallCoplanarFinishMinAreaM2, nameof(SmallCoplanarFinishMinAreaM2));
             RequirePositive(SmallCoplanarFinishMaxThicknessM, nameof(SmallCoplanarFinishMaxThicknessM));
             RequireFinite(SmallCoplanarFinishMaxAbsNormalZ, nameof(SmallCoplanarFinishMaxAbsNormalZ));
+            RequireFinite(SmallCoplanarFinishMaxFloorGapM, nameof(SmallCoplanarFinishMaxFloorGapM));
+            RequirePositive(SmallCoplanarFinishMinTopAboveFloorM, nameof(SmallCoplanarFinishMinTopAboveFloorM));
             RequirePositive(LowHorizontalHvacMaxCentroidHeightM, nameof(LowHorizontalHvacMaxCentroidHeightM));
             RequirePositive(LowHorizontalHvacMaxThicknessM, nameof(LowHorizontalHvacMaxThicknessM));
             RequireFinite(LowHorizontalHvacNormalZMin, nameof(LowHorizontalHvacNormalZMin));
@@ -3318,6 +3334,8 @@ namespace PointCloudEngine.Classification
                 SmallCoplanarFinishMinAreaM2 = Classification.StructuralContext.SmallCoplanarFinishMinAreaM2,
                 SmallCoplanarFinishMaxThicknessM = Classification.StructuralContext.SmallCoplanarFinishMaxThicknessM,
                 SmallCoplanarFinishMaxAbsNormalZ = Classification.StructuralContext.SmallCoplanarFinishMaxAbsNormalZ,
+                SmallCoplanarFinishMaxFloorGapM = Classification.StructuralContext.SmallCoplanarFinishMaxFloorGapM,
+                SmallCoplanarFinishMinTopAboveFloorM = Classification.StructuralContext.SmallCoplanarFinishMinTopAboveFloorM,
                 LowHorizontalHvacMaxCentroidHeightM = Classification.StructuralContext.LowHorizontalHvacMaxCentroidHeightM,
                 LowHorizontalHvacMaxThicknessM = Classification.StructuralContext.LowHorizontalHvacMaxThicknessM,
                 LowHorizontalHvacNormalZMin = Classification.StructuralContext.LowHorizontalHvacMinNormalZ,
@@ -3520,6 +3538,8 @@ namespace PointCloudEngine.Classification
         public float SmallCoplanarFinishMinAreaM2 { get; set; } = 0.05f;
         public float SmallCoplanarFinishMaxThicknessM { get; set; } = 0.12f;
         public float SmallCoplanarFinishMaxAbsNormalZ { get; set; } = 0.35f;
+        public float SmallCoplanarFinishMaxFloorGapM { get; set; } = 0.20f;
+        public float SmallCoplanarFinishMinTopAboveFloorM { get; set; } = 1.00f;
         public float LowHorizontalHvacMaxCentroidHeightM { get; set; } = 1.2f;
         public float LowHorizontalHvacMaxThicknessM { get; set; } = 0.18f;
         public float LowHorizontalHvacMinNormalZ { get; set; } = 0.65f;

@@ -519,6 +519,8 @@ As a scan-to-BIM developer, I want to compare the pipeline's segmentation and cl
 - **SC-057**: In the representative office 3 smoke run, the small grey coplanar wall fragment emits `FinishSurfaceCandidate` with small-coplanar finish evidence instead of unsupported `Clutter`.
 - **SC-058**: In the representative office 3 smoke run, color-aware region growing separates the wood door leaf from the adjacent coplanar wall/finish segment and emits the door leaf as `Door`.
 - **SC-059**: In the representative office 3 smoke run, elevated normal wall/corner segments whose bottom is more than 0.20 m above the detected floor band do not emit `Door`.
+- **SC-060**: `Ceiling` and `CeilingCandidate` share the same inspection RGB in `*_semantic_candidates.xyz`, while JSON/CSV labels remain distinct and authoritative.
+- **SC-061**: In the representative office 3 smoke run, low floor-adjacent vertical table/furniture fragments whose top remains below the configured small-coplanar finish furniture-height guard emit `Clutter`, not `FinishSurfaceCandidate`, even when loosely coplanar with a nearby finish/wall plane.
 
 ## Constitution Alignment *(mandatory)*
 
