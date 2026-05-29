@@ -11,9 +11,17 @@ namespace PointCloudEngine.Classification
         public int MatchedPredictionCount { get; init; }
         public int MappedPredictionCount { get; init; }
         public float CoverageRatio { get; init; }
+        public int? WinningRawClassId { get; init; }
+        public string? WinningRawClassName { get; init; }
         public SegmentLabel? WinningLabel { get; init; }
         public float WinningVoteRatio { get; init; }
         public float MeanConfidence { get; init; }
+        public IReadOnlyList<RandLaCompetingClassSummary> TopCompetingClasses { get; init; } =
+            Array.Empty<RandLaCompetingClassSummary>();
+        public string LabelSpace { get; init; } = string.Empty;
+        public string CheckpointArea { get; init; } = string.Empty;
+        public string CheckpointSnapshot { get; init; } = string.Empty;
+        public string Status { get; init; } = "unavailable";
         public bool Accepted { get; init; }
         public string RejectionReason { get; init; } = string.Empty;
     }
@@ -46,10 +54,23 @@ namespace PointCloudEngine.Classification
             if (prediction == null)
                 throw new ArgumentNullException(nameof(prediction));
 
+            RandLaScenePredictionValidationResult validation = prediction.Validate(pointToSegmentAssignments.Count);
+            if (!validation.IsValid)
+            {
+                throw new ArgumentException($"Invalid RandLA scene prediction: {validation.Error}", nameof(prediction));
+            }
+
             var segmentPointCounts = new int[segments.Count];
             for (int i = 0; i < pointToSegmentAssignments.Count; i++)
             {
                 int segmentIndex = pointToSegmentAssignments[i];
+                if (segmentIndex >= segments.Count)
+                {
+                    throw new ArgumentException(
+                        $"Reduced point {i} references segment {segmentIndex}, but only {segments.Count} segments exist.",
+                        nameof(pointToSegmentAssignments));
+                }
+
                 if (segmentIndex >= 0 && segmentIndex < segmentPointCounts.Length)
                 {
                     segmentPointCounts[segmentIndex]++;
@@ -58,16 +79,11 @@ namespace PointCloudEngine.Classification
 
             var matchedCounts = new int[segments.Count];
             var mappedCounts = new int[segments.Count];
-            var labelCounts = new Dictionary<SegmentLabel, int>[segments.Count];
-            var labelConfidenceSums = new Dictionary<SegmentLabel, double>[segments.Count];
+            var rawClassCounts = new Dictionary<int, int>[segments.Count];
+            var rawClassConfidenceSums = new Dictionary<int, double>[segments.Count];
 
             foreach (RandLaPointPrediction pointPrediction in prediction.Predictions)
             {
-                if (pointPrediction.PointIndex < 0 || pointPrediction.PointIndex >= pointToSegmentAssignments.Count)
-                {
-                    continue;
-                }
-
                 int segmentIndex = pointToSegmentAssignments[pointPrediction.PointIndex];
                 if (segmentIndex < 0 || segmentIndex >= segments.Count)
                 {
@@ -75,71 +91,88 @@ namespace PointCloudEngine.Classification
                 }
 
                 matchedCounts[segmentIndex]++;
+                rawClassCounts[segmentIndex] ??= new Dictionary<int, int>();
+                rawClassConfidenceSums[segmentIndex] ??= new Dictionary<int, double>();
 
-                if (!float.IsFinite(pointPrediction.Confidence) ||
-                    pointPrediction.Confidence < 0f ||
-                    pointPrediction.Confidence > 1f ||
-                    !RandLaLabelMapper.TryMap(prediction.LabelSpace, pointPrediction.ClassId, out SegmentLabel mappedLabel))
+                rawClassCounts[segmentIndex].TryGetValue(pointPrediction.ClassId, out int rawCount);
+                rawClassCounts[segmentIndex][pointPrediction.ClassId] = rawCount + 1;
+
+                rawClassConfidenceSums[segmentIndex].TryGetValue(pointPrediction.ClassId, out double confidenceSum);
+                rawClassConfidenceSums[segmentIndex][pointPrediction.ClassId] = confidenceSum + pointPrediction.Confidence;
+
+                if (RandLaLabelMapper.TryMap(prediction.LabelSpace, pointPrediction.ClassId, out _))
                 {
-                    continue;
+                    mappedCounts[segmentIndex]++;
                 }
-
-                mappedCounts[segmentIndex]++;
-                labelCounts[segmentIndex] ??= new Dictionary<SegmentLabel, int>();
-                labelConfidenceSums[segmentIndex] ??= new Dictionary<SegmentLabel, double>();
-
-                labelCounts[segmentIndex].TryGetValue(mappedLabel, out int labelCount);
-                labelCounts[segmentIndex][mappedLabel] = labelCount + 1;
-
-                labelConfidenceSums[segmentIndex].TryGetValue(mappedLabel, out double confidenceSum);
-                labelConfidenceSums[segmentIndex][mappedLabel] = confidenceSum + pointPrediction.Confidence;
             }
 
             var votes = new List<RandLaSegmentVote>(segments.Count);
             for (int i = 0; i < segments.Count; i++)
             {
                 int segmentPointCount = segmentPointCounts[i] > 0 ? segmentPointCounts[i] : segments[i].Count;
-                int mappedPredictionCount = mappedCounts[i];
-                float coverageRatio = segmentPointCount > 0 ? (float)mappedPredictionCount / segmentPointCount : 0f;
+                int matchedPredictionCount = matchedCounts[i];
+                float coverageRatio = segmentPointCount > 0 ? (float)matchedPredictionCount / segmentPointCount : 0f;
 
                 SegmentLabel? winningLabel = null;
+                int? winningRawClassId = null;
                 int winningCount = 0;
                 double winningConfidenceSum = 0d;
 
-                if (labelCounts[i] != null)
+                if (rawClassCounts[i] != null)
                 {
-                    foreach (KeyValuePair<SegmentLabel, int> pair in labelCounts[i])
+                    foreach (KeyValuePair<int, int> pair in rawClassCounts[i])
                     {
-                        if (pair.Value > winningCount)
+                        if (pair.Value > winningCount ||
+                            (pair.Value == winningCount && (!winningRawClassId.HasValue || pair.Key < winningRawClassId.Value)))
                         {
-                            winningLabel = pair.Key;
+                            winningRawClassId = pair.Key;
                             winningCount = pair.Value;
-                            winningConfidenceSum = labelConfidenceSums[i]![pair.Key];
+                            winningConfidenceSum = rawClassConfidenceSums[i]![pair.Key];
                         }
                     }
                 }
 
-                float winningVoteRatio = mappedPredictionCount > 0 ? (float)winningCount / mappedPredictionCount : 0f;
+                if (winningRawClassId.HasValue &&
+                    RandLaLabelMapper.TryMap(prediction.LabelSpace, winningRawClassId.Value, out SegmentLabel mappedWinningLabel))
+                {
+                    winningLabel = mappedWinningLabel;
+                }
+
+                float winningVoteRatio = matchedPredictionCount > 0 ? (float)winningCount / matchedPredictionCount : 0f;
                 float meanConfidence = winningCount > 0 ? (float)(winningConfidenceSum / winningCount) : 0f;
                 bool accepted = winningLabel.HasValue &&
                     coverageRatio >= _minimumCoverageRatio &&
                     winningVoteRatio >= _minimumWinningVoteRatio &&
                     meanConfidence >= _minimumMeanConfidence;
+                string status = BuildStatus(matchedPredictionCount, winningLabel, accepted, coverageRatio, winningVoteRatio, meanConfidence);
 
                 votes.Add(new RandLaSegmentVote
                 {
                     SegmentIndex = i,
                     SegmentPointCount = segmentPointCount,
-                    MatchedPredictionCount = matchedCounts[i],
-                    MappedPredictionCount = mappedPredictionCount,
+                    MatchedPredictionCount = matchedPredictionCount,
+                    MappedPredictionCount = mappedCounts[i],
                     CoverageRatio = coverageRatio,
+                    WinningRawClassId = winningRawClassId,
+                    WinningRawClassName = winningRawClassId.HasValue
+                        ? GetRawClassName(prediction.LabelSpace, winningRawClassId.Value)
+                        : null,
                     WinningLabel = winningLabel,
                     WinningVoteRatio = winningVoteRatio,
                     MeanConfidence = meanConfidence,
+                    TopCompetingClasses = BuildTopCompetingClasses(
+                        prediction.LabelSpace,
+                        rawClassCounts[i],
+                        rawClassConfidenceSums[i],
+                        matchedPredictionCount),
+                    LabelSpace = prediction.LabelSpace,
+                    CheckpointArea = prediction.CheckpointArea,
+                    CheckpointSnapshot = prediction.CheckpointSnapshot,
+                    Status = status,
                     Accepted = accepted,
                     RejectionReason = accepted
                         ? string.Empty
-                        : BuildRejectionReason(segmentPointCount, mappedPredictionCount, winningLabel, coverageRatio, winningVoteRatio, meanConfidence)
+                        : BuildRejectionReason(segmentPointCount, matchedPredictionCount, winningLabel, coverageRatio, winningVoteRatio, meanConfidence)
                 });
             }
 
@@ -148,7 +181,7 @@ namespace PointCloudEngine.Classification
 
         private string BuildRejectionReason(
             int segmentPointCount,
-            int mappedPredictionCount,
+            int matchedPredictionCount,
             SegmentLabel? winningLabel,
             float coverageRatio,
             float winningVoteRatio,
@@ -159,7 +192,12 @@ namespace PointCloudEngine.Classification
                 return "segment has no assigned reduced-cloud points";
             }
 
-            if (mappedPredictionCount <= 0 || !winningLabel.HasValue)
+            if (matchedPredictionCount <= 0)
+            {
+                return "no learned predictions matched segment points";
+            }
+
+            if (!winningLabel.HasValue)
             {
                 return "no accepted learned evidence after label mapping";
             }
@@ -180,6 +218,94 @@ namespace PointCloudEngine.Classification
             }
 
             return "rejected learned evidence";
+        }
+
+        private string BuildStatus(
+            int matchedPredictionCount,
+            SegmentLabel? winningLabel,
+            bool accepted,
+            float coverageRatio,
+            float winningVoteRatio,
+            float meanConfidence)
+        {
+            if (matchedPredictionCount <= 0)
+            {
+                return "unavailable";
+            }
+
+            if (!winningLabel.HasValue)
+            {
+                return "unmappable";
+            }
+
+            if (!accepted)
+            {
+                return "below_threshold";
+            }
+
+            return "accepted";
+        }
+
+        private IReadOnlyList<RandLaCompetingClassSummary> BuildTopCompetingClasses(
+            string labelSpace,
+            Dictionary<int, int>? classCounts,
+            Dictionary<int, double>? confidenceSums,
+            int matchedPredictionCount)
+        {
+            if (classCounts == null || confidenceSums == null || matchedPredictionCount <= 0)
+            {
+                return Array.Empty<RandLaCompetingClassSummary>();
+            }
+
+            var summaries = new List<RandLaCompetingClassSummary>();
+            foreach (KeyValuePair<int, int> pair in classCounts)
+            {
+                SegmentLabel? mappedLabel = RandLaLabelMapper.TryMap(labelSpace, pair.Key, out SegmentLabel label)
+                    ? label
+                    : null;
+                summaries.Add(new RandLaCompetingClassSummary
+                {
+                    RawClassId = pair.Key,
+                    RawClassName = GetRawClassName(labelSpace, pair.Key),
+                    MappedLabel = mappedLabel,
+                    VoteCount = pair.Value,
+                    VoteRatio = (float)pair.Value / matchedPredictionCount,
+                    MeanConfidence = (float)(confidenceSums[pair.Key] / pair.Value)
+                });
+            }
+
+            summaries.Sort((left, right) =>
+            {
+                int countCompare = right.VoteCount.CompareTo(left.VoteCount);
+                return countCompare != 0 ? countCompare : left.RawClassId.CompareTo(right.RawClassId);
+            });
+            return summaries;
+        }
+
+        private static string GetRawClassName(string labelSpace, int classId)
+        {
+            if (!string.Equals(labelSpace, "s3dis13", StringComparison.OrdinalIgnoreCase))
+            {
+                return classId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return classId switch
+            {
+                0 => "ceiling",
+                1 => "floor",
+                2 => "wall",
+                3 => "beam",
+                4 => "column",
+                5 => "window",
+                6 => "door",
+                7 => "table",
+                8 => "chair",
+                9 => "sofa",
+                10 => "bookcase",
+                11 => "board",
+                12 => "clutter",
+                _ => $"unknown_{classId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            };
         }
     }
 }

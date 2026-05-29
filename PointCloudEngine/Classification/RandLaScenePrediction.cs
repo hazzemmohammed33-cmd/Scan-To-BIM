@@ -73,6 +73,88 @@ namespace PointCloudEngine.Classification
 
         [JsonPropertyName("predictions")]
         public IReadOnlyList<RandLaPointPrediction> Predictions { get; init; } = new List<RandLaPointPrediction>();
+
+        public RandLaScenePredictionValidationResult Validate(int expectedPointCount)
+        {
+            if (SchemaVersion != "1.1.0")
+            {
+                return RandLaScenePredictionValidationResult.Invalid(
+                    $"unsupported schema_version '{SchemaVersion}'");
+            }
+
+            if (expectedPointCount < 0)
+            {
+                return RandLaScenePredictionValidationResult.Invalid("expected point count cannot be negative");
+            }
+
+            if (PointCount != expectedPointCount)
+            {
+                return RandLaScenePredictionValidationResult.Invalid(
+                    $"point_count {PointCount} did not match expected point_count {expectedPointCount}");
+            }
+
+            if (string.IsNullOrWhiteSpace(LabelSpace))
+            {
+                return RandLaScenePredictionValidationResult.Invalid("missing label_space");
+            }
+
+            if (string.IsNullOrWhiteSpace(CheckpointArea) ||
+                string.IsNullOrWhiteSpace(CheckpointSnapshot))
+            {
+                return RandLaScenePredictionValidationResult.Invalid("missing checkpoint identity");
+            }
+
+            if (Predictions == null)
+            {
+                return RandLaScenePredictionValidationResult.Invalid("missing predictions");
+            }
+
+            var seen = new HashSet<int>();
+            foreach (RandLaPointPrediction prediction in Predictions)
+            {
+                if (prediction.PointIndex < 0 || prediction.PointIndex >= expectedPointCount)
+                {
+                    return RandLaScenePredictionValidationResult.Invalid(
+                        $"point_index {prediction.PointIndex} is outside the scene range");
+                }
+
+                if (!seen.Add(prediction.PointIndex))
+                {
+                    return RandLaScenePredictionValidationResult.Invalid(
+                        $"duplicate point_index {prediction.PointIndex}");
+                }
+
+                if (!float.IsFinite(prediction.Confidence) ||
+                    prediction.Confidence < 0f ||
+                    prediction.Confidence > 1f)
+                {
+                    return RandLaScenePredictionValidationResult.Invalid(
+                        $"confidence for point {prediction.PointIndex} must be finite and in the range [0, 1]");
+                }
+            }
+
+            return RandLaScenePredictionValidationResult.Valid(Predictions.Count);
+        }
+    }
+
+    public sealed class RandLaScenePredictionValidationResult
+    {
+        private RandLaScenePredictionValidationResult(bool isValid, string error, int validatedPredictionCount)
+        {
+            IsValid = isValid;
+            Error = error;
+            ValidatedPredictionCount = validatedPredictionCount;
+        }
+
+        public bool IsValid { get; }
+        public string Error { get; }
+        public int ValidatedPredictionCount { get; }
+
+        public static RandLaScenePredictionValidationResult Valid(int validatedPredictionCount) =>
+            new(true, string.Empty, validatedPredictionCount);
+
+        public static RandLaScenePredictionValidationResult Invalid(string error) =>
+            new(false, error, 0);
     }
 
     public sealed class RandLaWorkerHealth

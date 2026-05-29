@@ -79,6 +79,47 @@ Validation:
 - `accepted` requires mapped label, coverage >= `0.50`, winning vote ratio >= `0.60`, and mean confidence >= `0.70` unless runtime config explicitly overrides those values.
 - Non-accepted evidence must include a rejection reason.
 - Top competing classes must be derived only from points belonging to the segment.
+- Raw furniture classes (`table`, `chair`, `sofa`, `bookcase`) must be preserved in `winning_raw_class_name` or `top_competing_classes` even when the mapped project label is `Clutter` or `ReviewRequired`.
+
+## Board Completion Evidence
+
+Deterministic geometry evidence that fills or regularizes an incomplete raw RandLA `board` prediction.
+
+Fields:
+
+- `segment_index` (int)
+- `raw_class_id` (int: S3DIS `11`)
+- `raw_class_name` (string: `board`)
+- `wall_plane_association` (string, optional)
+- `rectangular_extent` (object: min/max or corner points)
+- `filled_gap_ratio` (float)
+- `completion_reason` (string)
+- `review_status` (string)
+
+Validation:
+
+- Board completion requires raw RandLA `board` evidence and a plausible wall-mounted planar/rectangular geometry support.
+- Filled extents must be derived from deterministic geometry, not raw RandLA point boundaries alone.
+- Completed board evidence must remain reviewable and must not silently become a structural wall, beam, or column label.
+
+## Raw Furniture Evidence
+
+Raw learned evidence for furniture-like categories that the current project label vocabulary does not model as final BIM classes.
+
+Fields:
+
+- `raw_class_id` (int)
+- `raw_class_name` (string: `table`, `chair`, `sofa`, or `bookcase`)
+- `mapped_label` (project label: `Clutter` or `ReviewRequired`)
+- `segment_index` (int)
+- `vote_ratio` (float)
+- `mean_confidence` (float)
+
+Validation:
+
+- Furniture categories are preserved as learned provenance.
+- Furniture categories do not become final project labels in this feature.
+- Geometry may bound furniture segments, but deterministic geometric rules must not pretend to classify furniture type.
 
 ## Geometric Plausibility Result
 
@@ -97,6 +138,7 @@ Validation:
 
 - `plausible=false` must provide at least one failure reason.
 - BIM-critical labels require explicit rule coverage before learned evidence can correct geometry.
+- Beam and column learned labels require restored deterministic beam/column geometric rule support before final acceptance.
 
 ## Fusion Policy
 

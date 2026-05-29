@@ -83,11 +83,15 @@ namespace PointCloudEngine.Pipeline.Stages
                 }
                 else
                 {
+                    context.LearnedInferenceDegraded = true;
+                    context.LearnedInferenceDegradedReason = error;
                     context.Logger.Info($"  RandLA unavailable for this run: {error}");
                 }
             }
             else
             {
+                context.LearnedInferenceDegraded = true;
+                context.LearnedInferenceDegradedReason = skipReason;
                 context.Logger.Info($"  RandLA skipped: {skipReason}");
             }
 
@@ -164,28 +168,58 @@ namespace PointCloudEngine.Pipeline.Stages
                     vote.Accepted &&
                     vote.WinningLabel.HasValue)
                 {
-                    results.Add(new SegmentClassification
+                    RandLaGeometryPlausibilityResult plausibility =
+                        RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
+                    if (plausibility.IsPlausible)
                     {
-                        SegmentIndex = feature.SegmentIndex,
-                        Label = vote.WinningLabel.Value,
-                        Confidence = vote.MeanConfidence,
-                        Source = "randla",
-                        RandLaLabelSpace = prediction?.LabelSpace,
-                        CheckpointArea = prediction?.CheckpointArea,
-                        CheckpointSnapshot = prediction?.CheckpointSnapshot,
-                        EvidenceSummary = $"accepted randla vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
-                    });
-                    continue;
+                        bool agreesWithGeometry = tierB.Label == vote.WinningLabel.Value;
+                        results.Add(new SegmentClassification
+                        {
+                            SegmentIndex = feature.SegmentIndex,
+                            Label = vote.WinningLabel.Value,
+                            Confidence = vote.MeanConfidence,
+                            Source = "randla",
+                            FusionOutcome = agreesWithGeometry
+                                ? "learned_and_geometry_agree"
+                                : "learned_accepted_after_geometry_check",
+                            LearnedEvidenceStatus = vote.Status,
+                            LearnedCoverageRatio = vote.CoverageRatio,
+                            LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                            LearnedMeanConfidence = vote.MeanConfidence,
+                            LearnedWinningRawClassId = vote.WinningRawClassId,
+                            LearnedWinningRawClassName = vote.WinningRawClassName,
+                            LearnedMappedLabel = vote.WinningLabel,
+                            LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                            GeometryPlausibilityStatus = plausibility.Status,
+                            RandLaLabelSpace = prediction?.LabelSpace,
+                            CheckpointArea = prediction?.CheckpointArea,
+                            CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                            EvidenceSummary = $"accepted randla vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
+                        });
+                        continue;
+                    }
                 }
 
                 string fallbackReason = "worker unavailable or not requested";
+                RandLaSegmentVote? fallbackVote = null;
                 if (votesBySegment != null && votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? rejectedVote))
                 {
+                    fallbackVote = rejectedVote;
                     fallbackReason = rejectedVote.RejectionReason;
+                    if (rejectedVote.Accepted && rejectedVote.WinningLabel.HasValue)
+                    {
+                        fallbackReason = RandLaGeometryPlausibility
+                            .Evaluate(rejectedVote.WinningLabel.Value, feature)
+                            .Reason;
+                    }
                 }
                 else if (prediction != null)
                 {
                     fallbackReason = "segment vote unavailable after learned response";
+                }
+                else if (!string.IsNullOrWhiteSpace(context.LearnedInferenceDegradedReason))
+                {
+                    fallbackReason = $"learned inference unavailable: {context.LearnedInferenceDegradedReason}";
                 }
 
                 results.Add(new SegmentClassification
@@ -194,6 +228,19 @@ namespace PointCloudEngine.Pipeline.Stages
                     Label = tierB.Label,
                     Confidence = tierB.Confidence,
                     Source = "tier_b",
+                    FusionOutcome = BuildFallbackOutcome(fallbackVote),
+                    LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                    LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                    LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                    LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                    LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                    LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                    LearnedMappedLabel = fallbackVote?.WinningLabel,
+                    LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                    GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
+                        ? null
+                        : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
+                    FallbackReason = fallbackReason,
                     RandLaLabelSpace = prediction?.LabelSpace,
                     CheckpointArea = prediction?.CheckpointArea ?? context.ActiveCheckpointArea,
                     CheckpointSnapshot = prediction?.CheckpointSnapshot ?? context.ActiveCheckpointSnapshot,
@@ -202,6 +249,27 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             return results;
+        }
+
+        private static string BuildFallbackOutcome(RandLaSegmentVote? vote)
+        {
+            if (vote == null)
+            {
+                return "geometry_fallback";
+            }
+
+            if (vote.Accepted && vote.WinningLabel.HasValue)
+            {
+                return "geometry_fallback";
+            }
+
+            return vote.Status switch
+            {
+                "below_threshold" => "below_learned_threshold",
+                "unmappable" => "invalid_learned_evidence",
+                "unavailable" => "geometry_fallback",
+                _ => "review_required"
+            };
         }
 
         private static ZBands ResolveZBands(PipelineContext context)
@@ -249,21 +317,22 @@ namespace PointCloudEngine.Pipeline.Stages
 
         private static void LogVoteSummary(PipelineContext context, IReadOnlyList<RandLaSegmentVote> votes)
         {
-            int accepted = 0;
-            int rejected = 0;
+            var statusCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (RandLaSegmentVote vote in votes)
             {
-                if (vote.Accepted)
-                {
-                    accepted++;
-                }
-                else
-                {
-                    rejected++;
-                }
+                statusCounts.TryGetValue(vote.Status, out int count);
+                statusCounts[vote.Status] = count + 1;
             }
 
-            context.Logger.Info($"  RandLA segment votes: accepted={accepted:N0}, rejected={rejected:N0}");
+            int accepted = statusCounts.GetValueOrDefault("accepted");
+            int unavailable = statusCounts.GetValueOrDefault("unavailable");
+            int unmappable = statusCounts.GetValueOrDefault("unmappable");
+            int belowThreshold = statusCounts.GetValueOrDefault("below_threshold");
+
+            context.Logger.Info(
+                "  RandLA segment votes: " +
+                $"accepted={accepted:N0}, unavailable={unavailable:N0}, " +
+                $"unmappable={unmappable:N0}, below_threshold={belowThreshold:N0}");
         }
 
         private static void LogCounts(PipelineContext context)

@@ -307,6 +307,19 @@ namespace PipelineRunner
                 sidecarBackend = context.SidecarBackend,
                 checkpointArea = context.ActiveCheckpointArea,
                 checkpointSnapshot = context.ActiveCheckpointSnapshot,
+                randLaFusion = new
+                {
+                    labelSpace = context.Config.RandLa.LabelSpace,
+                    minimumCoverageRatio = context.Config.RandLa.MinimumCoverageRatio,
+                    minimumWinningVoteRatio = context.Config.RandLa.MinimumWinningVoteRatio,
+                    minimumMeanConfidence = context.Config.RandLa.MinimumMeanConfidence,
+                    tierAConfidenceThreshold = context.Config.TierAConfidenceThreshold,
+                    tierAThresholdControlsRandLaMeanConfidence = false,
+                    geometryPlausibilityGate = "required_for_learned_override",
+                    fallbackPolicy = "tier_b_when_unavailable_invalid_below_threshold_or_implausible"
+                },
+                learnedInferenceDegraded = context.LearnedInferenceDegraded,
+                learnedInferenceDegradedReason = context.LearnedInferenceDegradedReason,
                 randLaPredictionPointCount = context.RandLaPrediction?.Predictions.Count ?? 0,
                 randLaPredictionLabelSpace = context.RandLaPrediction?.LabelSpace,
                 stageMetrics = context.StageMetrics,

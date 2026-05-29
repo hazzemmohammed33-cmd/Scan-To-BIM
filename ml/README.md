@@ -282,6 +282,46 @@ Get-Content .\ml\weights\SHA256SUMS
 
 The FastAPI app in `randla_worker.py` exposes `GET /health` and `POST /predict_randla` for the active scene-level learned-model path.
 
+### RandLA TF1 environment
+
+The official RandLA checkpoint path is validated with a dedicated TensorFlow 1.x Conda environment. Create it with:
+
+```powershell
+conda create -n randla-tf1 python=3.7 -y
+conda run -n randla-tf1 python -m pip install --upgrade "pip<24"
+conda run -n randla-tf1 python -m pip install "tensorflow==1.15.0" "numpy==1.19.5" "protobuf==3.20.3" "scipy==1.7.3" "scikit-learn==1.0.2"
+```
+
+Validate the environment before running checkpoint restore or observation commands:
+
+```powershell
+conda run -n randla-tf1 python -c "import tensorflow as tf; import numpy; import scipy; import sklearn; print(tf.__version__)"
+```
+
+The expected TensorFlow version is `1.15.0`. CUDA warnings are acceptable on CPU-only machines.
+
+### Official S3DIS observation categories
+
+`randla_official_s3dis_observe.py` reports the raw S3DIS 13-category label space before project-label mapping:
+
+| ID | S3DIS category | Project label |
+|----|----------------|---------------|
+| 0 | ceiling | ceiling |
+| 1 | floor | floor |
+| 2 | wall | wall |
+| 3 | beam | beam |
+| 4 | column | column |
+| 5 | window | clutter |
+| 6 | door | clutter |
+| 7 | table | clutter |
+| 8 | chair | clutter |
+| 9 | sofa | clutter |
+| 10 | bookcase | clutter |
+| 11 | board | clutter |
+| 12 | clutter | clutter |
+
+Observation commands require explicit `--room-id` and `--observation-role` values. Annotation files may be supplied for accuracy reporting, but annotation labels are not added to model input features.
+
 Current runtime behavior:
 
 - validates the configured TensorFlow checkpoint bundle under `Trained Model/RandLA-Net/<Area_N>`

@@ -15,7 +15,7 @@ namespace PointCloudEngine.IO
             IReadOnlyList<SegmentClassification> classifications)
         {
             using StreamWriter writer = new StreamWriter(filePath);
-            writer.WriteLine("segment_index,label,source,confidence,decision_tier,promotion_status,residual_reason,method_ids,context_evidence,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary,palette_r,palette_g,palette_b");
+            writer.WriteLine("segment_index,label,source,confidence,decision_tier,fusion_outcome,promotion_status,residual_reason,method_ids,context_evidence,learned_evidence_status,learned_coverage_ratio,learned_winning_vote_ratio,learned_mean_confidence,learned_winning_raw_class_id,learned_winning_raw_class_name,learned_mapped_label,learned_top_competing_classes,geometry_plausibility_status,fallback_reason,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary,palette_r,palette_g,palette_b");
 
             foreach (SegmentClassification classification in classifications.OrderBy(c => c.SegmentIndex))
             {
@@ -26,10 +26,21 @@ namespace PointCloudEngine.IO
                     classification.Source,
                     classification.Confidence.ToString("F6", CultureInfo.InvariantCulture),
                     classification.DecisionTier,
+                    EscapeCsv(classification.FusionOutcome),
                     classification.PromotionStatus,
                     EscapeCsv(classification.ResidualReason),
                     EscapeCsv(string.Join("|", classification.MethodIds)),
                     EscapeCsv(SerializeContextEvidence(classification.ContextEvidence)),
+                    EscapeCsv(classification.LearnedEvidenceStatus),
+                    FormatNullableFloat(classification.LearnedCoverageRatio),
+                    FormatNullableFloat(classification.LearnedWinningVoteRatio),
+                    FormatNullableFloat(classification.LearnedMeanConfidence),
+                    classification.LearnedWinningRawClassId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                    EscapeCsv(classification.LearnedWinningRawClassName ?? string.Empty),
+                    EscapeCsv(classification.LearnedMappedLabel?.ToString() ?? string.Empty),
+                    EscapeCsv(JsonSerializer.Serialize(classification.LearnedTopCompetingClasses, JsonArtifactWriter.Options)),
+                    EscapeCsv(classification.GeometryPlausibilityStatus ?? string.Empty),
+                    EscapeCsv(classification.FallbackReason ?? string.Empty),
                     EscapeCsv(classification.RandLaLabelSpace ?? string.Empty),
                     EscapeCsv(classification.CheckpointArea ?? string.Empty),
                     EscapeCsv(classification.CheckpointSnapshot ?? string.Empty),
@@ -74,11 +85,22 @@ namespace PointCloudEngine.IO
                 Label = classification.Label.ToString(),
                 Confidence = classification.Confidence,
                 DecisionTier = classification.DecisionTier,
+                FusionOutcome = classification.FusionOutcome,
                 Source = classification.Source,
                 MethodIds = classification.MethodIds,
                 ResidualReason = classification.ResidualReason,
                 PromotionStatus = classification.PromotionStatus,
                 ContextEvidence = classification.ContextEvidence,
+                LearnedEvidenceStatus = classification.LearnedEvidenceStatus,
+                LearnedCoverageRatio = classification.LearnedCoverageRatio,
+                LearnedWinningVoteRatio = classification.LearnedWinningVoteRatio,
+                LearnedMeanConfidence = classification.LearnedMeanConfidence,
+                LearnedWinningRawClassId = classification.LearnedWinningRawClassId,
+                LearnedWinningRawClassName = classification.LearnedWinningRawClassName,
+                LearnedMappedLabel = classification.LearnedMappedLabel?.ToString(),
+                LearnedTopCompetingClasses = classification.LearnedTopCompetingClasses,
+                GeometryPlausibilityStatus = classification.GeometryPlausibilityStatus,
+                FallbackReason = classification.FallbackReason,
                 RandLaLabelSpace = classification.RandLaLabelSpace,
                 CheckpointArea = classification.CheckpointArea,
                 CheckpointSnapshot = classification.CheckpointSnapshot,
@@ -102,6 +124,9 @@ namespace PointCloudEngine.IO
             return value;
         }
 
+        private static string FormatNullableFloat(float? value) =>
+            value.HasValue ? value.Value.ToString("F6", CultureInfo.InvariantCulture) : string.Empty;
+
         private sealed class SegmentClassificationPayload
         {
             public string SchemaVersion { get; init; } = ArtifactSchemas.DefaultSchemaVersion;
@@ -120,11 +145,23 @@ namespace PointCloudEngine.IO
             public string Label { get; init; } = string.Empty;
             public float Confidence { get; init; }
             public string DecisionTier { get; init; } = string.Empty;
+            public string FusionOutcome { get; init; } = string.Empty;
             public string Source { get; init; } = string.Empty;
             public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
             public string ResidualReason { get; init; } = string.Empty;
             public string PromotionStatus { get; init; } = string.Empty;
             public StructuralContextEvidence? ContextEvidence { get; init; }
+            public string LearnedEvidenceStatus { get; init; } = string.Empty;
+            public float? LearnedCoverageRatio { get; init; }
+            public float? LearnedWinningVoteRatio { get; init; }
+            public float? LearnedMeanConfidence { get; init; }
+            public int? LearnedWinningRawClassId { get; init; }
+            public string? LearnedWinningRawClassName { get; init; }
+            public string? LearnedMappedLabel { get; init; }
+            public IReadOnlyList<RandLaCompetingClassSummary> LearnedTopCompetingClasses { get; init; } =
+                Array.Empty<RandLaCompetingClassSummary>();
+            public string? GeometryPlausibilityStatus { get; init; }
+            public string? FallbackReason { get; init; }
             public string? RandLaLabelSpace { get; init; }
             public string? CheckpointArea { get; init; }
             public string? CheckpointSnapshot { get; init; }

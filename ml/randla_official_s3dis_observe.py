@@ -15,7 +15,7 @@ import types
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -60,6 +60,21 @@ PALETTE = {
     11: (40, 220, 220),
     12: (110, 110, 110),
 }
+PROJECT_LABEL_BY_S3DIS_ID = {
+    0: "ceiling",
+    1: "floor",
+    2: "wall",
+    3: "beam",
+    4: "column",
+    5: "clutter",
+    6: "clutter",
+    7: "clutter",
+    8: "clutter",
+    9: "clutter",
+    10: "clutter",
+    11: "clutter",
+    12: "clutter",
+}
 
 
 @dataclass(frozen=True)
@@ -67,7 +82,8 @@ class PreparedRoom:
     name: str
     xyz: np.ndarray
     colors: np.ndarray
-    labels: np.ndarray
+    inference_labels: np.ndarray
+    annotation_labels: Optional[np.ndarray]
     xyz_min: np.ndarray
     sub_xyz: np.ndarray
     sub_colors: np.ndarray
@@ -94,7 +110,7 @@ class OfficialS3DISConfig:
     train_sum_dir = "train_log"
     saving = False
     saving_path = None
-    ignored_label_inds: list[int] = []
+    ignored_label_inds: List[int] = []
 
 
 def _official_reference_dir() -> Path:
@@ -183,7 +199,7 @@ def _load_official_network():
     return importlib.import_module("RandLANet")
 
 
-def _load_annotated_room(annotation_dir: Path, room_name: str, grid_size: float) -> PreparedRoom:
+def _load_annotation_matrix(annotation_dir: Path) -> Tuple[np.ndarray, np.ndarray]:
     rows = []
     labels = []
     for path in sorted(annotation_dir.glob("*.txt")):
@@ -200,10 +216,33 @@ def _load_annotated_room(annotation_dir: Path, room_name: str, grid_size: float)
     if not rows:
         raise ValueError(f"No annotation TXT files found in {annotation_dir}.")
 
-    matrix = np.vstack(rows)
-    label_array = np.concatenate(labels)
+    return np.vstack(rows), np.concatenate(labels)
+
+
+def _load_input_room_matrix(input_room: Path) -> np.ndarray:
+    matrix = np.loadtxt(input_room, dtype=np.float64)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(1, -1)
+    if matrix.shape[1] < 6:
+        raise ValueError(f"{input_room} must contain XYZRGB columns.")
+    return matrix[:, :6]
+
+
+def _prepare_room(
+    room_name: str,
+    matrix: np.ndarray,
+    annotation_labels: Optional[np.ndarray],
+    grid_size: float,
+) -> PreparedRoom:
     xyz = matrix[:, :3].astype(np.float32)
     colors = matrix[:, 3:6].astype(np.uint8)
+    if annotation_labels is not None and annotation_labels.shape[0] != xyz.shape[0]:
+        raise ValueError(
+            "annotation point count does not match input room point count: "
+            f"{annotation_labels.shape[0]} != {xyz.shape[0]}"
+        )
+
+    inference_labels = np.zeros(xyz.shape[0], dtype=np.uint8)
     xyz_min = np.amin(xyz, axis=0)
     xyz_local = (xyz - xyz_min.reshape(1, 3)).astype(np.float32)
 
@@ -217,20 +256,35 @@ def _load_annotated_room(annotation_dir: Path, room_name: str, grid_size: float)
         member_indices = np.flatnonzero(inverse == voxel_id)
         sub_xyz[voxel_id] = np.mean(xyz_local[member_indices], axis=0)
         sub_colors[voxel_id] = np.mean(colors[member_indices].astype(np.float32), axis=0) / 255.0
-        sub_labels[voxel_id] = Counter(label_array[member_indices].tolist()).most_common(1)[0][0]
+        sub_labels[voxel_id] = 0
 
     proj_idx = np.asarray(KDTree(sub_xyz).query(xyz_local, return_distance=False)).reshape(-1).astype(np.int32)
     return PreparedRoom(
         name=room_name,
         xyz=xyz_local,
         colors=colors,
-        labels=label_array,
+        inference_labels=inference_labels,
+        annotation_labels=annotation_labels,
         xyz_min=xyz_min,
         sub_xyz=sub_xyz,
         sub_colors=sub_colors.astype(np.float32),
         sub_labels=sub_labels,
         proj_idx=proj_idx,
     )
+
+
+def _load_prepared_room(args: argparse.Namespace) -> PreparedRoom:
+    annotation_labels = None
+    if args.input_room is not None:
+        matrix = _load_input_room_matrix(args.input_room)
+        if args.annotation_dir is not None:
+            _, annotation_labels = _load_annotation_matrix(args.annotation_dir)
+    elif args.annotation_dir is not None:
+        matrix, annotation_labels = _load_annotation_matrix(args.annotation_dir)
+    else:
+        raise ValueError("Either --input-room or --annotation-dir is required.")
+
+    return _prepare_room(args.room_id, matrix, annotation_labels, args.sub_grid_size)
 
 
 class OneRoomS3DIS:
@@ -246,9 +300,9 @@ class OneRoomS3DIS:
         self.input_labels = {"training": [], "validation": [prepared.sub_labels]}
         self.input_names = {"training": [], "validation": [prepared.name]}
         self.val_proj = [prepared.proj_idx]
-        self.val_labels = [prepared.labels]
-        self.possibility: dict[str, list[np.ndarray]] = {}
-        self.min_possibility: dict[str, list[float]] = {}
+        self.val_labels = [prepared.inference_labels]
+        self.possibility: Dict[str, List[np.ndarray]] = {}
+        self.min_possibility: Dict[str, List[float]] = {}
         self.cfg = cfg
 
     def get_batch_gen(self, split: str):
@@ -356,7 +410,23 @@ def _write_colored_ply(path: Path, xyz: np.ndarray, class_ids: np.ndarray) -> No
             handle.write(f"{x:.6f} {y:.6f} {z:.6f} {int(r)} {int(g)} {int(b)} {int(pred)}\n")
 
 
-def run(args: argparse.Namespace) -> dict[str, Any]:
+def _histogram_by_name(class_ids: np.ndarray, names_by_id: Dict[int, str]) -> Dict[str, int]:
+    unique, counts = np.unique(class_ids, return_counts=True)
+    histogram: Counter[str] = Counter()
+    for class_id, count in zip(unique, counts):
+        histogram[names_by_id.get(int(class_id), f"unknown_{int(class_id)}")] += int(count)
+    return dict(histogram)
+
+
+def _checkpoint_identity(checkpoint: Path) -> Tuple[str, str]:
+    checkpoint_path = checkpoint.resolve()
+    return checkpoint_path.parent.name, checkpoint_path.name
+
+
+def run(args: argparse.Namespace) -> Dict[str, Any]:
+    if args.label_space != "s3dis13":
+        raise ValueError("Only --label-space s3dis13 is supported by official S3DIS observation.")
+
     np.random.seed(args.seed)
     tf.compat.v1.set_random_seed(args.seed)
 
@@ -366,7 +436,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     cfg.sub_grid_size = args.sub_grid_size
     cfg.train_sum_dir = str(args.output_dir / "tf_logs")
 
-    prepared = _load_annotated_room(args.annotation_dir, args.room_name, args.sub_grid_size)
+    prepared = _load_prepared_room(args)
     network_module = _load_official_network()
     dataset = OneRoomS3DIS(prepared, cfg)
     dataset.init_input_pipeline()
@@ -412,41 +482,59 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         sub_pred=sub_pred,
         sub_probabilities=test_probs[0],
         proj_idx=prepared.proj_idx,
-        labels=prepared.labels,
+        **({"annotation_labels": prepared.annotation_labels} if prepared.annotation_labels is not None else {}),
     )
 
-    unique, counts = np.unique(full_pred, return_counts=True)
-    accuracy = float(np.mean(full_pred == prepared.labels))
+    checkpoint_area, checkpoint_snapshot = _checkpoint_identity(args.checkpoint)
+    confidence_stats = {
+        "min": float(np.min(full_conf)),
+        "max": float(np.max(full_conf)),
+        "mean": float(np.mean(full_conf)),
+    }
     summary = {
+        "schema_version": "1.0.0",
         "status": "success",
-        "room_name": prepared.name,
+        "room_id": args.room_id,
+        "observation_role": args.observation_role,
+        "label_space": args.label_space,
         "checkpoint": str(args.checkpoint.resolve()),
-        "full_point_count": int(prepared.xyz.shape[0]),
-        "sub_point_count": int(prepared.sub_xyz.shape[0]),
+        "checkpoint_area": checkpoint_area,
+        "checkpoint_snapshot": checkpoint_snapshot,
+        "point_count": int(prepared.xyz.shape[0]),
+        "prediction_count": int(full_pred.shape[0]),
+        "subcloud_point_count": int(prepared.sub_xyz.shape[0]),
         "sub_grid_size": args.sub_grid_size,
         "val_batch_size": args.val_batch_size,
         "val_steps": args.val_steps,
         "num_votes": args.num_votes,
         "test_smooth": args.test_smooth,
-        "accuracy_against_annotations": accuracy,
-        "confidence_mean": float(np.mean(full_conf)),
-        "class_histogram": {str(int(k)): int(v) for k, v in zip(unique, counts)},
+        "annotations_used_for_model_input": False,
+        "raw_category_histogram": _histogram_by_name(full_pred, S3DIS_LABELS),
+        "mapped_label_histogram": _histogram_by_name(full_pred, PROJECT_LABEL_BY_S3DIS_ID),
+        "confidence_stats": confidence_stats,
         "outputs": {
             "full_colored_ply": str((args.output_dir / "official_s3dis_full_colored.ply").resolve()),
             "subcloud_colored_ply": str((args.output_dir / "official_s3dis_subcloud_colored.ply").resolve()),
             "predictions_npz": str((args.output_dir / "official_s3dis_predictions.npz").resolve()),
+            "summary_json": str((args.output_dir / "official_s3dis_summary.json").resolve()),
         },
     }
+    if prepared.annotation_labels is not None:
+        summary["accuracy_against_annotations"] = float(np.mean(full_pred == prepared.annotation_labels))
+
     (args.output_dir / "official_s3dis_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--annotation-dir", type=Path, required=True)
+    parser.add_argument("--input-room", type=Path)
+    parser.add_argument("--annotation-dir", type=Path)
+    parser.add_argument("--room-id", required=True)
+    parser.add_argument("--observation-role", choices=("fixed_baseline", "configurable_second_room"), required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--room-name", default="Area_1_office_1")
+    parser.add_argument("--label-space", default="s3dis13")
     parser.add_argument("--sub-grid-size", type=float, default=0.04)
     parser.add_argument("--val-batch-size", type=int, default=4)
     parser.add_argument("--val-steps", type=int, default=20)

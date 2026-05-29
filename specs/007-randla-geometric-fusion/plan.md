@@ -7,7 +7,7 @@
 
 This feature turns RandLA from a direct segment-label authority into scene-level learned evidence that is aggregated onto the existing deterministic geometric segments. The final classifier will keep reduced-scene point identity as the segment-voting source of truth, accept learned labels only when coverage, vote, confidence, and geometry plausibility gates pass, and otherwise fall back to deterministic Tier-B geometry with explicit provenance.
 
-The current repository already has a RandLA scene request path and basic point-to-segment aggregation from feature 006. The 007 implementation will harden that path into a named fusion policy: moderate default thresholds (`0.50` coverage, `0.60` winning vote ratio, `0.70` mean confidence), richer learned evidence summaries, geometry plausibility checks before learned acceptance, official-style RandLA observation artifacts for `office_1` plus one configurable second representative room, explicit observation identity CLI arguments, a dedicated xUnit .NET test project, and source-of-truth reconciliation across code, config, docs, CLI, tests, and validation reports.
+The current repository already has a RandLA scene request path and basic point-to-segment aggregation from feature 006. The 007 implementation will harden that path into a named fusion policy: moderate default thresholds (`0.50` coverage, `0.60` winning vote ratio, `0.70` mean confidence), richer learned evidence summaries, geometry plausibility checks before learned acceptance, board completion seeded by raw RandLA board evidence, restored beam/column geometric rules, furniture categories preserved as raw learned provenance rather than final labels, official-style RandLA observation artifacts for `office_1` plus one configurable second representative room, explicit observation identity CLI arguments, a dedicated xUnit .NET test project, and source-of-truth reconciliation across code, config, docs, CLI, tests, and validation reports.
 
 ## Technical Context
 
@@ -108,6 +108,9 @@ Research is captured in [research.md](./research.md). Key decisions:
 - Keep RandLA scene-level and aggregate onto reduced-scene segments.
 - Use moderate initial learned-evidence thresholds: `0.50` coverage, `0.60` vote ratio, `0.70` mean confidence.
 - Add geometry plausibility as a separate gate before learned evidence can correct weak geometry.
+- Restore deterministic beam and column geometric classifier rules so learned beam/column evidence has explicit geometric support checks.
+- Preserve raw RandLA furniture categories in learned provenance while keeping final project labels conservative (`Clutter` or `ReviewRequired`) until furniture labels are explicitly added.
+- Add board completion as a deterministic post-fusion refinement: raw RandLA `board` evidence can seed a rectangular wall-mounted region, and geometry fills gaps or incomplete board extents for review.
 - Keep official-style S3DIS observation separate from the runtime sidecar contract.
 - Require `office_1` as the fixed observation baseline plus one configurable second representative room before fusion authority is finalized.
 - Require explicit `--room-id` and `--observation-role` arguments for RandLA-only observation commands.
@@ -141,6 +144,12 @@ Add a deterministic plausibility check between learned evidence and final label 
 3. deterministic geometry marks the learned label physically plausible for the segment
 
 If plausibility fails, final classification uses geometry fallback or review-required according to the fusion policy.
+
+Beam and column must be restored as deterministic geometric classifier labels. RandLA evidence for beam or column may improve semantics, but the final segment extent and acceptance must be checked against geometric support rather than raw learned boundaries.
+
+Furniture remains learned-owned for semantics but not for final project labels. Raw RandLA `table`, `chair`, `sofa`, and `bookcase` categories are preserved in provenance and artifacts while the final label remains `Clutter` or `ReviewRequired`.
+
+Board is handled as a special learned-seeded geometry completion case. Raw RandLA `board` evidence may identify a partial board region; deterministic geometry should use rectangularity and wall-plane association to fill gaps or incomplete board extents before review/export.
 
 ### Track D: Final Artifact Provenance
 

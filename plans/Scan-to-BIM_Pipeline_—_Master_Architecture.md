@@ -15,7 +15,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 5. `DbscanNoiseRemovalStage` remains optional.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
-8. `SegmentClassificationStage` exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, and falls back to Tier-B per segment when learned evidence is unavailable or weak.
+8. `SegmentClassificationStage` exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, applies deterministic geometry plausibility gates, and falls back to Tier-B per segment when learned evidence is unavailable, weak, invalid, or geometrically implausible.
 
 ## Learned-Model Boundary
 
@@ -75,17 +75,37 @@ The repository now ships a validated learned RandLA bridge.
 
 ## Segment Aggregation Rules
 
-Each segment computes a learned vote from the reduced-cloud points assigned to it.
-Learned evidence is accepted only when all configured thresholds pass:
+Each segment computes a learned evidence record from the reduced-cloud points
+assigned to it. The reduced point assignment array is the only point-to-segment
+source of truth. Learned evidence records are emitted for every segment,
+including segments with no matching learned predictions.
 
-- mapped coverage ratio
+The current 007 fusion defaults are:
+
+- coverage ratio: `0.50`
+- winning vote ratio: `0.60`
+- mean confidence: `0.70`
+
+Learned evidence can control the final label only when all configured thresholds
+pass:
+
+- learned coverage ratio
 - winning vote ratio
 - mean confidence
+- raw RandLA class maps into the project vocabulary
+- deterministic geometry plausibility passes for the learned label
 
 Rejected or missing learned evidence falls back to `RuleBasedSegmentClassifier`.
 Final segment records now keep:
 
 - `source`
+- `fusion_outcome`
+- `learned_evidence_status`
+- learned coverage, vote ratio, and mean confidence
+- raw RandLA winning class id/name
+- top competing learned classes
+- geometry plausibility status
+- fallback reason
 - `randla_label_space`
 - `checkpoint_area`
 - `checkpoint_snapshot`
@@ -110,6 +130,9 @@ Key settings:
 - `classification.randla_min_mean_confidence`
 
 CLI flags override YAML, and YAML overrides built-in defaults.
+`classification.tier_a_confidence_threshold` is independent from
+`classification.randla_min_mean_confidence`; changing Tier-A does not silently
+change the RandLA fusion gate.
 
 ## Reviewer-Facing Artifacts
 
@@ -120,9 +143,17 @@ When classification runs, the pipeline writes:
 - `*_scene_bundle/`
 - `*_preflight.json`
 
-The CSV now includes learned provenance and checkpoint identity so another
-developer can trace whether each segment used accepted RandLA evidence or Tier-B
-fallback.
+The CSV now includes learned provenance, fusion outcome, geometry plausibility,
+fallback reason, and checkpoint identity so another developer can trace whether
+each segment used accepted RandLA evidence or Tier-B fallback. RandLA-only
+observation outputs remain disposable under `.tmp/` or `ml/artifacts/`; the
+official-style observation command records `room_id`, `observation_role`, raw
+S3DIS category histograms, mapped project-label histograms, confidence stats,
+checkpoint identity, and visual PLY/NPZ output paths.
+
+The dedicated .NET validation project for fusion behavior is:
+
+- `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
 
 ## Archived Components
 

@@ -152,9 +152,9 @@ namespace PointCloudEngine.Pipeline
             string randLaLabelSpace = "s3dis13";
             int randLaRequestTimeoutSeconds = 30;
             int randLaMaxPointsPerPass = 120000;
-            float randLaMinCoverageRatio = 0.60f;
-            float randLaMinWinningVoteRatio = 0.50f;
-            float randLaMinMeanConfidence = 0.50f;
+            float randLaMinCoverageRatio = 0.50f;
+            float randLaMinWinningVoteRatio = 0.60f;
+            float randLaMinMeanConfidence = 0.70f;
 
             ApplyRuntimeOptions(
                 TryLoadRuntimeOptions(),
@@ -414,7 +414,6 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--tier-a-threshold":
                         tierAConfidenceThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
-                        randLaMinMeanConfidence = tierAConfidenceThreshold;
                         break;
                     default:
                         if (arg.StartsWith("--", StringComparison.Ordinal))
@@ -453,7 +452,9 @@ namespace PointCloudEngine.Pipeline
                 dbscanMinPoints);
             ValidateConditionalBounds(conditionalMinX, conditionalMaxX, conditionalMinY, conditionalMaxY, conditionalMinZ, conditionalMaxZ);
 
-            if (tierAConfidenceThreshold < 0f || tierAConfidenceThreshold > 1f)
+            if (!float.IsFinite(tierAConfidenceThreshold) ||
+                tierAConfidenceThreshold < 0f ||
+                tierAConfidenceThreshold > 1f)
             {
                 throw new ArgumentException("--tier-a-threshold must be in the range [0, 1].");
             }
@@ -784,7 +785,6 @@ namespace PointCloudEngine.Pipeline
             if (options.Classification?.TierAConfidenceThreshold is float threshold)
             {
                 tierAConfidenceThreshold = threshold;
-                randLaMinMeanConfidence = threshold;
             }
 
             if (!string.IsNullOrWhiteSpace(options.Classification?.PreflightArtifactPath))
@@ -1031,19 +1031,24 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("classification.randla_max_points_per_pass must be greater than 0.");
             }
 
-            if (randLaMinCoverageRatio < 0f || randLaMinCoverageRatio > 1f)
-            {
-                throw new ArgumentException("classification.randla_min_coverage_ratio must be in the range [0, 1].");
-            }
+            ValidateUnitInterval(
+                randLaMinCoverageRatio,
+                "classification.randla_min_coverage_ratio");
 
-            if (randLaMinWinningVoteRatio < 0f || randLaMinWinningVoteRatio > 1f)
-            {
-                throw new ArgumentException("classification.randla_min_winning_vote_ratio must be in the range [0, 1].");
-            }
+            ValidateUnitInterval(
+                randLaMinWinningVoteRatio,
+                "classification.randla_min_winning_vote_ratio");
 
-            if (randLaMinMeanConfidence < 0f || randLaMinMeanConfidence > 1f)
+            ValidateUnitInterval(
+                randLaMinMeanConfidence,
+                "classification.randla_min_mean_confidence");
+        }
+
+        private static void ValidateUnitInterval(float value, string optionName)
+        {
+            if (!float.IsFinite(value) || value < 0f || value > 1f)
             {
-                throw new ArgumentException("classification.randla_min_mean_confidence must be in the range [0, 1].");
+                throw new ArgumentException($"{optionName} must be finite and in the range [0, 1].");
             }
         }
 
@@ -1609,9 +1614,9 @@ namespace PointCloudEngine.Pipeline
         public string LabelSpace { get; init; } = "s3dis13";
         public int RequestTimeoutSeconds { get; init; } = 30;
         public int MaxPointsPerPass { get; init; } = 120000;
-        public float MinimumCoverageRatio { get; init; } = 0.60f;
-        public float MinimumWinningVoteRatio { get; init; } = 0.50f;
-        public float MinimumMeanConfidence { get; init; } = 0.50f;
+        public float MinimumCoverageRatio { get; init; } = 0.50f;
+        public float MinimumWinningVoteRatio { get; init; } = 0.60f;
+        public float MinimumMeanConfidence { get; init; } = 0.70f;
     }
 
     public sealed class SidecarConfig

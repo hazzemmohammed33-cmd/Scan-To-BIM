@@ -81,50 +81,11 @@ namespace PointCloudEngine.Classification
                     return false;
                 }
 
-                if (parsed.PointCount != sceneBundle.PointCount)
+                RandLaScenePredictionValidationResult validation = parsed.Validate(sceneBundle.PointCount);
+                if (!validation.IsValid)
                 {
-                    error = $"worker point_count {parsed.PointCount} did not match scene bundle point_count {sceneBundle.PointCount}";
+                    error = $"worker response failed validation: {validation.Error}";
                     return false;
-                }
-
-                if (string.IsNullOrWhiteSpace(parsed.LabelSpace))
-                {
-                    error = "worker response missing label_space";
-                    return false;
-                }
-
-                if (string.IsNullOrWhiteSpace(parsed.CheckpointArea) || string.IsNullOrWhiteSpace(parsed.CheckpointSnapshot))
-                {
-                    error = "worker response missing checkpoint identity";
-                    return false;
-                }
-
-                if (parsed.Predictions == null)
-                {
-                    error = "worker response missing predictions";
-                    return false;
-                }
-
-                var seen = new HashSet<int>();
-                foreach (RandLaPointPrediction pointPrediction in parsed.Predictions)
-                {
-                    if (pointPrediction.PointIndex < 0 || pointPrediction.PointIndex >= sceneBundle.PointCount)
-                    {
-                        error = $"worker point_index {pointPrediction.PointIndex} is outside the reduced scene range";
-                        return false;
-                    }
-
-                    if (!seen.Add(pointPrediction.PointIndex))
-                    {
-                        error = $"worker response contains duplicate point_index {pointPrediction.PointIndex}";
-                        return false;
-                    }
-
-                    if (!float.IsFinite(pointPrediction.Confidence))
-                    {
-                        error = $"worker confidence for point {pointPrediction.PointIndex} is non-finite";
-                        return false;
-                    }
                 }
 
                 prediction = parsed;

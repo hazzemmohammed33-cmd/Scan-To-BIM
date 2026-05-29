@@ -16,14 +16,36 @@ namespace PointCloudEngine.Classification
         public float Confidence { get; init; }
         public string Source { get; init; } = "unclassified";
         public string DecisionTier { get; init; } = "unclassified";
+        public string FusionOutcome { get; init; } = "not_evaluated";
         public string ResidualReason { get; init; } = string.Empty;
         public string PromotionStatus { get; init; } = "review_only";
         public IReadOnlyList<string> MethodIds { get; init; } = Array.Empty<string>();
         public StructuralContextEvidence? ContextEvidence { get; init; }
+        public string LearnedEvidenceStatus { get; init; } = "unavailable";
+        public float? LearnedCoverageRatio { get; init; }
+        public float? LearnedWinningVoteRatio { get; init; }
+        public float? LearnedMeanConfidence { get; init; }
+        public int? LearnedWinningRawClassId { get; init; }
+        public string? LearnedWinningRawClassName { get; init; }
+        public SegmentLabel? LearnedMappedLabel { get; init; }
+        public IReadOnlyList<RandLaCompetingClassSummary> LearnedTopCompetingClasses { get; init; } =
+            Array.Empty<RandLaCompetingClassSummary>();
+        public string? GeometryPlausibilityStatus { get; init; }
+        public string? FallbackReason { get; init; }
         public string? RandLaLabelSpace { get; init; }
         public string? CheckpointArea { get; init; }
         public string? CheckpointSnapshot { get; init; }
         public string? EvidenceSummary { get; init; }
+    }
+
+    public sealed record RandLaCompetingClassSummary
+    {
+        public int RawClassId { get; init; }
+        public string RawClassName { get; init; } = string.Empty;
+        public SegmentLabel? MappedLabel { get; init; }
+        public int VoteCount { get; init; }
+        public float VoteRatio { get; init; }
+        public float MeanConfidence { get; init; }
     }
 
     public sealed record StructuralContextEvidence

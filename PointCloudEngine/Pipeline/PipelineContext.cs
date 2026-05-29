@@ -58,6 +58,8 @@ namespace PointCloudEngine.Pipeline
         public string? SidecarBackend { get; set; }
         public string? ActiveCheckpointArea { get; set; }
         public string? ActiveCheckpointSnapshot { get; set; }
+        public bool LearnedInferenceDegraded { get; set; }
+        public string? LearnedInferenceDegradedReason { get; set; }
         public bool TierADisabledForRun { get; set; }
         public int TierAConsecutiveFailures { get; set; }
         public bool DenseBimNetUnavailableForRun { get; set; }

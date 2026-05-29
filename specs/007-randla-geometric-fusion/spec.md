@@ -20,6 +20,10 @@
 - Q: How should observation room identity and role be supplied? -> A: Require explicit `--room-id` and `--observation-role` CLI arguments.
 - Q: Which .NET test framework should the dedicated test project use? -> A: Use xUnit for `tests/PointCloudPipeline.Tests`.
 
+### Session 2026-05-29
+
+- Q: Should RandLA furniture categories become final project labels now? -> A: Preserve raw RandLA furniture types in learned provenance, but keep final project labels as `Clutter` or `ReviewRequired` for now.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Observe RandLA Scene Predictions (Priority: P1)
@@ -67,6 +71,8 @@ As a scan-to-BIM operator, I need one final classification result per segment th
 1. **Given** RandLA segment evidence and geometry agree on a label, **When** final classification runs, **Then** the segment is marked as a high-trust fused classification.
 2. **Given** RandLA proposes a label that passes confidence, vote, and geometry-plausibility thresholds, **When** final classification runs, **Then** the learned label may correct a weak geometric classification according to the configured fusion policy.
 3. **Given** RandLA proposes a label that fails geometry validation, **When** final classification runs, **Then** deterministic geometry controls the final label or sends the segment to review according to the configured policy.
+4. **Given** RandLA proposes a partial `board` region on a planar wall, **When** fusion runs, **Then** deterministic geometry may rectangularize or fill the board extent from nearby planar segment evidence while preserving RandLA as the semantic source.
+5. **Given** RandLA boundaries bleed across adjacent beam, column, wall, or ceiling geometry, **When** fusion runs, **Then** existing geometric segment boundaries control final object extents rather than raw point-wise learned boundaries.
 
 ---
 
@@ -105,6 +111,8 @@ As an operator running locally, I need the pipeline to keep producing determinis
 - Some segment points have no learned prediction because of partial RandLA coverage or projection gaps.
 - RandLA and geometry disagree for BIM-critical labels such as wall, slab/floor, ceiling, beam, column, door, or window.
 - A segment is oversegmented furniture or clutter and receives mixed learned predictions.
+- RandLA detects partial `board` evidence with gaps or holes on a rectangular wall-mounted region.
+- RandLA predicts furniture categories such as table, chair, sofa, or bookcase that are useful semantically but are not yet final BIM project labels.
 - Geometry marks a segment as review-required while RandLA assigns a confident architectural label.
 - RGB, annotation files, or official S3DIS preprocessing inputs are unavailable.
 - Runtime config, CLI examples, and documented defaults disagree about thresholds or label-routing behavior.
@@ -139,12 +147,18 @@ As an operator running locally, I need the pipeline to keep producing determinis
 - **FR-023**: Any implementation that changes pipeline behavior, defaults, stages, artifacts, or handoff contracts MUST update the canonical architecture document in the same change.
 - **FR-024**: C# classifier, fusion, artifact, and pipeline fallback behavior MUST be covered by a dedicated xUnit .NET test project under `tests/PointCloudPipeline.Tests`; build and smoke runs alone are not sufficient validation for this feature.
 - **FR-025**: RandLA-only observation commands MUST accept explicit `--room-id` and `--observation-role` CLI arguments, and observation artifacts MUST preserve those values without relying on path inference.
+- **FR-026**: The fusion policy MUST restore beam and column as deterministic geometric classifier labels so RandLA evidence for beam/column can be checked against explicit geometric support rather than treated as purely learned output.
+- **FR-027**: The fusion policy MUST support a board completion path where confident raw RandLA `board` evidence can seed a rectangular wall-mounted region, and deterministic geometry may fill missing board extents before final review/export.
+- **FR-028**: Raw RandLA furniture categories (`table`, `chair`, `sofa`, `bookcase`) MUST be preserved in learned evidence and artifacts, but final project labels MUST remain `Clutter` or `ReviewRequired` until the project explicitly adds furniture labels.
+- **FR-029**: Raw RandLA point boundaries MUST NOT directly define final object extents for BIM-critical geometry; existing geometric segment boundaries and completion rules control extents after learned evidence is aggregated.
 
 ### Key Entities
 
 - **Scene-Level RandLA Prediction**: Point-wise learned output for a scene; includes raw class, confidence, point identity, label space, checkpoint identity, and preprocessing provenance.
 - **Geometric Segment**: Existing segment produced by deterministic segmentation; includes a stable segment identity, point membership, geometric descriptors, and downstream BIM eligibility context.
 - **Learned Segment Evidence**: RandLA-derived evidence aggregated from scene-level point predictions onto one geometric segment; includes coverage, winning class, vote ratio, confidence, competing classes, checkpoint identity, and rejection state.
+- **Board Completion Evidence**: A deterministic geometry refinement seeded by raw RandLA `board` evidence; includes rectangular extent, wall/plane association, filled-gap reason, and review status.
+- **Raw Furniture Evidence**: Raw RandLA categories for table, chair, sofa, and bookcase preserved as subtype/provenance while final project labels remain conservative.
 - **Geometric Rule Evidence**: Deterministic classifier evidence for a segment; includes proposed label, confidence, rule outcome, contextual evidence, and review subtype when relevant.
 - **Final Segment Classification**: The final per-segment decision consumed by downstream pipeline stages; includes label, confidence, decision source, review status, and evidence references.
 - **Fusion Decision**: The resolved outcome that explains how learned and geometric evidence were compared and why the final label was selected.
@@ -186,4 +200,5 @@ As an operator running locally, I need the pipeline to keep producing determinis
 - The first integration target is the existing local room/office validation workflow, not a new cloud service or remote inference platform.
 - Existing classification artifacts can be extended rather than replaced, provided backward compatibility or schema versioning is documented.
 - Manual review remains acceptable for ambiguous openings, clutter-like objects, oversegmented furniture, or unsupported classes when neither learned nor geometric evidence is trustworthy.
+- Furniture type recognition is useful for review and future object semantics, but this feature does not yet expand the final project label enum with furniture-specific labels.
 - The feature focuses on scene-level learned evidence, segment aggregation, fusion policy, provenance, degraded operation, and validation; retraining or improving the RandLA model itself is outside this feature.

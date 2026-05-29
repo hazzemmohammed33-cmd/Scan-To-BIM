@@ -79,6 +79,27 @@ The plausibility check must return:
 
 If `plausible=false`, learned evidence cannot choose the final label.
 
+## Observed Category Policies
+
+### Board
+
+- Raw S3DIS `board` evidence must be preserved as learned provenance.
+- Confident partial board evidence may seed deterministic rectangular completion.
+- Board completion must use wall/plane association and rectangular geometry support.
+- Raw RandLA board point boundaries must not be used as the final extent without deterministic completion/review.
+
+### Beam and Column
+
+- Beam and column must be available as deterministic geometric classifier labels.
+- Raw RandLA beam/column evidence can support final labels only after threshold and geometry plausibility gates pass.
+- Geometric segment boundaries control final extents when RandLA boundaries bleed into adjacent walls, ceilings, or clutter.
+
+### Furniture
+
+- Raw RandLA furniture classes (`table`, `chair`, `sofa`, `bookcase`) must be preserved in learned evidence and final artifacts.
+- Furniture classes do not become final project labels in this feature.
+- The final mapped project label for furniture remains `Clutter` or `ReviewRequired` unless a later feature expands the project label vocabulary.
+
 ## Final Classification Outcomes
 
 Allowed outcomes:
