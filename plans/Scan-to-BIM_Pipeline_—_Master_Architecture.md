@@ -53,6 +53,20 @@ The worker reports:
 - checkpoint format
 - active backend
 
+### External RandLA Reference
+
+The upstream RandLA-Net implementation is tracked as a Git submodule at:
+
+- `external/RandLA-Net`
+
+Clone or refresh it with:
+
+- `git submodule update --init --recursive`
+
+This path is the project-owned reference location for official RandLA code.
+Ignored scratch copies under `tmp/` are disposable and must not be treated as
+runtime dependencies.
+
 ### Current Backend Status
 
 The repository now ships a validated learned RandLA bridge.
@@ -96,6 +110,14 @@ pass:
 - deterministic geometry plausibility passes for the learned label
 
 Rejected or missing learned evidence falls back to `RuleBasedSegmentClassifier`.
+Beam and column labels are fused from both RandLA evidence and deterministic
+geometry: RandLA may supply the semantic vote, but beam/column acceptance still
+requires explicit geometry plausibility, and final extents remain the existing
+geometric segment boundaries instead of raw RandLA point bleed. Raw RandLA
+`board` evidence is handled as a special review path: when it is confident and
+the segment is a plausible wall-mounted rectangle, geometry records a
+`board_completed_for_review` outcome with deterministic extents while keeping
+the final label reviewable.
 Final segment records now keep:
 
 - `source`

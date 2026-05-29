@@ -706,6 +706,11 @@ namespace PointCloudEngine.Classification
                     ["classify.structural_context_pass"]);
             }
 
+            if (TryBeamCandidate(f, context, out ClassificationDecision? earlyBeamDecision))
+            {
+                return earlyBeamDecision!;
+            }
+
             if (TryBoundarySupportedCeilingCandidate(f, context, out ClassificationDecision? ceilingSpanDecision))
             {
                 return ceilingSpanDecision!;
@@ -1922,10 +1927,10 @@ namespace PointCloudEngine.Classification
                                   supportingWalls.Count >= _thresholds.ColumnMinWallSupportCount;
             decision = Candidate(
                 feature,
-                completeEnough ? SegmentLabel.FinishSurfaceCandidate : SegmentLabel.ReviewRequired,
+                completeEnough ? SegmentLabel.Column : SegmentLabel.ReviewRequired,
                 completeEnough ? 0.64f : 0.58f,
                 completeEnough
-                    ? "vertical_finish_surface_strip_supported_by_wall_context"
+                    ? "column_candidate_by_vertical_span_and_wall_support"
                     : "column_like_vertical_candidate_requires_review",
                 evidence,
                 ["classify.structural_context_pass", "classify.column_context_pass"]);
@@ -1941,6 +1946,7 @@ namespace PointCloudEngine.Classification
             (float shortest, float middle, float longest) = SortedExtents(feature);
             if (longest < _thresholds.BeamMinLengthM ||
                 shortest > _thresholds.BeamMaxCrossSectionM ||
+                middle > _thresholds.BeamMaxCrossSectionM ||
                 IsVerticalDominantExtent(feature, longest))
             {
                 return false;
@@ -1988,11 +1994,11 @@ namespace PointCloudEngine.Classification
             {
                 decision = Candidate(
                     feature,
-                    SegmentLabel.FinishSurfaceCandidate,
+                    SegmentLabel.Beam,
                     Math.Clamp(0.60f + Safe(feature.Linearity) * 0.22f, 0.60f, 0.82f),
                     spanMode == "wall_to_wall"
-                        ? "beam_like_visible_finish_surface_with_wall_span_context"
-                        : "beam_like_visible_finish_surface_with_ceiling_side_wall_line",
+                        ? "beam_candidate_with_wall_span_context"
+                        : "beam_candidate_with_ceiling_side_wall_line",
                     evidence,
                     ["classify.structural_context_pass", "classify.beam_span_ceiling_context"]);
                 return true;

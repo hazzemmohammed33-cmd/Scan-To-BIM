@@ -101,9 +101,9 @@
 
 - [X] T029 [P] [US3] Add plausibility-gate tests for wall, floor, ceiling, beam, column, door, window, furniture, and clutter labels in `tests/PointCloudPipeline.Tests/Classification/RandLaGeometryPlausibilityTests.cs`.
 - [ ] T030 [P] [US3] Add final fusion decision tests for agreement, learned accepted after geometry check, geometry fallback, below threshold, invalid evidence, and review-required outcomes in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
-- [ ] T030a [P] [US3] Add fusion policy tests for raw furniture classes mapping to `Clutter`/`ReviewRequired` while preserving raw furniture provenance in `tests/PointCloudPipeline.Tests/Classification/RandLaSegmentAggregatorTests.cs`.
-- [ ] T030b [P] [US3] Add board rectangular completion tests for partial raw RandLA `board` evidence plus planar wall support in `tests/PointCloudPipeline.Tests/Classification/BoardCompletionTests.cs`.
-- [ ] T030c [P] [US3] Add beam and column geometric rule restoration tests in `tests/PointCloudPipeline.Tests/Classification/RuleBasedSegmentClassifierTests.cs`.
+- [X] T030a [P] [US3] Add fusion policy tests for raw furniture classes mapping to `Clutter`/`ReviewRequired` while preserving raw furniture provenance in `tests/PointCloudPipeline.Tests/Classification/RandLaSegmentAggregatorTests.cs`.
+- [X] T030b [P] [US3] Add board rectangular completion tests for partial raw RandLA `board` evidence plus planar wall support in `tests/PointCloudPipeline.Tests/Classification/BoardCompletionTests.cs`.
+- [X] T030c [P] [US3] Add beam and column geometric rule restoration tests in `tests/PointCloudPipeline.Tests/Classification/RuleBasedSegmentClassifierTests.cs`.
 
 ### Implementation for User Story 3
 
@@ -112,10 +112,10 @@
 - [X] T033 [US3] Update `BuildFinalClassifications` to distinguish `learned_and_geometry_agree`, `learned_accepted_after_geometry_check`, `geometry_fallback`, `below_learned_threshold`, `invalid_learned_evidence`, and `review_required` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
 - [X] T034 [US3] Preserve deterministic Tier-B labels as fallback for unavailable, invalid, incomplete, or rejected learned evidence in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
 - [X] T035 [US3] Ensure final classification still throws on `SegmentLabel.Unknown` after fusion in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
-- [ ] T035a [US3] Restore beam and column rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` and `config/geometric_rules.yaml`.
-- [ ] T035b [US3] Preserve raw RandLA furniture class names in learned evidence and final artifacts while keeping final project labels as `Clutter` or `ReviewRequired` in `PointCloudEngine/Classification/RandLaLabelMapper.cs` and `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`.
-- [ ] T035c [US3] Implement board completion seeded by raw RandLA `board` evidence and validated by rectangular wall-plane geometry in `PointCloudEngine/Classification/BoardCompletion.cs`.
-- [ ] T035d [US3] Ensure geometric segment boundaries control final extents for beam, column, wall, ceiling, and board outputs when raw RandLA point boundaries bleed into adjacent elements in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [X] T035a [US3] Restore beam and column rules in `PointCloudEngine/Classification/RuleBasedSegmentClassifier.cs` and `config/geometric_rules.yaml`.
+- [X] T035b [US3] Preserve raw RandLA furniture class names in learned evidence and final artifacts while keeping final project labels as `Clutter` or `ReviewRequired` in `PointCloudEngine/Classification/RandLaLabelMapper.cs` and `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`.
+- [X] T035c [US3] Implement board completion seeded by raw RandLA `board` evidence and validated by rectangular wall-plane geometry in `PointCloudEngine/Classification/BoardCompletion.cs`.
+- [X] T035d [US3] Ensure geometric segment boundaries control final extents for beam, column, wall, ceiling, and board outputs when raw RandLA point boundaries bleed into adjacent elements in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
 
 **Checkpoint**: Final segment labels are controlled by deterministic fusion policy, not raw RandLA votes alone.
 
@@ -138,7 +138,7 @@
 - [X] T039 [US4] Extend CSV and JSON output with schema-versioned fusion provenance fields in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`.
 - [X] T040 [US4] Include effective RandLA thresholds and routing choices in the structured run summary in `PipelineRunner/Program.cs`.
 - [ ] T041 [US4] Include effective RandLA thresholds and learned provenance in scene bundle or classification metadata where applicable in `PointCloudEngine/IO/SceneInteropArtifactWriter.cs`.
-- [ ] T042 [US4] Update semantic visualization output to continue using final segment labels while preserving provenance in adjacent JSON artifacts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`.
+- [X] T042 [US4] Update semantic visualization output to continue using final segment labels while preserving provenance in adjacent JSON artifacts in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`.
 
 **Checkpoint**: Artifacts explain why every final label was chosen.
 

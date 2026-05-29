@@ -1,0 +1,3 @@
+[submodule "external/RandLA-Net"]
+	path = external/RandLA-Net
+	url = https://github.com/QingyongHu/RandLA-Net.git

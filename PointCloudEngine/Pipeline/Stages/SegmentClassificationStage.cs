@@ -168,6 +168,32 @@ namespace PointCloudEngine.Pipeline.Stages
                     vote.Accepted &&
                     vote.WinningLabel.HasValue)
                 {
+                    if (BoardCompletion.TryComplete(feature, vote, out BoardCompletionEvidence boardEvidence))
+                    {
+                        results.Add(new SegmentClassification
+                        {
+                            SegmentIndex = feature.SegmentIndex,
+                            Label = SegmentLabel.ReviewRequired,
+                            Confidence = vote.MeanConfidence,
+                            Source = "randla_geometry_completion",
+                            FusionOutcome = "board_completed_for_review",
+                            LearnedEvidenceStatus = vote.Status,
+                            LearnedCoverageRatio = vote.CoverageRatio,
+                            LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                            LearnedMeanConfidence = vote.MeanConfidence,
+                            LearnedWinningRawClassId = vote.WinningRawClassId,
+                            LearnedWinningRawClassName = vote.WinningRawClassName,
+                            LearnedMappedLabel = vote.WinningLabel,
+                            LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                            GeometryPlausibilityStatus = "plausible_board_completion",
+                            RandLaLabelSpace = prediction?.LabelSpace,
+                            CheckpointArea = prediction?.CheckpointArea,
+                            CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                            EvidenceSummary = $"board completion: {boardEvidence.CompletionReason}; filled_gap_ratio={boardEvidence.FilledGapRatio:F2}; extent=[{boardEvidence.RectangularExtent.MinX:F3},{boardEvidence.RectangularExtent.MinY:F3},{boardEvidence.RectangularExtent.MinZ:F3}]..[{boardEvidence.RectangularExtent.MaxX:F3},{boardEvidence.RectangularExtent.MaxY:F3},{boardEvidence.RectangularExtent.MaxZ:F3}]"
+                        });
+                        continue;
+                    }
+
                     RandLaGeometryPlausibilityResult plausibility =
                         RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
                     if (plausibility.IsPlausible)

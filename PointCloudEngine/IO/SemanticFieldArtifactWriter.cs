@@ -14,21 +14,25 @@ namespace PointCloudEngine.IO
     {
         public static IReadOnlyDictionary<string, int[]> CandidatePalette { get; } = new Dictionary<string, int[]>
         {
-            [nameof(SegmentLabel.FinishSurface)] = [220, 60, 60],
-            [nameof(SegmentLabel.Floor)] = [70, 170, 80],
-            [nameof(SegmentLabel.Ceiling)] = [80, 120, 230],
-            [nameof(SegmentLabel.Pipe)] = [20, 190, 190],
-            [nameof(SegmentLabel.Duct)] = [20, 160, 220],
-            [nameof(SegmentLabel.HvacCandidate)] = [0, 210, 210],
-            [nameof(SegmentLabel.Door)] = [255, 190, 40],
-            [nameof(SegmentLabel.Window)] = [245, 230, 70],
-            [nameof(SegmentLabel.Stair)] = [150, 95, 45],
-            [nameof(SegmentLabel.ReviewRequired)] = [245, 90, 220],
-            [nameof(SegmentLabel.Deferred)] = [170, 120, 60],
-            [nameof(SegmentLabel.FinishSurfaceCandidate)] = [220, 60, 60],
-            [nameof(SegmentLabel.FloorCandidate)] = [120, 220, 120],
-            [nameof(SegmentLabel.CeilingCandidate)] = [80, 120, 230],
-            [nameof(SegmentLabel.Clutter)] = [150, 150, 150],
+            [nameof(SegmentLabel.FinishSurface)] = [230, 50, 45],
+            [nameof(SegmentLabel.Wall)] = [230, 50, 45],
+            [nameof(SegmentLabel.WallCandidate)] = [255, 130, 120],
+            [nameof(SegmentLabel.Floor)] = [40, 170, 85],
+            [nameof(SegmentLabel.Ceiling)] = [65, 120, 255],
+            [nameof(SegmentLabel.Beam)] = [255, 135, 0],
+            [nameof(SegmentLabel.Column)] = [125, 70, 20],
+            [nameof(SegmentLabel.Pipe)] = [0, 210, 190],
+            [nameof(SegmentLabel.Duct)] = [0, 115, 180],
+            [nameof(SegmentLabel.HvacCandidate)] = [0, 230, 230],
+            [nameof(SegmentLabel.Door)] = [150, 80, 255],
+            [nameof(SegmentLabel.Window)] = [255, 235, 0],
+            [nameof(SegmentLabel.Stair)] = [105, 45, 160],
+            [nameof(SegmentLabel.ReviewRequired)] = [255, 0, 210],
+            [nameof(SegmentLabel.Deferred)] = [110, 110, 110],
+            [nameof(SegmentLabel.FinishSurfaceCandidate)] = [230, 50, 45],
+            [nameof(SegmentLabel.FloorCandidate)] = [40, 170, 85],
+            [nameof(SegmentLabel.CeilingCandidate)] = [65, 120, 255],
+            [nameof(SegmentLabel.Clutter)] = [170, 170, 170],
             [nameof(SegmentLabel.Unknown)] = [255, 255, 255]
         };
 
@@ -130,7 +134,7 @@ namespace PointCloudEngine.IO
             writer.WriteLine("# FinishSurface and FinishSurfaceCandidate share the same finish inspection color; JSON labels preserve promotion state");
             writer.WriteLine("# Review subtype colors may distinguish opening_review, hvac_downgrade, and generic_review without changing labels");
             writer.WriteLine("# Mixed-orientation review segments use point normals: horizontal top points may be ceiling-colored, vertical points may show wall/window hints");
-            writer.WriteLine("# CableTray, Wall, WallCandidate, Beam, and Column are not emitted by this feature");
+            writer.WriteLine("# Semantic colors are inspection-only; authoritative labels and RandLA/geometric provenance are in *_segment_classifications.json");
 
             foreach (SegmentCluster segment in segments)
             {

@@ -108,7 +108,7 @@ Research is captured in [research.md](./research.md). Key decisions:
 - Keep RandLA scene-level and aggregate onto reduced-scene segments.
 - Use moderate initial learned-evidence thresholds: `0.50` coverage, `0.60` vote ratio, `0.70` mean confidence.
 - Add geometry plausibility as a separate gate before learned evidence can correct weak geometry.
-- Restore deterministic beam and column geometric classifier rules so learned beam/column evidence has explicit geometric support checks.
+- Restore deterministic beam and column geometric classifier rules so learned beam/column evidence can be fused with explicit geometric support checks and geometric segment boundaries.
 - Preserve raw RandLA furniture categories in learned provenance while keeping final project labels conservative (`Clutter` or `ReviewRequired`) until furniture labels are explicitly added.
 - Add board completion as a deterministic post-fusion refinement: raw RandLA `board` evidence can seed a rectangular wall-mounted region, and geometry fills gaps or incomplete board extents for review.
 - Keep official-style S3DIS observation separate from the runtime sidecar contract.

@@ -83,6 +83,31 @@ public sealed class RandLaSegmentAggregatorTests
         Assert.Null(vote.WinningLabel);
     }
 
+    [Theory]
+    [InlineData(7, "table")]
+    [InlineData(8, "chair")]
+    [InlineData(9, "sofa")]
+    [InlineData(10, "bookcase")]
+    public void Aggregate_MapsRawFurnitureToClutterAndPreservesRawClassName(int rawClassId, string rawClassName)
+    {
+        var aggregator = new RandLaSegmentAggregator(0.50f, 0.60f, 0.70f);
+
+        RandLaSegmentVote vote = aggregator.Aggregate(
+            Segments(1),
+            new[] { 0, 0, 0 },
+            Prediction(3,
+                Point(0, classId: rawClassId, confidence: 0.95f),
+                Point(1, classId: rawClassId, confidence: 0.90f),
+                Point(2, classId: 12, confidence: 0.80f)))
+            .Single();
+
+        Assert.True(vote.Accepted);
+        Assert.Equal(SegmentLabel.Clutter, vote.WinningLabel);
+        Assert.Equal(rawClassId, vote.WinningRawClassId);
+        Assert.Equal(rawClassName, vote.WinningRawClassName);
+        Assert.Contains(vote.TopCompetingClasses, c => c.RawClassName == rawClassName);
+    }
+
     [Fact]
     public void Aggregate_RejectsPointCountMismatch()
     {

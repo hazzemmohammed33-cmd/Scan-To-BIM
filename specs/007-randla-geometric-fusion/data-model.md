@@ -138,7 +138,7 @@ Validation:
 
 - `plausible=false` must provide at least one failure reason.
 - BIM-critical labels require explicit rule coverage before learned evidence can correct geometry.
-- Beam and column learned labels require restored deterministic beam/column geometric rule support before final acceptance.
+- Beam and column learned labels remain valid RandLA evidence, but final acceptance requires restored deterministic beam/column geometric support and keeps geometric segment boundaries as the final extents.
 
 ## Fusion Policy
 
