@@ -100,12 +100,21 @@ If `plausible=false`, learned evidence cannot choose the final label.
 - Furniture classes do not become final project labels in this feature.
 - The final mapped project label for furniture remains `Clutter` or `ReviewRequired` unless a later feature expands the project label vocabulary.
 
+### Window
+
+- Accepted RandLA `window` evidence overrides wall-like geometric labels (`Wall`, `WallCandidate`, `FinishSurface`, `FinishSurfaceCandidate`) when the deterministic window plausibility gate passes.
+- A geometry-only `Window` segment may remain `Window` when it is within the configured window-neighborhood distance of an accepted RandLA `window` segment.
+- When learned window anchors exist, isolated geometry-only `Window` segments are routed to `ReviewRequired` for manual inspection.
+
 ## Final Classification Outcomes
 
 Allowed outcomes:
 
 - `learned_and_geometry_agree`
 - `learned_accepted_after_geometry_check`
+- `learned_window_overrides_geometry_wall`
+- `geometry_window_near_learned_window`
+- `geometry_window_without_learned_neighbor`
 - `geometry_fallback`
 - `degraded_learned_unavailable`
 - `invalid_learned_evidence`

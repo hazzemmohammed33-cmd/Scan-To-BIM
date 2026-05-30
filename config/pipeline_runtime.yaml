@@ -2,7 +2,7 @@
 # The C# runner loads this file; CLI flags take precedence.
 
 sidecar:
-  conda_env: scan2bim
+  conda_env: randla-tf1
   backend: custom_tf1_xyzrgb_bridge       # experimental_geometry_bridge | custom_tf1_xyzrgb_bridge
   tf1_conda_executable: conda            # optional override for the worker's offline TF1 bridge
   tf1_env_name: randla-tf1

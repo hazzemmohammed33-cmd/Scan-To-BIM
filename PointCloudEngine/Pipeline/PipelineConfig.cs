@@ -136,7 +136,7 @@ namespace PointCloudEngine.Pipeline
 
             Uri bimNetEndpoint = new("http://localhost:8000/predict_randla", UriKind.Absolute);
             Uri denseBimNetEndpoint = new("http://localhost:8000/predict_bimnet_dense", UriKind.Absolute);
-            string condaEnvName = "scan2bim";
+            string condaEnvName = "randla-tf1";
             string condaExecutable = "conda";
             string sidecarBackend = "experimental_geometry_bridge";
             string? tf1CondaExecutableOverride = null;
@@ -1623,7 +1623,7 @@ namespace PointCloudEngine.Pipeline
     {
         public Uri BimNetEndpoint { get; init; } = new("http://localhost:8000/predict_randla", UriKind.Absolute);
 
-        public string CondaEnvName { get; init; } = "scan2bim";
+        public string CondaEnvName { get; init; } = "randla-tf1";
 
         public string CondaExecutable { get; init; } = "conda";
 

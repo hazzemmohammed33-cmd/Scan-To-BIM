@@ -560,7 +560,7 @@ Select the custom backend with:
 
 ```powershell
 $env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
-$env:RANDLA_TF1_CONDA_EXE="C:\Users\KTS\miniconda3\Scripts\conda.exe"
+$env:RANDLA_TF1_CONDA_EXE="conda"
 $env:RANDLA_TF1_ENV_NAME="randla-tf1"
 $env:RANDLA_MULTIBLOCK_PROFILE="balanced"
 ```
@@ -590,7 +590,15 @@ Important current limitation:
 Run the worker manually from the repository root:
 
 ```powershell
-conda run -n scan2bim uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
+conda run -n randla-tf1 python -m uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
+```
+
+The `randla-tf1` environment is Python 3.7 because TensorFlow 1.15 is the
+checkpoint runtime. Install the tested worker/runtime pins with:
+
+```powershell
+conda run -n randla-tf1 python -m pip install --upgrade "pip<24"
+conda run -n randla-tf1 python -m pip install -r ml\requirements-randla-tf1-worker.txt
 ```
 
 `GET /health` returns ready only when the selected area-specific checkpoint bundle contains:

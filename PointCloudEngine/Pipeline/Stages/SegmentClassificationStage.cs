@@ -98,6 +98,7 @@ namespace PointCloudEngine.Pipeline.Stages
             context.SegmentClassifications = BuildFinalClassifications(
                 context,
                 tierBBySegment,
+                thresholds,
                 prediction,
                 votes);
 
@@ -150,11 +151,15 @@ namespace PointCloudEngine.Pipeline.Stages
         private static IReadOnlyList<SegmentClassification> BuildFinalClassifications(
             PipelineContext context,
             IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            TierBThresholds thresholds,
             RandLaScenePrediction? prediction,
             IReadOnlyList<RandLaSegmentVote>? votes)
         {
             var results = new List<SegmentClassification>(context.SegmentFeatures!.Count);
             Dictionary<int, RandLaSegmentVote>? votesBySegment = votes?.ToDictionary(v => v.SegmentIndex, v => v);
+            IReadOnlyList<SegmentFeatures> acceptedRandLaWindowAnchors = BuildAcceptedRandLaWindowAnchors(
+                context.SegmentFeatures!,
+                votes);
 
             foreach (SegmentFeatures feature in context.SegmentFeatures)
             {
@@ -199,13 +204,18 @@ namespace PointCloudEngine.Pipeline.Stages
                     if (plausibility.IsPlausible)
                     {
                         bool agreesWithGeometry = tierB.Label == vote.WinningLabel.Value;
+                        bool windowOverridesWallLikeGeometry =
+                            vote.WinningLabel.Value == SegmentLabel.Window &&
+                            IsWallLikeGeometry(tierB.Label);
                         results.Add(new SegmentClassification
                         {
                             SegmentIndex = feature.SegmentIndex,
                             Label = vote.WinningLabel.Value,
                             Confidence = vote.MeanConfidence,
                             Source = "randla",
-                            FusionOutcome = agreesWithGeometry
+                            FusionOutcome = windowOverridesWallLikeGeometry
+                                ? "learned_window_overrides_geometry_wall"
+                                : agreesWithGeometry
                                 ? "learned_and_geometry_agree"
                                 : "learned_accepted_after_geometry_check",
                             LearnedEvidenceStatus = vote.Status,
@@ -248,6 +258,72 @@ namespace PointCloudEngine.Pipeline.Stages
                     fallbackReason = $"learned inference unavailable: {context.LearnedInferenceDegradedReason}";
                 }
 
+                if (prediction != null &&
+                    tierB.Label == SegmentLabel.Window &&
+                    votesBySegment != null &&
+                    acceptedRandLaWindowAnchors.Count > 0 &&
+                    !IsNearAcceptedRandLaWindow(feature, acceptedRandLaWindowAnchors, thresholds))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.ReviewRequired,
+                        Confidence = Math.Min(tierB.Confidence, 0.58f),
+                        Source = "fusion",
+                        FusionOutcome = "geometry_window_without_learned_neighbor",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
+                            ? null
+                            : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
+                        FallbackReason = "geometry-only window is isolated from accepted RandLA window evidence",
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = $"window review: no accepted RandLA window within {WindowNeighborhoodDistance(thresholds):F2}m"
+                    });
+                    continue;
+                }
+
+                if (prediction != null &&
+                    tierB.Label == SegmentLabel.Window &&
+                    votesBySegment != null &&
+                    acceptedRandLaWindowAnchors.Count > 0 &&
+                    IsNearAcceptedRandLaWindow(feature, acceptedRandLaWindowAnchors, thresholds))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = tierB.Label,
+                        Confidence = tierB.Confidence,
+                        Source = "fusion",
+                        FusionOutcome = "geometry_window_near_learned_window",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
+                            ? null
+                            : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
+                        FallbackReason = fallbackReason,
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = $"geometry window retained: accepted RandLA window neighbor within {WindowNeighborhoodDistance(thresholds):F2}m"
+                    });
+                    continue;
+                }
+
                 results.Add(new SegmentClassification
                 {
                     SegmentIndex = tierB.SegmentIndex,
@@ -275,6 +351,86 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             return results;
+        }
+
+        private static bool IsWallLikeGeometry(SegmentLabel label) =>
+            label == SegmentLabel.Wall ||
+            label == SegmentLabel.WallCandidate ||
+            label == SegmentLabel.FinishSurface ||
+            label == SegmentLabel.FinishSurfaceCandidate;
+
+        private static IReadOnlyList<SegmentFeatures> BuildAcceptedRandLaWindowAnchors(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyList<RandLaSegmentVote>? votes)
+        {
+            if (votes == null)
+            {
+                return Array.Empty<SegmentFeatures>();
+            }
+
+            var featureByIndex = features.ToDictionary(feature => feature.SegmentIndex, feature => feature);
+            return votes
+                .Where(vote => vote.Accepted && vote.WinningLabel == SegmentLabel.Window)
+                .Select(vote => featureByIndex.TryGetValue(vote.SegmentIndex, out SegmentFeatures? feature)
+                    ? feature
+                    : null)
+                .Where(feature => feature != null)
+                .Select(feature => feature!)
+                .ToArray();
+        }
+
+        private static bool IsNearAcceptedRandLaWindow(
+            SegmentFeatures feature,
+            IReadOnlyList<SegmentFeatures> acceptedRandLaWindowAnchors,
+            TierBThresholds thresholds)
+        {
+            float maxDistance = WindowNeighborhoodDistance(thresholds);
+            foreach (SegmentFeatures anchor in acceptedRandLaWindowAnchors)
+            {
+                if (anchor.SegmentIndex == feature.SegmentIndex)
+                {
+                    return true;
+                }
+
+                if (BoundingBoxDistance(feature, anchor) <= maxDistance &&
+                    RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, maxDistance + 0.20f))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static float WindowNeighborhoodDistance(TierBThresholds thresholds) =>
+            Math.Max(
+                thresholds.WindowNeighborMaxDistanceM,
+                Math.Max(thresholds.WindowInstanceGroupMaxGapM, thresholds.WindowSecondarySmallFragmentMaxDistanceM)) + 0.15f;
+
+        private static bool RangesOverlap(float aMin, float aMax, float bMin, float bMax, float tolerance) =>
+            aMin <= bMax + tolerance && bMin <= aMax + tolerance;
+
+        private static float BoundingBoxDistance(SegmentFeatures a, SegmentFeatures b)
+        {
+            float dx = AxisGap(a.MinX, a.MaxX, b.MinX, b.MaxX);
+            float dy = AxisGap(a.MinY, a.MaxY, b.MinY, b.MaxY);
+            float dz = AxisGap(a.MinZ, a.MaxZ, b.MinZ, b.MaxZ);
+            return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+
+        private static float AxisGap(float aMin, float aMax, float bMin, float bMax)
+        {
+            if (aMax < bMin)
+            {
+                return bMin - aMax;
+            }
+
+            if (bMax < aMin)
+            {
+                return aMin - bMax;
+            }
+
+            return 0f;
         }
 
         private static string BuildFallbackOutcome(RandLaSegmentVote? vote)

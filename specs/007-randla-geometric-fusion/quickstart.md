@@ -138,7 +138,7 @@ $env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
 $env:RANDLA_TF1_ENV_NAME="randla-tf1"
 $env:RANDLA_MULTIBLOCK_PROFILE="balanced"
 
-conda run -n scan2bim uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
+conda run -n randla-tf1 python -m uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
 ```
 
 Expected result:

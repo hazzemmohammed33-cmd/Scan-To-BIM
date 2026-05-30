@@ -23,6 +23,8 @@
 ### Session 2026-05-29
 
 - Q: Should RandLA furniture categories become final project labels now? -> A: Preserve raw RandLA furniture types in learned provenance, but keep final project labels as `Clutter` or `ReviewRequired` for now.
+- Q: How should geometry-only window fragments behave when RandLA detects nearby window evidence but misses some pieces? -> A: A geometric `Window` fallback may remain `Window` when it is within the configured window-neighborhood distance of an accepted RandLA `window` segment; isolated geometry-only windows become review-required when learned window anchors exist.
+- Q: What happens when accepted RandLA evidence says `window` but geometry classifies the segment as wall-like? -> A: Accepted RandLA `window` evidence takes priority over wall-like geometric labels (`Wall`, `WallCandidate`, `FinishSurface`, `FinishSurfaceCandidate`) when the window geometry plausibility gate passes.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -73,6 +75,8 @@ As a scan-to-BIM operator, I need one final classification result per segment th
 3. **Given** RandLA proposes a label that fails geometry validation, **When** final classification runs, **Then** deterministic geometry controls the final label or sends the segment to review according to the configured policy.
 4. **Given** RandLA proposes a partial `board` region on a planar wall, **When** fusion runs, **Then** deterministic geometry may rectangularize or fill the board extent from nearby planar segment evidence while preserving RandLA as the semantic source.
 5. **Given** RandLA boundaries bleed across adjacent beam, column, wall, or ceiling geometry, **When** fusion runs, **Then** existing geometric segment boundaries control final object extents rather than raw point-wise learned boundaries.
+6. **Given** the geometric classifier finds a window fragment that RandLA misses, **When** accepted RandLA `window` evidence exists on a nearby segment, **Then** the geometric window fragment may remain `Window`; otherwise isolated geometry-only windows are routed to review for inspection.
+7. **Given** RandLA classifies a wall-like geometric segment as `window`, **When** the learned vote passes thresholds and the segment is plausible window geometry, **Then** the final label is `Window` with RandLA provenance.
 
 ---
 

@@ -13,11 +13,13 @@ import csv
 import json
 import math
 import os
+import shutil
 import subprocess
+import sys
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -55,7 +57,7 @@ class CheckpointBundle:
     manifest_path: Path
     meta_path: Path
     index_path: Path
-    data_paths: tuple[Path, ...]
+    data_paths: Tuple[Path, ...]
 
 
 class PredictRandLaRequest(BaseModel):
@@ -108,7 +110,7 @@ def _env_float(name: str, default: float) -> float:
     return value
 
 
-def _env_optional_int(name: str) -> int | None:
+def _env_optional_int(name: str) -> Optional[int]:
     raw = os.environ.get(name)
     if not raw:
         return None
@@ -121,7 +123,7 @@ def _env_optional_int(name: str) -> int | None:
     return value
 
 
-def _env_optional_float(name: str) -> float | None:
+def _env_optional_float(name: str) -> Optional[float]:
     raw = os.environ.get(name)
     if not raw:
         return None
@@ -185,7 +187,7 @@ def _resolve_checkpoint_bundle() -> CheckpointBundle:
     index_path = area_dir / f"{snapshot}.index"
     data_paths = tuple(sorted(area_dir.glob(f"{snapshot}.data-*")))
 
-    missing: list[str] = []
+    missing: List[str] = []
     if not manifest_path.is_file():
         missing.append("checkpoint")
     if not meta_path.is_file():
@@ -239,7 +241,7 @@ app = FastAPI(title="RandLA worker", lifespan=lifespan)
 
 
 @app.get("/health")
-def health(response: Response) -> dict[str, Any]:
+def health(response: Response) -> Dict[str, Any]:
     backend = _selected_backend()
     if _checkpoint_bundle is None:
         response.status_code = 503
@@ -264,11 +266,11 @@ def health(response: Response) -> dict[str, Any]:
     }
 
 
-def _load_scene_points(scene_xyz_path: Path) -> list[tuple[float, float, float]]:
+def _load_scene_points(scene_xyz_path: Path) -> List[Tuple[float, float, float]]:
     if not scene_xyz_path.is_file():
         raise HTTPException(status_code=422, detail=f"scene_xyz_path does not exist: {scene_xyz_path}")
 
-    points: list[tuple[float, float, float]] = []
+    points: List[Tuple[float, float, float]] = []
     with scene_xyz_path.open("r", encoding="utf-8") as handle:
         for line_number, raw in enumerate(handle, start=1):
             line = raw.strip()
@@ -285,7 +287,7 @@ def _load_scene_points(scene_xyz_path: Path) -> list[tuple[float, float, float]]
     return points
 
 
-def _validate_metadata(scene_metadata_path: Path, expected_point_count: int) -> dict[str, Any]:
+def _validate_metadata(scene_metadata_path: Path, expected_point_count: int) -> Dict[str, Any]:
     if not scene_metadata_path.is_file():
         raise HTTPException(status_code=422, detail=f"scene_metadata_path does not exist: {scene_metadata_path}")
 
@@ -303,11 +305,11 @@ def _validate_metadata(scene_metadata_path: Path, expected_point_count: int) -> 
     return metadata
 
 
-def _load_scene_rgb_rows(scene_rgb_path: Path, expected_point_count: int) -> list[tuple[int, int, int]]:
+def _load_scene_rgb_rows(scene_rgb_path: Path, expected_point_count: int) -> List[Tuple[int, int, int]]:
     if not scene_rgb_path.is_file():
         raise HTTPException(status_code=422, detail=f"scene_rgb_path does not exist: {scene_rgb_path}")
 
-    rows: list[Optional[tuple[int, int, int]]] = [None] * expected_point_count
+    rows: List[Optional[Tuple[int, int, int]]] = [None] * expected_point_count
     with scene_rgb_path.open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is not None:
@@ -316,7 +318,7 @@ def _load_scene_rgb_rows(scene_rgb_path: Path, expected_point_count: int) -> lis
         if reader.fieldnames is None or not required.issubset(set(reader.fieldnames)):
             raise HTTPException(status_code=422, detail="scene_rgb_path must have header: point_index,r,g,b")
 
-        seen: set[int] = set()
+        seen: Set[int] = set()
         for line_number, row in enumerate(reader, start=2):
             try:
                 point_index = int(str(row["point_index"]).strip())
@@ -355,8 +357,8 @@ def _custom_bridge_workdir(scene_dir: Path) -> Path:
 
 def _write_bridge_room_txt(
     workdir: Path,
-    points: list[tuple[float, float, float]],
-    rgb_rows: list[tuple[int, int, int]],
+    points: List[Tuple[float, float, float]],
+    rgb_rows: List[Tuple[int, int, int]],
 ) -> Path:
     room_txt_path = workdir / "scene_xyzrgb.txt"
     with room_txt_path.open("w", encoding="utf-8", newline="") as handle:
@@ -365,7 +367,7 @@ def _write_bridge_room_txt(
     return room_txt_path
 
 
-def _load_json_file(path: Path) -> dict[str, Any]:
+def _load_json_file(path: Path) -> Dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -377,7 +379,7 @@ def _run_custom_tf1_xyzrgb_bridge(
     scene_dir: Path,
     room_txt_path: Path,
     label_space: str,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     if _checkpoint_bundle is None:
         raise HTTPException(status_code=503, detail=_health_detail or "checkpoint bundle is not ready")
 
@@ -396,31 +398,29 @@ def _run_custom_tf1_xyzrgb_bridge(
     scene_prediction_json = workdir / "worker_scene_prediction.json"
     scene_summary_json = workdir / "worker_scene_summary.json"
 
-    command = [
-        str(conda_exe),
-        "run",
-        "-n",
-        tf1_env,
-        "python",
-        "-m",
-        "ml.randla_multiblock_room_infer",
-        "--input-room",
-        str(room_txt_path),
-        "--checkpoint",
-        str(checkpoint_path),
-        "--label-space",
-        label_space,
-        "--merged-phase4-outputs",
-        str(merged_phase4_outputs),
-        "--run-summary-json",
-        str(run_summary_json),
-        "--scene-prediction-json",
-        str(scene_prediction_json),
-        "--scene-summary-json",
-        str(scene_summary_json),
-        "--profile",
-        profile,
-    ]
+    command = _build_tf1_bridge_command(conda_exe, tf1_env)
+    command.extend(
+        [
+            "-m",
+            "ml.randla_multiblock_room_infer",
+            "--input-room",
+            str(room_txt_path),
+            "--checkpoint",
+            str(checkpoint_path),
+            "--label-space",
+            label_space,
+            "--merged-phase4-outputs",
+            str(merged_phase4_outputs),
+            "--run-summary-json",
+            str(run_summary_json),
+            "--scene-prediction-json",
+            str(scene_prediction_json),
+            "--scene-summary-json",
+            str(scene_summary_json),
+            "--profile",
+            profile,
+        ]
+    )
     if coverage_target is not None:
         command.extend(["--coverage-target", str(coverage_target)])
     if max_blocks is not None:
@@ -456,7 +456,21 @@ def _run_custom_tf1_xyzrgb_bridge(
     return _load_json_file(scene_prediction_json)
 
 
-def _percentile(values: list[float], ratio: float) -> float:
+def _build_tf1_bridge_command(conda_exe: Path, tf1_env: str) -> List[str]:
+    current_env = os.environ.get("CONDA_DEFAULT_ENV", "")
+    if current_env and current_env.lower() == tf1_env.lower():
+        return [sys.executable]
+
+    resolved_conda = conda_exe
+    if not resolved_conda.is_file():
+        found = shutil.which(str(conda_exe))
+        if found:
+            resolved_conda = Path(found)
+
+    return [str(resolved_conda), "run", "-n", tf1_env, "python"]
+
+
+def _percentile(values: List[float], ratio: float) -> float:
     if not values:
         return 0.0
     ordered = sorted(values)
@@ -464,7 +478,7 @@ def _percentile(values: list[float], ratio: float) -> float:
     return ordered[max(0, min(index, len(ordered) - 1))]
 
 
-def _label_ids(label_space: str) -> dict[str, int]:
+def _label_ids(label_space: str) -> Dict[str, int]:
     if label_space.lower() == "scan_to_bim8":
         return {
             "wall": 0,
@@ -486,10 +500,10 @@ def _confidence(value: float) -> float:
 
 
 def _predict_points(
-    points: list[tuple[float, float, float]],
+    points: List[Tuple[float, float, float]],
     label_space: str,
     max_points_per_pass: int,
-) -> tuple[list[dict[str, Any]], bool]:
+) -> Tuple[List[Dict[str, Any]], bool]:
     if not points:
         return [], False
 
@@ -510,7 +524,7 @@ def _predict_points(
     ceiling_band_low = max(z_max - max(0.12, z_span * 0.08), _percentile(zs, 0.88))
     labels = _label_ids(label_space)
     chunked_internally = len(points) > max_points_per_pass
-    predictions: list[dict[str, Any]] = []
+    predictions: List[Dict[str, Any]] = []
 
     for chunk_start in range(0, len(points), max_points_per_pass):
         chunk = points[chunk_start: chunk_start + max_points_per_pass]
@@ -551,11 +565,11 @@ def _predict_points(
 def _predict_with_custom_backend(
     *,
     scene_dir: Path,
-    points: list[tuple[float, float, float]],
-    metadata: dict[str, Any],
+    points: List[Tuple[float, float, float]],
+    metadata: Dict[str, Any],
     scene_rgb_path: Optional[str],
     label_space: str,
-) -> dict[str, Any]:
+) -> Dict[str, Any]:
     rgb_available = bool(metadata.get("rgb_available"))
     if not rgb_available:
         raise HTTPException(
@@ -574,7 +588,7 @@ def _predict_with_custom_backend(
 
 
 @app.post("/predict_randla")
-def predict_randla(body: PredictRandLaRequest) -> dict[str, Any]:
+def predict_randla(body: PredictRandLaRequest) -> Dict[str, Any]:
     if _checkpoint_bundle is None:
         raise HTTPException(status_code=503, detail=_health_detail or "checkpoint bundle is not ready")
 

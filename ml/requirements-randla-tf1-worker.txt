@@ -1,0 +1,18 @@
+# RandLA TF1 worker runtime for Python 3.7.
+# Create the environment with Python 3.7 first, then install this file.
+#
+# Example:
+#   conda create -n randla-tf1 python=3.7 -y
+#   conda run -n randla-tf1 python -m pip install --upgrade "pip<24"
+#   conda run -n randla-tf1 python -m pip install -r ml\requirements-randla-tf1-worker.txt
+
+tensorflow==1.15.0
+numpy==1.19.5
+protobuf==3.20.3
+scipy==1.7.3
+scikit-learn==1.0.2
+
+# FastAPI sidecar packages compatible with Python 3.7.
+fastapi==0.99.1
+pydantic==1.10.13
+uvicorn[standard]==0.22.0

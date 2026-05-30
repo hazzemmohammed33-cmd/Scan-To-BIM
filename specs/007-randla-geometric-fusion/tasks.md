@@ -104,6 +104,8 @@
 - [X] T030a [P] [US3] Add fusion policy tests for raw furniture classes mapping to `Clutter`/`ReviewRequired` while preserving raw furniture provenance in `tests/PointCloudPipeline.Tests/Classification/RandLaSegmentAggregatorTests.cs`.
 - [X] T030b [P] [US3] Add board rectangular completion tests for partial raw RandLA `board` evidence plus planar wall support in `tests/PointCloudPipeline.Tests/Classification/BoardCompletionTests.cs`.
 - [X] T030c [P] [US3] Add beam and column geometric rule restoration tests in `tests/PointCloudPipeline.Tests/Classification/RuleBasedSegmentClassifierTests.cs`.
+- [X] T030d [P] [US3] Add fusion policy coverage for geometry-only window fragments retained near accepted RandLA window anchors and isolated geometry-only windows routed to review in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [X] T030e [P] [US3] Add fusion policy coverage for accepted RandLA `window` evidence overriding wall-like geometric labels in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
 
 ### Implementation for User Story 3
 
@@ -116,6 +118,8 @@
 - [X] T035b [US3] Preserve raw RandLA furniture class names in learned evidence and final artifacts while keeping final project labels as `Clutter` or `ReviewRequired` in `PointCloudEngine/Classification/RandLaLabelMapper.cs` and `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`.
 - [X] T035c [US3] Implement board completion seeded by raw RandLA `board` evidence and validated by rectangular wall-plane geometry in `PointCloudEngine/Classification/BoardCompletion.cs`.
 - [X] T035d [US3] Ensure geometric segment boundaries control final extents for beam, column, wall, ceiling, and board outputs when raw RandLA point boundaries bleed into adjacent elements in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [X] T035e [US3] Implement learned-neighborhood support for geometric window fragments so nearby missed panes can remain windows while isolated geometry-only window candidates become review-required in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [X] T035f [US3] Implement accepted RandLA `window` priority over wall-like geometric labels with explicit fusion provenance in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
 
 **Checkpoint**: Final segment labels are controlled by deterministic fusion policy, not raw RandLA votes alone.
 
@@ -160,6 +164,7 @@
 - [X] T045 [US5] Harden `RandLaSceneClassifier.TryPredict` to reject malformed, incomplete, or schema-incompatible learned responses with diagnostics in `PointCloudEngine/Classification/RandLaSceneClassifier.cs`.
 - [X] T046 [US5] Record degraded learned-unavailable operation at run level and segment level in `PointCloudEngine/Pipeline/PipelineContext.cs`.
 - [X] T047 [US5] Update `SegmentClassificationStage` to emit degraded fallback classifications without learned evidence provenance but with degraded-operation provenance when the worker is unavailable in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [X] T047a [US5] Require an existing RandLA sidecar to expose a compatible `POST /predict_randla` route before treating health as learned-worker availability in `PipelineRunner/Program.cs`.
 - [ ] T048 [US5] Add worker-off quickstart validation steps and expected artifact checks to `specs/007-randla-geometric-fusion/quickstart.md`.
 
 **Checkpoint**: The pipeline remains usable offline and never pretends learned evidence exists when it does not.

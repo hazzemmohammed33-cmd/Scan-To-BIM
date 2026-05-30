@@ -53,6 +53,11 @@ The worker reports:
 - checkpoint format
 - active backend
 
+`PipelineRunner` also probes `POST /predict_randla` before accepting an
+already-running worker. This prevents a stale process that exposes `/health`
+but not the active RandLA prediction contract from being treated as usable
+learned inference.
+
 ### External RandLA Reference
 
 The upstream RandLA-Net implementation is tracked as a Git submodule at:
@@ -73,6 +78,10 @@ The repository now ships a validated learned RandLA bridge.
 
 - `custom_tf1_xyzrgb_bridge` is the active learned backend when selected
 - it runs the TF1 checkpoint through the custom multi-block XYZRGB path
+- the worker runs from the Python 3.7 `randla-tf1` environment; install
+  `ml/requirements-randla-tf1-worker.txt` so TensorFlow 1.15 and the FastAPI
+  sidecar packages are present in the same runtime; `sidecar.conda_env`
+  defaults to `randla-tf1`
 - RandLA observation runs can use an S3DIS-style preprocessing mode that
   deterministically grid-subsamples the room at `0.04m` before inference and
   projects predictions back to the full room, matching the checkpoint's expected
@@ -117,7 +126,14 @@ geometric segment boundaries instead of raw RandLA point bleed. Raw RandLA
 `board` evidence is handled as a special review path: when it is confident and
 the segment is a plausible wall-mounted rectangle, geometry records a
 `board_completed_for_review` outcome with deterministic extents while keeping
-the final label reviewable.
+the final label reviewable. Window fusion gives accepted RandLA `window`
+evidence priority over wall-like geometric labels (`Wall`, `WallCandidate`,
+`FinishSurface`, `FinishSurfaceCandidate`) when the deterministic window
+plausibility gate passes. It also gives geometric window fragments a
+neighborhood rule: when learned inference has accepted a nearby RandLA window
+anchor, a geometric window fragment may remain `Window` even if that fragment's
+own learned vote is missing or below threshold; isolated geometry-only windows
+are routed to `ReviewRequired` when learned window anchors exist.
 Final segment records now keep:
 
 - `source`

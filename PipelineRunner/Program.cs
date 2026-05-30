@@ -396,15 +396,28 @@ namespace PipelineRunner
             public static void EnsureSidecarAvailable(PipelineContext context, string repoRoot)
             {
                 Uri healthUri = BuildHealthUri(context.Config.RandLaEndpoint);
+                Uri predictUri = BuildLoopbackUri(context.Config.RandLaEndpoint);
                 IPipelineLogger log = context.Logger;
                 context.SidecarAvailable = false;
 
                 if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2), out RandLaWorkerHealth? existingHealth))
                 {
-                    context.SidecarAvailable = true;
-                    ApplyHealth(context, existingHealth);
-                    log.Info("RandLA worker health check succeeded (existing process).");
-                    return;
+                    if (!WorkerHealthMatchesConfig(existingHealth, context, out string mismatchReason))
+                    {
+                        log.Info($"WARNING: Existing RandLA worker health check passed, but worker config is incompatible: {mismatchReason}");
+                    }
+                    else if (TryProbePredictRoute(predictUri, TimeSpan.FromSeconds(2), out string predictProbeStatus))
+                    {
+                        context.SidecarAvailable = true;
+                        ApplyHealth(context, existingHealth);
+                        log.Info("RandLA worker health check succeeded (existing process).");
+                        return;
+                    }
+
+                    else
+                    {
+                        log.Info($"WARNING: Existing RandLA worker health check passed, but predict route is incompatible: {predictProbeStatus}");
+                    }
                 }
 
                 TimeSpan pollInterval = TimeSpan.FromSeconds(context.Config.Sidecar.HealthPollIntervalSeconds);
@@ -413,7 +426,7 @@ namespace PipelineRunner
                 if (!context.Config.RandLaEndpoint.IsLoopback)
                 {
                     log.Info($"RandLA endpoint {context.Config.RandLaEndpoint} is not loopback; auto-launch skipped and endpoint will only be polled.");
-                    if (PollUntilReady(healthUri, pollInterval, pollTimeout, out RandLaWorkerHealth? remoteHealth))
+                    if (PollUntilReady(healthUri, predictUri, context, pollInterval, pollTimeout, out RandLaWorkerHealth? remoteHealth))
                     {
                         context.SidecarAvailable = true;
                         ApplyHealth(context, remoteHealth);
@@ -470,7 +483,7 @@ namespace PipelineRunner
                     log.Info($"WARNING: Failed to start RandLA worker process: {ex.Message}");
                 }
 
-                if (PollUntilReady(healthUri, pollInterval, pollTimeout, out RandLaWorkerHealth? launchedHealth))
+                if (PollUntilReady(healthUri, predictUri, context, pollInterval, pollTimeout, out RandLaWorkerHealth? launchedHealth))
                 {
                     context.SidecarAvailable = true;
                     ApplyHealth(context, launchedHealth);
@@ -497,11 +510,8 @@ namespace PipelineRunner
 
             private static Uri BuildHealthUri(Uri predictEndpoint)
             {
-                var builder = new UriBuilder(predictEndpoint)
+                var builder = new UriBuilder(BuildLoopbackUri(predictEndpoint))
                 {
-                    Host = predictEndpoint.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-                        ? "127.0.0.1"
-                        : predictEndpoint.Host,
                     Path = "/health",
                     Query = string.Empty
                 };
@@ -509,8 +519,22 @@ namespace PipelineRunner
                 return builder.Uri;
             }
 
+            private static Uri BuildLoopbackUri(Uri endpoint)
+            {
+                var builder = new UriBuilder(endpoint)
+                {
+                    Host = endpoint.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                        ? "127.0.0.1"
+                        : endpoint.Host
+                };
+
+                return builder.Uri;
+            }
+
             private static bool PollUntilReady(
                 Uri healthUri,
+                Uri predictUri,
+                PipelineContext context,
                 TimeSpan pollInterval,
                 TimeSpan pollTimeout,
                 out RandLaWorkerHealth? health)
@@ -519,7 +543,9 @@ namespace PipelineRunner
                 DateTime deadline = DateTime.UtcNow.Add(pollTimeout);
                 while (DateTime.UtcNow < deadline)
                 {
-                    if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2), out health))
+                    if (TryPollHealth(healthUri, TimeSpan.FromSeconds(2), out health) &&
+                        WorkerHealthMatchesConfig(health, context, out _) &&
+                        TryProbePredictRoute(predictUri, TimeSpan.FromSeconds(2), out _))
                     {
                         return true;
                     }
@@ -563,6 +589,62 @@ namespace PipelineRunner
                 }
                 catch
                 {
+                    return false;
+                }
+            }
+
+            private static bool WorkerHealthMatchesConfig(
+                RandLaWorkerHealth? health,
+                PipelineContext context,
+                out string reason)
+            {
+                string expectedBackend = context.Config.Sidecar.Backend;
+                string actualBackend = string.IsNullOrWhiteSpace(health?.Backend)
+                    ? "randla_worker"
+                    : health!.Backend!;
+                if (!string.Equals(actualBackend, expectedBackend, StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = $"backend '{actualBackend}' does not match requested backend '{expectedBackend}'";
+                    return false;
+                }
+
+                string expectedArea = context.Config.Sidecar.CheckpointArea;
+                string actualArea = health?.CheckpointArea ?? string.Empty;
+                if (!string.Equals(actualArea, expectedArea, StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = $"checkpoint area '{actualArea}' does not match requested area '{expectedArea}'";
+                    return false;
+                }
+
+                reason = string.Empty;
+                return true;
+            }
+
+            private static bool TryProbePredictRoute(Uri predictUri, TimeSpan timeout, out string status)
+            {
+                status = string.Empty;
+                try
+                {
+                    using var client = new HttpClient
+                    {
+                        Timeout = timeout
+                    };
+
+                    using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+                    using HttpResponseMessage response = client.PostAsync(predictUri, content).GetAwaiter().GetResult();
+                    if (response.StatusCode == System.Net.HttpStatusCode.NotFound ||
+                        response.StatusCode == System.Net.HttpStatusCode.MethodNotAllowed)
+                    {
+                        status = $"{(int)response.StatusCode} {response.ReasonPhrase}";
+                        return false;
+                    }
+
+                    status = $"{(int)response.StatusCode} {response.ReasonPhrase}";
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    status = ex.Message;
                     return false;
                 }
             }
