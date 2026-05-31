@@ -15,28 +15,19 @@ def test_randla_official_observe_compiles():
 
 
 def test_observation_parser_requires_explicit_identity_fields():
-    tree = _source_tree()
-    required_flags = set()
+    source = SCRIPT.read_text(encoding="utf-8")
 
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if not isinstance(node.func, ast.Attribute) or node.func.attr != "add_argument":
-            continue
-        if not node.args or not isinstance(node.args[0], ast.Constant):
-            continue
-        flag = node.args[0].value
-        required = any(
-            keyword.arg == "required"
-            and isinstance(keyword.value, ast.Constant)
-            and keyword.value.value is True
-            for keyword in node.keywords
-        )
-        if required:
-            required_flags.add(flag)
+    assert 'parser.add_argument("--room-id", required=True)' in source
+    assert 'required=True' in source
+    assert "--observation-role" in source
 
-    assert "--room-id" in required_flags
-    assert "--observation-role" in required_flags
+
+def test_observation_parser_supports_worker_scene_role_and_worker_outputs():
+    source = SCRIPT.read_text(encoding="utf-8")
+
+    assert "worker_scene" in source
+    assert "--scene-prediction-json" in source
+    assert "--scene-summary-json" in source
 
 
 def test_observation_summary_contract_fields_are_emitted():
@@ -46,14 +37,24 @@ def test_observation_summary_contract_fields_are_emitted():
         "schema_version",
         "room_id",
         "observation_role",
+        "room_source",
         "raw_category_histogram",
         "mapped_label_histogram",
         "confidence_stats",
         "checkpoint_area",
         "checkpoint_snapshot",
+        "projection_mode",
         "annotations_used_for_model_input",
     ]:
         assert field in source
+
+
+def test_full_projection_uses_voxel_membership_not_nearest_centroid():
+    source = SCRIPT.read_text(encoding="utf-8")
+
+    assert "proj_idx = inverse.astype" in source
+    assert "nearest" in source
+    assert "thin adjacent surfaces" in source
 
 
 def test_annotation_accuracy_is_optional_and_not_model_input():

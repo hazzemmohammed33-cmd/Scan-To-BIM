@@ -258,7 +258,10 @@ def _prepare_room(
         sub_colors[voxel_id] = np.mean(colors[member_indices].astype(np.float32), axis=0) / 255.0
         sub_labels[voxel_id] = 0
 
-    proj_idx = np.asarray(KDTree(sub_xyz).query(xyz_local, return_distance=False)).reshape(-1).astype(np.int32)
+    # Preserve the exact original-point -> subcloud voxel membership. A nearest
+    # centroid projection can hop across thin adjacent surfaces and blur object
+    # boundaries even when the subcloud prediction itself is sharp.
+    proj_idx = inverse.astype(np.int32, copy=False)
     return PreparedRoom(
         name=room_name,
         xyz=xyz_local,
@@ -423,6 +426,64 @@ def _checkpoint_identity(checkpoint: Path) -> Tuple[str, str]:
     return checkpoint_path.parent.name, checkpoint_path.name
 
 
+def _scene_prediction_payload(
+    *,
+    label_space: str,
+    checkpoint_area: str,
+    checkpoint_snapshot: str,
+    class_ids: np.ndarray,
+    confidences: np.ndarray,
+) -> Dict[str, Any]:
+    return {
+        "schema_version": "1.1.0",
+        "label_space": label_space,
+        "point_count": int(class_ids.shape[0]),
+        "checkpoint_area": checkpoint_area,
+        "checkpoint_snapshot": checkpoint_snapshot,
+        "chunked_internally": True,
+        "predictions": [
+            {
+                "point_index": int(index),
+                "class_id": int(class_id),
+                "confidence": float(confidence),
+            }
+            for index, (class_id, confidence) in enumerate(zip(class_ids, confidences))
+        ],
+    }
+
+
+def _scene_summary_payload(scene_prediction: Dict[str, Any]) -> Dict[str, Any]:
+    predictions = scene_prediction["predictions"]
+    class_ids = np.asarray([row["class_id"] for row in predictions], dtype=np.int32)
+    confidences = np.asarray([row["confidence"] for row in predictions], dtype=np.float32)
+    unique_labels, counts = np.unique(class_ids, return_counts=True) if class_ids.size else (np.array([]), np.array([]))
+    point_count = int(scene_prediction["point_count"])
+    prediction_count = len(predictions)
+
+    return {
+        "phase": "official-s3dis-scene-inference",
+        "status": "success",
+        "schema_version": scene_prediction["schema_version"],
+        "label_space": scene_prediction["label_space"],
+        "point_count": point_count,
+        "prediction_count": prediction_count,
+        "coverage_ratio": float(prediction_count / point_count) if point_count else 0.0,
+        "checkpoint_area": scene_prediction["checkpoint_area"],
+        "checkpoint_snapshot": scene_prediction["checkpoint_snapshot"],
+        "chunked_internally": scene_prediction["chunked_internally"],
+        "partial_coverage": prediction_count != point_count,
+        "confidence_stats": {
+            "min": float(np.min(confidences)) if confidences.size else 0.0,
+            "max": float(np.max(confidences)) if confidences.size else 0.0,
+            "mean": float(np.mean(confidences)) if confidences.size else 0.0,
+        },
+        "class_histogram": {
+            str(int(label)): int(count)
+            for label, count in zip(unique_labels, counts)
+        },
+    }
+
+
 def run(args: argparse.Namespace) -> Dict[str, Any]:
     if args.label_space != "s3dis13":
         raise ValueError("Only --label-space s3dis13 is supported by official S3DIS observation.")
@@ -482,10 +543,27 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         sub_pred=sub_pred,
         sub_probabilities=test_probs[0],
         proj_idx=prepared.proj_idx,
+        projection_mode=np.array(["voxel_membership"], dtype="<U32"),
         **({"annotation_labels": prepared.annotation_labels} if prepared.annotation_labels is not None else {}),
     )
 
     checkpoint_area, checkpoint_snapshot = _checkpoint_identity(args.checkpoint)
+    scene_prediction = _scene_prediction_payload(
+        label_space=args.label_space,
+        checkpoint_area=checkpoint_area,
+        checkpoint_snapshot=checkpoint_snapshot,
+        class_ids=full_pred,
+        confidences=full_conf,
+    )
+    scene_summary = _scene_summary_payload(scene_prediction)
+
+    if args.scene_prediction_json is not None:
+        args.scene_prediction_json.parent.mkdir(parents=True, exist_ok=True)
+        args.scene_prediction_json.write_text(json.dumps(scene_prediction, indent=2), encoding="utf-8")
+    if args.scene_summary_json is not None:
+        args.scene_summary_json.parent.mkdir(parents=True, exist_ok=True)
+        args.scene_summary_json.write_text(json.dumps(scene_summary, indent=2), encoding="utf-8")
+
     confidence_stats = {
         "min": float(np.min(full_conf)),
         "max": float(np.max(full_conf)),
@@ -496,6 +574,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "status": "success",
         "room_id": args.room_id,
         "observation_role": args.observation_role,
+        "room_source": (
+            "annotation_dir"
+            if args.input_room is None and args.annotation_dir is not None
+            else "input_room_with_annotation_metrics"
+            if args.input_room is not None and args.annotation_dir is not None
+            else "input_room"
+        ),
         "label_space": args.label_space,
         "checkpoint": str(args.checkpoint.resolve()),
         "checkpoint_area": checkpoint_area,
@@ -504,6 +589,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "prediction_count": int(full_pred.shape[0]),
         "subcloud_point_count": int(prepared.sub_xyz.shape[0]),
         "sub_grid_size": args.sub_grid_size,
+        "projection_mode": "voxel_membership",
         "val_batch_size": args.val_batch_size,
         "val_steps": args.val_steps,
         "num_votes": args.num_votes,
@@ -531,7 +617,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input-room", type=Path)
     parser.add_argument("--annotation-dir", type=Path)
     parser.add_argument("--room-id", required=True)
-    parser.add_argument("--observation-role", choices=("fixed_baseline", "configurable_second_room"), required=True)
+    parser.add_argument(
+        "--observation-role",
+        choices=("fixed_baseline", "configurable_second_room", "worker_scene"),
+        required=True,
+    )
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--label-space", default="s3dis13")
@@ -541,6 +631,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-votes", type=int, default=1)
     parser.add_argument("--test-smooth", type=float, default=0.95)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--scene-prediction-json", type=Path)
+    parser.add_argument("--scene-summary-json", type=Path)
     parser.add_argument("--pretty", action="store_true")
     return parser
 

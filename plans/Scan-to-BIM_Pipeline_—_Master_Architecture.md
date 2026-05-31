@@ -77,22 +77,27 @@ runtime dependencies.
 The repository now ships a validated learned RandLA bridge.
 
 - `custom_tf1_xyzrgb_bridge` is the active learned backend when selected
-- it runs the TF1 checkpoint through the custom multi-block XYZRGB path
+- it runs the TF1 checkpoint through the official-style S3DIS path: build a
+  `0.04m` RGB subcloud, run the official spatial sampling/voting loop, and
+  project predictions back to every requested worker scene point using the
+  original point's deterministic voxel membership rather than a second nearest
+  centroid lookup; this preserves sharper object boundaries for standalone
+  observation outputs and worker scene predictions
 - the worker runs from the Python 3.7 `randla-tf1` environment; install
   `ml/requirements-randla-tf1-worker.txt` so TensorFlow 1.15 and the FastAPI
   sidecar packages are present in the same runtime; `sidecar.conda_env`
   defaults to `randla-tf1`
-- RandLA observation runs can use an S3DIS-style preprocessing mode that
-  deterministically grid-subsamples the room at `0.04m` before inference and
-  projects predictions back to the full room, matching the checkpoint's expected
-  density scale more closely than raw dense-room inference
+- RandLA observation runs and the active worker path use S3DIS-style
+  preprocessing that grid-subsamples the room at `0.04m` before inference and
+  projects predictions back to the full requested scene by voxel membership,
+  matching the checkpoint's expected density scale more closely than raw
+  dense-room inference while avoiding cross-surface projection blur
 - `ml/randla_official_s3dis_observe.py` provides a Windows-compatible
   official-style observation path for annotated S3DIS rooms; it uses the
   official `RandLANet.py` graph and S3DIS voting loop with local Python
   fallbacks for the legacy compiled helper modules
-- each queried block is deterministically shuffled before hierarchy
-  subsampling to match the official S3DIS RandLA preprocessing expectation
-  without making repeated local runs nondeterministic
+- the older raw multi-block custom bridge remains diagnostic-only; it is not
+  the production source for boundary-sensitive learned worker predictions
 - it requires an RGB-backed scene bundle
 - `experimental_geometry_bridge` remains available only as an explicit geometry-based fallback backend
 

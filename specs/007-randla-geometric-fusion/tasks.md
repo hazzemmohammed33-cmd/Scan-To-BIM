@@ -62,6 +62,8 @@
 - [X] T018 [US1] Ensure `ml/randla_official_s3dis_observe.py` reports annotation accuracy only when annotation files are provided and never adds annotation labels to model input features.
 - [X] T019 [US1] Document the S3DIS 13-category set and project label mapping used by observation in `ml/README.md`.
 - [X] T020 [US1] Add checkpoint restore validation instructions using `ml/randla_tf1_restore_probe.py` to `specs/007-randla-geometric-fusion/quickstart.md`.
+- [X] T020a [US1] Replace nearest-centroid full-cloud projection with deterministic voxel-membership projection for sharper RandLA-only observation boundaries in `ml/randla_official_s3dis_observe.py`.
+- [X] T020b [US1] Record the RandLA-only `room_source` and document when to use annotation-order official baselines versus merged room text in `ml/randla_official_s3dis_observe.py` and `ml/README.md`.
 - [X] T021 [US1] Run the `office_1` official-style observation smoke with `--room-id office_1 --observation-role fixed_baseline` and save outputs under `.tmp/randla_observe/office_1_official_s3dis`.
 - [X] T022 [US1] Run one configurable second representative room observation smoke with `--room-id <second_room> --observation-role configurable_second_room` and save outputs under `.tmp/randla_observe/<second_room>_official_s3dis`.
 
@@ -173,6 +175,7 @@
 - [X] T047 [US5] Update `SegmentClassificationStage` to emit degraded fallback classifications without learned evidence provenance but with degraded-operation provenance when the worker is unavailable in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
 - [X] T047a [US5] Require an existing RandLA sidecar to expose a compatible `POST /predict_randla` route before treating health as learned-worker availability in `PipelineRunner/Program.cs`.
 - [X] T047b [US5] Raise the default RandLA request timeout to 180 seconds across `PointCloudEngine/Pipeline/PipelineConfig.cs`, `config/pipeline_runtime.yaml`, and runtime-default documentation so office-sized custom TF1 bridge runs are consumed instead of timing out.
+- [X] T047c [US5] Route the `custom_tf1_xyzrgb_bridge` worker through official-style S3DIS 0.04m subcloud inference and deterministic voxel-membership projection back to every requested scene point in `ml/randla_worker.py` and `ml/randla_official_s3dis_observe.py`.
 - [ ] T048 [US5] Add worker-off quickstart validation steps and expected artifact checks to `specs/007-randla-geometric-fusion/quickstart.md`.
 
 **Checkpoint**: The pipeline remains usable offline and never pretends learned evidence exists when it does not.

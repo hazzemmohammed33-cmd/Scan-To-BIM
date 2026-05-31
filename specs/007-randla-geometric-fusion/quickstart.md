@@ -136,7 +136,6 @@ Implementation must update code/config/docs/examples/tests together and record t
 ```powershell
 $env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
 $env:RANDLA_TF1_ENV_NAME="randla-tf1"
-$env:RANDLA_MULTIBLOCK_PROFILE="balanced"
 
 conda run -n randla-tf1 python -m uvicorn ml.randla_worker:app --host 127.0.0.1 --port 8000
 ```
@@ -145,6 +144,9 @@ Expected result:
 
 - Worker starts locally.
 - `GET /health` reports a valid checkpoint and active backend.
+- The `custom_tf1_xyzrgb_bridge` detail reports official-style S3DIS 0.04m
+  subcloud inference with deterministic voxel-membership projection back to
+  scene points.
 
 Health check:
 

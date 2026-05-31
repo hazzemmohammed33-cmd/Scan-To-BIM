@@ -29,6 +29,13 @@ Each prediction contains:
 - `class_id`
 - `confidence`
 
+The active `custom_tf1_xyzrgb_bridge` worker must produce these predictions
+with the official-style S3DIS path: 0.04m subcloud inference, official spatial
+sampling/voting, and deterministic voxel-membership projection back to every
+requested worker scene point.
+The legacy raw multi-block bridge is diagnostic-only and must not be the
+production worker source for boundary-sensitive fusion.
+
 ## Learned Segment Evidence
 
 Each segment must receive a learned evidence record.

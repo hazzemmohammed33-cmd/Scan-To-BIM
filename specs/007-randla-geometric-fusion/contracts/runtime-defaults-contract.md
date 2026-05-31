@@ -14,6 +14,8 @@ Initial learned-evidence defaults:
 | `randla_min_winning_vote_ratio` | `0.60` |
 | `randla_min_mean_confidence` | `0.70` |
 | `randla_request_timeout_seconds` | `180` |
+| `sidecar.backend` | `custom_tf1_xyzrgb_bridge` |
+| `custom_tf1_xyzrgb_bridge` inference mode | Official-style S3DIS 0.04m subcloud plus deterministic voxel-membership projection to every worker scene point |
 
 ## Precedence
 
@@ -22,6 +24,10 @@ Runtime values must follow this precedence:
 1. CLI flags
 2. checked-in or local runtime config
 3. built-in code defaults
+
+Legacy raw multi-block bridge environment variables are diagnostic-only for the
+active worker path. They must not change production worker boundaries unless a
+later feature explicitly re-enables a raw multi-block backend.
 
 ## Sources That Must Agree
 

@@ -320,7 +320,7 @@ The expected TensorFlow version is `1.15.0`. CUDA warnings are acceptable on CPU
 | 11 | board | clutter |
 | 12 | clutter | clutter |
 
-Observation commands require explicit `--room-id` and `--observation-role` values. Annotation files may be supplied for accuracy reporting, but annotation labels are not added to model input features.
+Observation commands require explicit `--room-id` and `--observation-role` values. For an official S3DIS baseline that should match the saved RandLA Area results, prefer `--annotation-dir <room>\Annotations`; the script uses the annotation files' XYZRGB rows as the room source and keeps labels only for optional accuracy reporting. Annotation labels are not added to model input features. Use `--input-room <room>.txt` when you specifically want to test the merged deployment-style room text order.
 
 Current runtime behavior:
 
@@ -329,6 +329,11 @@ Current runtime behavior:
 - preserves the scene-level point-order contract expected by `SegmentClassificationStage`
 - supports both `experimental_geometry_bridge` and `custom_tf1_xyzrgb_bridge`
 - accepts RGB-backed scene bundles from the C# export path for the custom TF1 bridge
+- runs the custom TF1 backend through the official-style S3DIS preprocessing loop:
+  0.04m subcloud inference, official spatial sampling/voting, and deterministic
+  voxel-membership projection back to every requested worker scene point. This
+  avoids nearest-centroid label hops across thin adjacent surfaces during
+  full-cloud visualization and worker payload generation.
 
 ## Custom bridge phases 1-2
 
@@ -486,8 +491,10 @@ python -m ml.randla_phase5_scene_packager `
 ## Multi-block coverage extension
 
 The single-block path proves the checkpoint works, but it only covers one
-sampled block. The multi-block extension broadens room coverage before worker
-integration.
+sampled block. The multi-block extension broadens room coverage for diagnostic
+bridge experiments. It is no longer the production worker path because the
+official-style S3DIS runner gives full projected coverage and sharper learned
+boundaries.
 
 Use `randla_multiblock_room_infer.py` to:
 
@@ -522,7 +529,7 @@ Coverage presets:
   - `max_blocks=16`
   - `center_voxel_size=1.00`
   - `min_new_points=2048`
-  - current recommended default for the worker
+  - legacy diagnostic default
 - `deep`
   - `coverage_target=0.80`
   - `max_blocks=24`
@@ -535,7 +542,7 @@ Coverage presets:
 - `balanced`: about `62.27%` coverage in `28.14s` with `14` selected blocks
 - `deep`: about `82.38%` coverage in `35.42s` with `20` selected blocks
 
-Why `balanced` is the default:
+Why `balanced` was useful during bridge diagnostics:
 
 - it adds about `25` extra coverage points over `fast` with only about `6` extra seconds on `office_1`
 - it avoids the steeper runtime and overlap cost of `deep`
@@ -562,21 +569,6 @@ Select the custom backend with:
 $env:RANDLA_BACKEND="custom_tf1_xyzrgb_bridge"
 $env:RANDLA_TF1_CONDA_EXE="conda"
 $env:RANDLA_TF1_ENV_NAME="randla-tf1"
-$env:RANDLA_MULTIBLOCK_PROFILE="balanced"
-```
-
-Optional multi-block tuning:
-
-```powershell
-$env:RANDLA_MULTIBLOCK_PROFILE="fast"
-# or:
-$env:RANDLA_MULTIBLOCK_PROFILE="deep"
-#
-# Explicit numeric overrides still win over the selected profile:
-$env:RANDLA_MULTIBLOCK_COVERAGE_TARGET="0.65"
-$env:RANDLA_MULTIBLOCK_MAX_BLOCKS="18"
-$env:RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE="0.90"
-$env:RANDLA_MULTIBLOCK_MIN_NEW_POINTS="1536"
 ```
 
 Important current limitation:
@@ -585,7 +577,10 @@ Important current limitation:
   - `scene.xyz`
   - `scene.rgb.csv`
   - `scene.metadata.json` where `rgb_available=true`
-- the current end-to-end learned path is validated with RGB-backed rooms, but scan-quality gating and multi-block coverage tuning still affect how much learned evidence is accepted per run
+- the current end-to-end learned path is validated with RGB-backed rooms, but scan-quality gating and segment-level fusion thresholds still affect how much learned evidence is accepted per run
+- legacy `RANDLA_MULTIBLOCK_*` environment variables are ignored by the active
+  official-style worker path; use `randla_multiblock_room_infer.py` only for
+  diagnostic comparisons
 
 Run the worker manually from the repository root:
 

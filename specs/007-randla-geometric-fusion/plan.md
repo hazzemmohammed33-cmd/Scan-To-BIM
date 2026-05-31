@@ -14,11 +14,11 @@ The current repository already has a RandLA scene request path and basic point-t
 **Language/Version**: C# `net10.0`; Python `3.7` for TensorFlow 1.x RandLA observation/inference; Python sidecar environment remains separate from the TF1 runtime  
 **Primary Dependencies**: Existing .NET pipeline types; `System.Text.Json`; xUnit in `tests/PointCloudPipeline.Tests`; local FastAPI RandLA worker; TensorFlow `1.15.0`, `numpy`, `scipy`, `scikit-learn`, `protobuf` in `randla-tf1`; existing official RandLA reference checkout under `tmp/randla_official_reference/RandLA-Net`  
 **Storage**: Local files only; scene bundle artifacts, classification CSV/JSON, `.tmp/` observation outputs, `ml/artifacts/` smoke outputs, ignored checkpoint binaries under `Trained Model/RandLA-Net`  
-**Testing**: `dotnet build PipelineRunner/PipelineRunner.csproj`; xUnit tests under `tests/PointCloudPipeline.Tests`; Python `py_compile`; checkpoint restore probe before observation; RandLA official-style observation smoke for `office_1` plus one configurable second representative room; pipeline run with worker available; pipeline run with worker unavailable  
+**Testing**: `dotnet build PipelineRunner/PipelineRunner.csproj`; xUnit tests under `tests/PointCloudPipeline.Tests`; Python `py_compile`; checkpoint restore probe before observation; RandLA official-style observation smoke for `office_1` plus one configurable second representative room; worker-contract official-style scene prediction smoke; pipeline run with worker available; pipeline run with worker unavailable  
 **Target Platform**: Local Windows workstation with .NET SDK and Miniconda  
 **Project Type**: Mixed deterministic C# pipeline plus local Python sidecar and offline observation scripts  
 **Performance Goals**: One scene-level learned request per classified run; per-segment aggregation over all reduced-scene segments; no manual steps required after artifacts exist; fallback run completes when learned inference is unavailable  
-**Constraints**: Offline-safe operation; no cloud services; no model retraining; final classification remains per existing segment; learned predictions never bypass deterministic validation; generated observation outputs remain disposable  
+**Constraints**: Offline-safe operation; no cloud services; no model retraining; final classification remains per existing segment; learned predictions never bypass deterministic validation; runtime TF1 worker predictions must use official-style S3DIS 0.04m subcloud inference and deterministic voxel-membership projection rather than the legacy raw multi-block diagnostic path; generated observation outputs remain disposable  
 **Scale/Scope**: `office_1` plus one configurable second representative S3DIS-style room for observation; reduced-scene bundles sized by existing density reduction and `randla_max_points_per_pass`; all segments produced by region growing in a classified run
 
 ## Constitution Check
@@ -111,7 +111,7 @@ Research is captured in [research.md](./research.md). Key decisions:
 - Restore deterministic beam and column geometric classifier rules so learned beam/column evidence can be fused with explicit geometric support checks and geometric segment boundaries.
 - Preserve raw RandLA furniture categories in learned provenance while keeping final project labels conservative (`Clutter` or `ReviewRequired`) until furniture labels are explicitly added.
 - Add board completion as a deterministic post-fusion refinement: raw RandLA `board` evidence can seed a rectangular wall-mounted region, and geometry fills gaps or incomplete board extents for review.
-- Keep official-style S3DIS observation separate from the runtime sidecar contract.
+- Reuse official-style S3DIS preprocessing and deterministic voxel-membership projection inside the runtime sidecar contract so worker point boundaries match the sharp standalone observation path without nearest-centroid cross-surface blur.
 - Require `office_1` as the fixed observation baseline plus one configurable second representative room before fusion authority is finalized.
 - Require explicit `--room-id` and `--observation-role` arguments for RandLA-only observation commands.
 - Create a dedicated xUnit .NET test project for classifier, fusion, artifact, and pipeline fallback behavior.
@@ -134,6 +134,8 @@ Use `ml/randla_official_s3dis_observe.py` to produce RandLA-only room observatio
 ### Track B: Segment Evidence Aggregation
 
 Extend `RandLaSegmentAggregator` so every segment receives a learned evidence summary even when rejected. The summary must include coverage, winning raw class, mapped label, vote ratio, mean confidence, top competing classes, checkpoint identity, and status. Aggregation uses reduced-scene points with existing `ReducedPointSegmentAssignments`.
+
+The worker-side `custom_tf1_xyzrgb_bridge` must produce those point predictions via the official-style S3DIS loop: build a 0.04m subcloud from the RGB scene bundle, run the official spatial sampling/voting graph, then project predictions back to every requested worker scene point through the original point-to-voxel membership. The older raw multi-block bridge remains useful for diagnostics, but it is not the default source for production fusion boundaries.
 
 ### Track C: Geometry Plausibility Gate
 

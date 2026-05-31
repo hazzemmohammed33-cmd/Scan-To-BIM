@@ -219,7 +219,8 @@ def _initialize_worker_state() -> None:
         if backend == "custom_tf1_xyzrgb_bridge":
             _health_detail = (
                 "validated TensorFlow checkpoint bundle; custom TF1 XYZRGB bridge is selected and "
-                "expects an RGB-backed scene bundle before request-time offline multi-block inference"
+                "uses official-style S3DIS 0.04m subcloud inference with deterministic "
+                "voxel-membership projection back to scene points"
             )
         else:
             _health_detail = (
@@ -393,42 +394,51 @@ def _run_custom_tf1_xyzrgb_bridge(
     workdir = _custom_bridge_workdir(scene_dir)
 
     checkpoint_path = _checkpoint_bundle.root / _checkpoint_bundle.area / _checkpoint_bundle.snapshot
-    merged_phase4_outputs = workdir / "worker_multiblock_phase4_outputs.npz"
-    run_summary_json = workdir / "worker_multiblock_run_summary.json"
-    scene_prediction_json = workdir / "worker_scene_prediction.json"
-    scene_summary_json = workdir / "worker_scene_summary.json"
+    output_dir = workdir / "official_s3dis"
+    scene_prediction_json = workdir / "worker_official_s3dis_scene_prediction.json"
+    scene_summary_json = workdir / "worker_official_s3dis_scene_summary.json"
 
     command = _build_tf1_bridge_command(conda_exe, tf1_env)
     command.extend(
         [
             "-m",
-            "ml.randla_multiblock_room_infer",
+            "ml.randla_official_s3dis_observe",
             "--input-room",
             str(room_txt_path),
+            "--room-id",
+            scene_dir.name,
+            "--observation-role",
+            "worker_scene",
             "--checkpoint",
             str(checkpoint_path),
+            "--output-dir",
+            str(output_dir),
             "--label-space",
             label_space,
-            "--merged-phase4-outputs",
-            str(merged_phase4_outputs),
-            "--run-summary-json",
-            str(run_summary_json),
             "--scene-prediction-json",
             str(scene_prediction_json),
             "--scene-summary-json",
             str(scene_summary_json),
-            "--profile",
-            profile,
         ]
     )
+
+    ignored_overrides: List[str] = []
     if coverage_target is not None:
-        command.extend(["--coverage-target", str(coverage_target)])
+        ignored_overrides.append(MULTIBLOCK_COVERAGE_TARGET_ENV)
     if max_blocks is not None:
-        command.extend(["--max-blocks", str(max_blocks)])
+        ignored_overrides.append(MULTIBLOCK_MAX_BLOCKS_ENV)
     if center_voxel_size is not None:
-        command.extend(["--center-voxel-size", str(center_voxel_size)])
+        ignored_overrides.append(MULTIBLOCK_CENTER_VOXEL_SIZE_ENV)
     if min_new_points is not None:
-        command.extend(["--min-new-points", str(min_new_points)])
+        ignored_overrides.append(MULTIBLOCK_MIN_NEW_POINTS_ENV)
+    if profile != DEFAULT_MULTIBLOCK_PROFILE:
+        ignored_overrides.append(MULTIBLOCK_PROFILE_ENV)
+    if ignored_overrides:
+        print(
+            "official-style S3DIS worker ignores legacy multiblock overrides: "
+            + ", ".join(ignored_overrides),
+            file=sys.stderr,
+        )
 
     try:
         result = subprocess.run(
