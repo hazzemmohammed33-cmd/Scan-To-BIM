@@ -81,6 +81,12 @@ If `plausible=false`, learned evidence cannot choose the final label.
 
 ## Observed Category Policies
 
+### S3DIS Architectural Openings
+
+- Raw S3DIS `window` evidence maps to project `Window`.
+- Raw S3DIS `door` evidence maps to project `Door`.
+- Door and window raw evidence must not be silently collapsed to `Clutter`.
+
 ### Board
 
 - Raw S3DIS `board` evidence must be preserved as learned provenance.
@@ -93,6 +99,7 @@ If `plausible=false`, learned evidence cannot choose the final label.
 - Beam and column must be available as deterministic geometric classifier labels.
 - Raw RandLA beam/column evidence can support final labels only after threshold and geometry plausibility gates pass.
 - Geometric segment boundaries control final extents when RandLA boundaries bleed into adjacent walls, ceilings, or clutter.
+- In integrated runs where learned predictions are available, geometry-only `Beam` or `Column` labels must be routed to `ReviewRequired` unless accepted RandLA evidence supports the same structural label.
 
 ### Furniture
 
@@ -103,8 +110,10 @@ If `plausible=false`, learned evidence cannot choose the final label.
 ### Window
 
 - Accepted RandLA `window` evidence overrides wall-like geometric labels (`Wall`, `WallCandidate`, `FinishSurface`, `FinishSurfaceCandidate`) when the deterministic window plausibility gate passes.
-- A geometry-only `Window` segment may remain `Window` when it is within the configured window-neighborhood distance of an accepted RandLA `window` segment.
-- When learned window anchors exist, isolated geometry-only `Window` segments are routed to `ReviewRequired` for manual inspection.
+- RandLA `Window` evidence is authoritative for the same segment when coverage and mean confidence pass. This includes accepted `Window` votes and strong soft `Window` votes that fall slightly below the final winning-vote override threshold.
+- A geometry-only `Window` segment may remain `Window` when it is within the configured window-neighborhood distance of RandLA `window` evidence.
+- Non-window wall/finish/clutter/review fragments must not be promoted to `Window` by proximity alone.
+- When learned window anchors exist, isolated geometry-only `Window` segments are routed to `Clutter`.
 
 ## Final Classification Outcomes
 
@@ -113,8 +122,10 @@ Allowed outcomes:
 - `learned_and_geometry_agree`
 - `learned_accepted_after_geometry_check`
 - `learned_window_overrides_geometry_wall`
+- `randla_window_authority`
 - `geometry_window_near_learned_window`
 - `geometry_window_without_learned_neighbor`
+- `geometry_structural_without_learned_support`
 - `geometry_fallback`
 - `degraded_learned_unavailable`
 - `invalid_learned_evidence`

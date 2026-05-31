@@ -13,6 +13,7 @@ Initial learned-evidence defaults:
 | `randla_min_coverage_ratio` | `0.50` |
 | `randla_min_winning_vote_ratio` | `0.60` |
 | `randla_min_mean_confidence` | `0.70` |
+| `randla_request_timeout_seconds` | `180` |
 
 ## Precedence
 
@@ -39,6 +40,7 @@ Implementation is not complete until these sources agree or explicitly document 
 
 - Thresholds must be finite floats in `[0, 1]`.
 - CLI parsing must reject invalid threshold values.
+- Request timeout must be a positive integer number of seconds.
 - xUnit tests must cover built-in defaults, config override precedence, CLI override precedence, and invalid threshold rejection.
 - Runtime logs or artifacts must expose effective values for each run.
 - If examples intentionally override defaults, the example must state why and what artifact impact is expected.

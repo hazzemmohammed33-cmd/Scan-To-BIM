@@ -13,6 +13,7 @@ public sealed class PipelineConfigTests
         Assert.Equal(0.50f, config.MinimumCoverageRatio);
         Assert.Equal(0.60f, config.MinimumWinningVoteRatio);
         Assert.Equal(0.70f, config.MinimumMeanConfidence);
+        Assert.Equal(180, config.RequestTimeoutSeconds);
     }
 
     [Fact]

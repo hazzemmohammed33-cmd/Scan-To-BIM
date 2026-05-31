@@ -108,6 +108,7 @@ The current 007 fusion defaults are:
 - coverage ratio: `0.50`
 - winning vote ratio: `0.60`
 - mean confidence: `0.70`
+- RandLA request timeout: `180s`
 
 Learned evidence can control the final label only when all configured thresholds
 pass:
@@ -119,10 +120,19 @@ pass:
 - deterministic geometry plausibility passes for the learned label
 
 Rejected or missing learned evidence falls back to `RuleBasedSegmentClassifier`.
+For the active S3DIS 13-class RandLA label space, architectural openings are
+first-class project labels: raw `window` maps to `Window`, and raw `door` maps
+to `Door`. Furniture and board raw classes remain preserved in learned evidence
+columns and observation summaries, while their final project labels stay
+`Clutter` or review-oriented until downstream BIM handoff owns those categories.
 Beam and column labels are fused from both RandLA evidence and deterministic
 geometry: RandLA may supply the semantic vote, but beam/column acceptance still
 requires explicit geometry plausibility, and final extents remain the existing
-geometric segment boundaries instead of raw RandLA point bleed. Raw RandLA
+geometric segment boundaries instead of raw RandLA point bleed. In integrated
+RandLA runs, geometry-only `Beam` or `Column` labels are routed to
+`ReviewRequired` unless accepted RandLA evidence supports the same structural
+label, preventing inaccurate rule-only structural detections from becoming final
+output. Raw RandLA
 `board` evidence is handled as a special review path: when it is confident and
 the segment is a plausible wall-mounted rectangle, geometry records a
 `board_completed_for_review` outcome with deterministic extents while keeping
@@ -130,10 +140,16 @@ the final label reviewable. Window fusion gives accepted RandLA `window`
 evidence priority over wall-like geometric labels (`Wall`, `WallCandidate`,
 `FinishSurface`, `FinishSurfaceCandidate`) when the deterministic window
 plausibility gate passes. It also gives geometric window fragments a
-neighborhood rule: when learned inference has accepted a nearby RandLA window
-anchor, a geometric window fragment may remain `Window` even if that fragment's
-own learned vote is missing or below threshold; isolated geometry-only windows
-are routed to `ReviewRequired` when learned window anchors exist.
+neighborhood rule: when learned inference has nearby RandLA window evidence, a
+geometric window fragment may remain `Window` even if that fragment's own
+learned vote is missing or below threshold. Window evidence includes accepted
+`Window` votes and strong soft `Window` votes that pass coverage and
+mean-confidence gates while falling slightly below the final winning-vote
+threshold; isolated geometry-only windows are routed to `Clutter` when learned
+window anchors exist. Non-window wall/finish/clutter/review fragments are not
+promoted to `Window` by proximity alone; window expansion must come from direct
+RandLA `Window` evidence on the same segment or from a geometric `Window`
+fragment near RandLA window evidence.
 Final segment records now keep:
 
 - `source`

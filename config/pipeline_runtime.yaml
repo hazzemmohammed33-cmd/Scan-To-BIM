@@ -17,7 +17,7 @@ classification:
   bimnet_endpoint: http://localhost:8000/predict_randla
   randla_endpoint: http://localhost:8000/predict_randla
   randla_label_space: s3dis13
-  randla_request_timeout_seconds: 30
+  randla_request_timeout_seconds: 180
   randla_max_points_per_pass: 120000
   randla_min_coverage_ratio: 0.50
   randla_min_winning_vote_ratio: 0.60

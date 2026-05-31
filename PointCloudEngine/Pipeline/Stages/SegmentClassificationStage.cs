@@ -157,9 +157,12 @@ namespace PointCloudEngine.Pipeline.Stages
         {
             var results = new List<SegmentClassification>(context.SegmentFeatures!.Count);
             Dictionary<int, RandLaSegmentVote>? votesBySegment = votes?.ToDictionary(v => v.SegmentIndex, v => v);
-            IReadOnlyList<SegmentFeatures> acceptedRandLaWindowAnchors = BuildAcceptedRandLaWindowAnchors(
+            IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors = BuildRandLaWindowEvidenceAnchors(
                 context.SegmentFeatures!,
-                votes);
+                votes,
+                context.Config.RandLa.MinimumCoverageRatio,
+                context.Config.RandLa.MinimumMeanConfidence,
+                context.Config.RandLa.MinimumWinningVoteRatio);
 
             foreach (SegmentFeatures feature in context.SegmentFeatures)
             {
@@ -195,6 +198,42 @@ namespace PointCloudEngine.Pipeline.Stages
                             CheckpointArea = prediction?.CheckpointArea,
                             CheckpointSnapshot = prediction?.CheckpointSnapshot,
                             EvidenceSummary = $"board completion: {boardEvidence.CompletionReason}; filled_gap_ratio={boardEvidence.FilledGapRatio:F2}; extent=[{boardEvidence.RectangularExtent.MinX:F3},{boardEvidence.RectangularExtent.MinY:F3},{boardEvidence.RectangularExtent.MinZ:F3}]..[{boardEvidence.RectangularExtent.MaxX:F3},{boardEvidence.RectangularExtent.MaxY:F3},{boardEvidence.RectangularExtent.MaxZ:F3}]"
+                        });
+                        continue;
+                    }
+
+                    if (vote.WinningLabel.Value == SegmentLabel.Window)
+                    {
+                        bool agreesWithGeometry = tierB.Label == SegmentLabel.Window;
+                        bool windowOverridesWallLikeGeometry = IsWallLikeGeometry(tierB.Label);
+                        RandLaGeometryPlausibilityResult windowPlausibility =
+                            RandLaGeometryPlausibility.Evaluate(SegmentLabel.Window, feature);
+                        results.Add(new SegmentClassification
+                        {
+                            SegmentIndex = feature.SegmentIndex,
+                            Label = SegmentLabel.Window,
+                            Confidence = vote.MeanConfidence,
+                            Source = "randla",
+                            FusionOutcome = windowOverridesWallLikeGeometry
+                                ? "learned_window_overrides_geometry_wall"
+                                : agreesWithGeometry
+                                ? "learned_and_geometry_agree"
+                                : "randla_window_authority",
+                            LearnedEvidenceStatus = vote.Status,
+                            LearnedCoverageRatio = vote.CoverageRatio,
+                            LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                            LearnedMeanConfidence = vote.MeanConfidence,
+                            LearnedWinningRawClassId = vote.WinningRawClassId,
+                            LearnedWinningRawClassName = vote.WinningRawClassName,
+                            LearnedMappedLabel = vote.WinningLabel,
+                            LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                            GeometryPlausibilityStatus = windowPlausibility.IsPlausible
+                                ? windowPlausibility.Status
+                                : "randla_window_authority",
+                            RandLaLabelSpace = prediction?.LabelSpace,
+                            CheckpointArea = prediction?.CheckpointArea,
+                            CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                            EvidenceSummary = $"randla window authority: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
                         });
                         continue;
                     }
@@ -259,15 +298,79 @@ namespace PointCloudEngine.Pipeline.Stages
                 }
 
                 if (prediction != null &&
-                    tierB.Label == SegmentLabel.Window &&
+                    fallbackVote != null &&
+                    IsStrongRandLaWindowEvidence(
+                        fallbackVote,
+                        context.Config.RandLa.MinimumCoverageRatio,
+                        context.Config.RandLa.MinimumMeanConfidence,
+                        context.Config.RandLa.MinimumWinningVoteRatio))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.Window,
+                        Confidence = fallbackVote.MeanConfidence,
+                        Source = "randla",
+                        FusionOutcome = "randla_window_authority",
+                        LearnedEvidenceStatus = fallbackVote.Status,
+                        LearnedCoverageRatio = fallbackVote.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote.TopCompetingClasses,
+                        GeometryPlausibilityStatus = "randla_window_authority",
+                        FallbackReason = fallbackReason,
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = $"randla window authority below final override vote: coverage={fallbackVote.CoverageRatio:F2}; vote_ratio={fallbackVote.WinningVoteRatio:F2}; mean_confidence={fallbackVote.MeanConfidence:F2}; mapped_points={fallbackVote.MappedPredictionCount}/{fallbackVote.SegmentPointCount}"
+                    });
+                    continue;
+                }
+
+                if (prediction != null &&
                     votesBySegment != null &&
-                    acceptedRandLaWindowAnchors.Count > 0 &&
-                    !IsNearAcceptedRandLaWindow(feature, acceptedRandLaWindowAnchors, thresholds))
+                    IsGeometryOnlyStructuralLabel(tierB.Label))
                 {
                     results.Add(new SegmentClassification
                     {
                         SegmentIndex = tierB.SegmentIndex,
                         Label = SegmentLabel.ReviewRequired,
+                        Confidence = Math.Min(tierB.Confidence, 0.58f),
+                        Source = "fusion",
+                        FusionOutcome = "geometry_structural_without_learned_support",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
+                            ? null
+                            : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
+                        FallbackReason = "geometry-only beam/column is not supported by accepted RandLA evidence",
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = $"structural review: geometric {tierB.Label} requires accepted RandLA beam/column support"
+                    });
+                    continue;
+                }
+
+                if (prediction != null &&
+                    tierB.Label == SegmentLabel.Window &&
+                    votesBySegment != null &&
+                    randLaWindowEvidenceAnchors.Count > 0 &&
+                    !IsNearRandLaWindowEvidence(feature, randLaWindowEvidenceAnchors, thresholds))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.Clutter,
                         Confidence = Math.Min(tierB.Confidence, 0.58f),
                         Source = "fusion",
                         FusionOutcome = "geometry_window_without_learned_neighbor",
@@ -282,11 +385,11 @@ namespace PointCloudEngine.Pipeline.Stages
                         GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
                             ? null
                             : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
-                        FallbackReason = "geometry-only window is isolated from accepted RandLA window evidence",
+                        FallbackReason = "geometry-only window is isolated from RandLA window evidence",
                         RandLaLabelSpace = prediction.LabelSpace,
                         CheckpointArea = prediction.CheckpointArea,
                         CheckpointSnapshot = prediction.CheckpointSnapshot,
-                        EvidenceSummary = $"window review: no accepted RandLA window within {WindowNeighborhoodDistance(thresholds):F2}m"
+                        EvidenceSummary = $"window rejected: no RandLA window evidence within {WindowNeighborhoodDistance(thresholds):F2}m"
                     });
                     continue;
                 }
@@ -294,8 +397,8 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (prediction != null &&
                     tierB.Label == SegmentLabel.Window &&
                     votesBySegment != null &&
-                    acceptedRandLaWindowAnchors.Count > 0 &&
-                    IsNearAcceptedRandLaWindow(feature, acceptedRandLaWindowAnchors, thresholds))
+                    randLaWindowEvidenceAnchors.Count > 0 &&
+                    IsNearRandLaWindowEvidence(feature, randLaWindowEvidenceAnchors, thresholds))
                 {
                     results.Add(new SegmentClassification
                     {
@@ -319,7 +422,7 @@ namespace PointCloudEngine.Pipeline.Stages
                         RandLaLabelSpace = prediction.LabelSpace,
                         CheckpointArea = prediction.CheckpointArea,
                         CheckpointSnapshot = prediction.CheckpointSnapshot,
-                        EvidenceSummary = $"geometry window retained: accepted RandLA window neighbor within {WindowNeighborhoodDistance(thresholds):F2}m"
+                        EvidenceSummary = $"geometry window retained: RandLA window evidence neighbor within {WindowNeighborhoodDistance(thresholds):F2}m"
                     });
                     continue;
                 }
@@ -359,18 +462,30 @@ namespace PointCloudEngine.Pipeline.Stages
             label == SegmentLabel.FinishSurface ||
             label == SegmentLabel.FinishSurfaceCandidate;
 
-        private static IReadOnlyList<SegmentFeatures> BuildAcceptedRandLaWindowAnchors(
+        private static bool IsGeometryOnlyStructuralLabel(SegmentLabel label) =>
+            label == SegmentLabel.Beam ||
+            label == SegmentLabel.Column;
+
+        private static IReadOnlyList<SegmentFeatures> BuildRandLaWindowEvidenceAnchors(
             IReadOnlyList<SegmentFeatures> features,
-            IReadOnlyList<RandLaSegmentVote>? votes)
+            IReadOnlyList<RandLaSegmentVote>? votes,
+            float minimumCoverageRatio,
+            float minimumMeanConfidence,
+            float minimumWinningVoteRatio)
         {
             if (votes == null)
             {
                 return Array.Empty<SegmentFeatures>();
             }
 
+            float softVoteRatio = Math.Min(minimumWinningVoteRatio, 0.45f);
             var featureByIndex = features.ToDictionary(feature => feature.SegmentIndex, feature => feature);
             return votes
-                .Where(vote => vote.Accepted && vote.WinningLabel == SegmentLabel.Window)
+                .Where(vote =>
+                    vote.WinningLabel == SegmentLabel.Window &&
+                    vote.CoverageRatio >= minimumCoverageRatio &&
+                    vote.MeanConfidence >= minimumMeanConfidence &&
+                    vote.WinningVoteRatio >= softVoteRatio)
                 .Select(vote => featureByIndex.TryGetValue(vote.SegmentIndex, out SegmentFeatures? feature)
                     ? feature
                     : null)
@@ -379,13 +494,26 @@ namespace PointCloudEngine.Pipeline.Stages
                 .ToArray();
         }
 
-        private static bool IsNearAcceptedRandLaWindow(
+        private static bool IsStrongRandLaWindowEvidence(
+            RandLaSegmentVote vote,
+            float minimumCoverageRatio,
+            float minimumMeanConfidence,
+            float minimumWinningVoteRatio)
+        {
+            float softVoteRatio = Math.Min(minimumWinningVoteRatio, 0.45f);
+            return vote.WinningLabel == SegmentLabel.Window &&
+                   vote.CoverageRatio >= minimumCoverageRatio &&
+                   vote.MeanConfidence >= minimumMeanConfidence &&
+                   vote.WinningVoteRatio >= softVoteRatio;
+        }
+
+        private static bool IsNearRandLaWindowEvidence(
             SegmentFeatures feature,
-            IReadOnlyList<SegmentFeatures> acceptedRandLaWindowAnchors,
+            IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors,
             TierBThresholds thresholds)
         {
             float maxDistance = WindowNeighborhoodDistance(thresholds);
-            foreach (SegmentFeatures anchor in acceptedRandLaWindowAnchors)
+            foreach (SegmentFeatures anchor in randLaWindowEvidenceAnchors)
             {
                 if (anchor.SegmentIndex == feature.SegmentIndex)
                 {

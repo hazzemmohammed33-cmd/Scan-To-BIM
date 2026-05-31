@@ -37,7 +37,9 @@ namespace PointCloudEngine.Classification
                 2 => Assign(SegmentLabel.Wall, out label),
                 3 => Assign(SegmentLabel.Beam, out label),
                 4 => Assign(SegmentLabel.Column, out label),
-                5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 => Assign(SegmentLabel.Clutter, out label),
+                5 => Assign(SegmentLabel.Window, out label),
+                6 => Assign(SegmentLabel.Door, out label),
+                7 or 8 or 9 or 10 or 11 or 12 => Assign(SegmentLabel.Clutter, out label),
                 _ => AssignUnknown(out label)
             };
         }

@@ -311,8 +311,8 @@ The expected TensorFlow version is `1.15.0`. CUDA warnings are acceptable on CPU
 | 2 | wall | wall |
 | 3 | beam | beam |
 | 4 | column | column |
-| 5 | window | clutter |
-| 6 | door | clutter |
+| 5 | window | window |
+| 6 | door | door |
 | 7 | table | clutter |
 | 8 | chair | clutter |
 | 9 | sofa | clutter |

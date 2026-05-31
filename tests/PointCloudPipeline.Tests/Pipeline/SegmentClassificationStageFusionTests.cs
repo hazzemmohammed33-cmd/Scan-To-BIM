@@ -75,8 +75,101 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal(SegmentLabel.Window, results[1].Label);
         Assert.Equal("fusion", results[1].Source);
         Assert.Equal("geometry_window_near_learned_window", results[1].FusionOutcome);
-        Assert.Equal(SegmentLabel.ReviewRequired, results[2].Label);
+        Assert.Equal(SegmentLabel.Clutter, results[2].Label);
         Assert.Equal("geometry_window_without_learned_neighbor", results[2].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RoutesGeometryWindowFarFromSoftRandLaWindowEvidenceToClutter()
+    {
+        SegmentFeatures softRandLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures farGeometryWindow = DoorImplausibleWindowFeature(1, 4.0f);
+
+        var context = Context(softRandLaWindow, farGeometryWindow);
+        Dictionary<int, SegmentClassification> tierB = TierBWindowClassifications(softRandLaWindow, farGeometryWindow);
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            BelowVoteWindowVote(0),
+            AcceptedDoorVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.Window, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("randla_window_authority", results[0].FusionOutcome);
+        Assert.Equal(SegmentLabel.Clutter, results[1].Label);
+        Assert.Equal("geometry_window_without_learned_neighbor", results[1].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_DoesNotPromoteThinFragmentsWithoutDirectWindowEvidence()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures thinFrame = ThinWindowFrameFeature(1, xOffset: 0.04f, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, thinFrame);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(thinFrame, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction();
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.FinishSurfaceCandidate, results[1].Label);
+        Assert.Equal("tier_b", results[1].Source);
+        Assert.Equal("geometry_fallback", results[1].FusionOutcome);
+    }
+
+    [Theory]
+    [InlineData(SegmentLabel.Beam)]
+    [InlineData(SegmentLabel.Column)]
+    public void BuildFinalClassifications_RoutesGeometryOnlyBeamAndColumnToReviewWhenRandLaDoesNotSupportThem(SegmentLabel geometricLabel)
+    {
+        SegmentFeatures feature = StructuralFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            new SegmentClassification
+            {
+                SegmentIndex = feature.SegmentIndex,
+                Label = geometricLabel,
+                Confidence = 0.74f,
+                Source = "geometric_rule"
+            });
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            UnavailableVote(0)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.ReviewRequired, results[0].Label);
+        Assert.Equal("fusion", results[0].Source);
+        Assert.Equal("geometry_structural_without_learned_support", results[0].FusionOutcome);
+        Assert.Equal("geometry-only beam/column is not supported by accepted RandLA evidence", results[0].FallbackReason);
     }
 
     private static IReadOnlyList<SegmentClassification> BuildFinal(
@@ -132,6 +225,14 @@ public sealed class SegmentClassificationStageFusionTests
         return bySegment;
     }
 
+    private static SegmentClassification Classification(SegmentFeatures feature, SegmentLabel label) => new()
+    {
+        SegmentIndex = feature.SegmentIndex,
+        Label = label,
+        Confidence = 0.66f,
+        Source = "geometric_rule"
+    };
+
     private static RandLaScenePrediction Prediction(int pointCount = 3) => new()
     {
         LabelSpace = "s3dis13",
@@ -167,6 +268,45 @@ public sealed class SegmentClassificationStageFusionTests
         RejectionReason = "no learned predictions matched segment points"
     };
 
+    private static RandLaSegmentVote BelowVoteWindowVote(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        SegmentPointCount = 100,
+        MatchedPredictionCount = 90,
+        MappedPredictionCount = 90,
+        CoverageRatio = 0.90f,
+        WinningRawClassId = 5,
+        WinningRawClassName = "window",
+        WinningLabel = SegmentLabel.Window,
+        WinningVoteRatio = 0.50f,
+        MeanConfidence = 0.86f,
+        LabelSpace = "s3dis13",
+        CheckpointArea = "Area_1",
+        CheckpointSnapshot = "snap-26001",
+        Status = "below_threshold",
+        Accepted = false,
+        RejectionReason = "winning vote ratio 0.50 below 0.60"
+    };
+
+    private static RandLaSegmentVote AcceptedDoorVote(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        SegmentPointCount = 100,
+        MatchedPredictionCount = 100,
+        MappedPredictionCount = 100,
+        CoverageRatio = 1.0f,
+        WinningRawClassId = 6,
+        WinningRawClassName = "door",
+        WinningLabel = SegmentLabel.Door,
+        WinningVoteRatio = 1.0f,
+        MeanConfidence = 0.96f,
+        LabelSpace = "s3dis13",
+        CheckpointArea = "Area_1",
+        CheckpointSnapshot = "snap-26001",
+        Status = "accepted",
+        Accepted = true
+    };
+
     private static SegmentFeatures WindowFeature(int segmentIndex, float xOffset) => new()
     {
         SegmentIndex = segmentIndex,
@@ -184,5 +324,63 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 0.05f,
         SizeY = 0.8f,
         SizeZ = 0.9f
+    };
+
+    private static SegmentFeatures DoorImplausibleWindowFeature(int segmentIndex, float xOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.75f,
+        Verticality = 0.8f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.6f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.05f,
+        MinY = 0.0f,
+        MaxY = 0.8f,
+        MinZ = 0.9f,
+        MaxZ = 1.6f,
+        SizeX = 0.05f,
+        SizeY = 0.8f,
+        SizeZ = 0.7f
+    };
+
+    private static SegmentFeatures ThinWindowFrameFeature(int segmentIndex, float xOffset, float yOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 60,
+        Planarity = 0.6f,
+        Verticality = 0.75f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.18f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.04f,
+        MinY = yOffset,
+        MaxY = yOffset + 0.12f,
+        MinZ = 0.8f,
+        MaxZ = 1.7f,
+        SizeX = 0.04f,
+        SizeY = 0.12f,
+        SizeZ = 0.9f
+    };
+
+    private static SegmentFeatures StructuralFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.7f,
+        Linearity = 0.6f,
+        Verticality = 0.7f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.8f,
+        MinX = 0.0f,
+        MaxX = 0.35f,
+        MinY = 0.0f,
+        MaxY = 2.0f,
+        MinZ = 0.4f,
+        MaxZ = 2.8f,
+        SizeX = 0.35f,
+        SizeY = 2.0f,
+        SizeZ = 2.4f
     };
 }

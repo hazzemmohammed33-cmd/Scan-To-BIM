@@ -150,7 +150,7 @@ namespace PointCloudEngine.Pipeline
             ExportMode exportMode = ExportMode.Ifc;
             float tierAConfidenceThreshold = 0.75f;
             string randLaLabelSpace = "s3dis13";
-            int randLaRequestTimeoutSeconds = 30;
+            int randLaRequestTimeoutSeconds = 180;
             int randLaMaxPointsPerPass = 120000;
             float randLaMinCoverageRatio = 0.50f;
             float randLaMinWinningVoteRatio = 0.60f;
@@ -1612,7 +1612,7 @@ namespace PointCloudEngine.Pipeline
     public sealed class RandLaInferenceConfig
     {
         public string LabelSpace { get; init; } = "s3dis13";
-        public int RequestTimeoutSeconds { get; init; } = 30;
+        public int RequestTimeoutSeconds { get; init; } = 180;
         public int MaxPointsPerPass { get; init; } = 120000;
         public float MinimumCoverageRatio { get; init; } = 0.50f;
         public float MinimumWinningVoteRatio { get; init; } = 0.60f;
