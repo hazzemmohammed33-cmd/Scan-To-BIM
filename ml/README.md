@@ -329,11 +329,10 @@ Current runtime behavior:
 - preserves the scene-level point-order contract expected by `SegmentClassificationStage`
 - supports both `experimental_geometry_bridge` and `custom_tf1_xyzrgb_bridge`
 - accepts RGB-backed scene bundles from the C# export path for the custom TF1 bridge
-- runs the custom TF1 backend through the official-style S3DIS preprocessing loop:
-  0.04m subcloud inference, official spatial sampling/voting, and deterministic
-  voxel-membership projection back to every requested worker scene point. This
-  avoids nearest-centroid label hops across thin adjacent surfaces during
-  full-cloud visualization and worker payload generation.
+- runs the custom TF1 backend through the 006-compatible custom multi-block
+  bridge (`ml.randla_multiblock_room_infer`) against the RGB-backed scene bundle.
+  The default query order is distance-sorted (`--query-order distance`) to match
+  the validated 006 runtime before any geometry/fusion comparison is accepted.
 - the C# handoff now requires one schema-compatible prediction for every
   requested reduced-scene point before learned evidence is available for
   segment fusion. Partial worker coverage is rejected with explicit degraded
@@ -523,6 +522,7 @@ C:\Users\KTS\miniconda3\Scripts\conda.exe run -n randla-tf1 python .\ml\randla_m
   --scene-prediction-json ".\ml\artifacts\office_1_multiblock_scene_prediction.json" `
   --scene-summary-json ".\ml\artifacts\office_1_multiblock_scene_summary.json" `
   --profile balanced `
+  --query-order distance `
   --pretty
 ```
 

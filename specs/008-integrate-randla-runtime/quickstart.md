@@ -44,6 +44,22 @@ Health must be paired with a compatible prediction route before the pipeline tre
 
 Use reduced-scene semantic output as the primary review artifact. Full-room projection is optional.
 
+For the first 006-compatibility gate, isolate from any stale worker already
+running on `8000` by using a fresh endpoint port:
+
+```powershell
+dotnet run --project PipelineRunner -- "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_5\office_5.txt" 0.02 --input-format txt --run-segment-classification true --output-dir "D:\ITI\PCO project\PointCloudPipeline\.tmp\006_exact_runtime_in_008\office_5" --scan-quality-thresholds ".\config\scan_quality_thresholds_evaluation.yaml" --randla-endpoint "http://127.0.0.1:8002/predict_randla" --randla-min-vote 0.70
+```
+
+Expected worker-side proof:
+
+- `office_5_scene_bundle/_randla_custom_bridge/worker_multiblock_run_summary.json`
+  records `query_order: "distance"` and
+  `compatibility.matches_006_multiblock_order: true`.
+- `office_5_scene_bundle/_randla_custom_bridge/worker_scene_summary.json`
+  records `coverage_ratio: 1.0`.
+- Primary review artifact: `office_5_semantic_labels.xyz`.
+
 ```powershell
 dotnet run --project PipelineRunner -- "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\office_1\office_1.txt" 0.02 --input-format txt --run-segment-classification true --output-dir "D:\ITI\PCO project\PointCloudPipeline\.tmp\008_runtime_migration\office_1" --scan-quality-thresholds ".\config\scan_quality_thresholds_evaluation.yaml" --randla-endpoint "http://127.0.0.1:8000/predict_randla" --randla-min-vote 0.70
 ```
@@ -57,7 +73,7 @@ Verified smoke output should include:
 - `RandLA response: predictions=<reduced point count>` with the same value as the run's reduced point count.
 - `learnedInferenceDegraded: false`.
 - `randLaFusion.multiblockCoverageTarget: 1`.
-- Primary review artifact: `<room>_semantic_candidates.xyz`.
+- Primary review artifact: `<room>_semantic_labels.xyz`.
 
 Implementation tasks must ensure the emitted run summaries show voxel `0.02`, coverage target `100%`, vote ratio `0.70`, endpoint, timeout, learned status, and fallback/degraded reason if applicable.
 

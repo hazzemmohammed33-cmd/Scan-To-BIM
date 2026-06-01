@@ -20,6 +20,17 @@ public sealed class PipelineRunnerSummaryTests
         Assert.Contains("learnedInferenceDegradedReason", source);
         Assert.Contains("randLaPredictionPointCount", source);
         Assert.Contains("endpoint", source);
+        Assert.Contains("launch port resolved from effective RandLA endpoint", source);
+    }
+
+    [Fact]
+    public void SegmentClassificationStage_Writes006CompatibleSemanticLabelsArtifact()
+    {
+        string source = File.ReadAllText(
+            FindRepositoryFile("PointCloudEngine", "Pipeline", "Stages", "SegmentClassificationStage.cs"));
+
+        Assert.Contains("semantic_labels.xyz", source);
+        Assert.DoesNotContain("semantic_candidates.xyz", source);
     }
 
     private static string FindRepositoryFile(params string[] relativeParts)

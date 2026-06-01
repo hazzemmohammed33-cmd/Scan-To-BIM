@@ -700,7 +700,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 return;
             }
 
-            string xyzPath = context.ResolveArtifactPath("semantic_candidates.xyz");
+            string xyzPath = context.ResolveArtifactPath("semantic_labels.xyz");
             SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
             context.Logger.Info($"  Saved semantic labels: {xyzPath}");
         }

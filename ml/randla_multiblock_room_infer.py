@@ -71,6 +71,7 @@ DEFAULT_MIN_NEW_POINTS = 1
 DEFAULT_PROFILE_NAME = "balanced"
 DEFAULT_PREPROCESS_MODE = "raw"
 DEFAULT_S3DIS_SUB_GRID_SIZE = 0.04
+DEFAULT_QUERY_ORDER = "distance"
 
 
 @dataclass(frozen=True)
@@ -181,13 +182,18 @@ def _query_block_indices(
     prepared: PreparedFeatureTensor,
     center_point_index: int,
     num_points: int,
+    query_order: str = DEFAULT_QUERY_ORDER,
 ) -> np.ndarray:
     center_point_absolute = prepared.absolute_xyz[center_point_index].astype(np.float64, copy=False)
     query_count = min(num_points, prepared.point_count)
     _, block_indices = room_tree.query(center_point_absolute, k=query_count)
     block_indices = np.asarray(block_indices, dtype=np.int64).reshape(-1)
     block_indices = _repeat_indices_to_length(block_indices, num_points)
-    return _deterministic_shuffle_indices(block_indices, center_point_index)
+    if query_order == "shuffled":
+        return _deterministic_shuffle_indices(block_indices, center_point_index)
+    if query_order != "distance":
+        raise ValueError("query_order must be one of: distance, shuffled.")
+    return block_indices.astype(np.int64, copy=False)
 
 
 def _build_candidate_blocks(
@@ -196,6 +202,7 @@ def _build_candidate_blocks(
     room_tree: Any,
     config: Phase3Config,
     voxel_size: float,
+    query_order: str = DEFAULT_QUERY_ORDER,
 ) -> list[CandidateBlock]:
     bbox_center_index = _choose_bbox_center_index(room, prepared)
     voxel_candidates = _build_voxel_candidate_indices(prepared, voxel_size)
@@ -212,7 +219,13 @@ def _build_candidate_blocks(
             continue
         seen_center_indices.add(center_point_index)
 
-        block_point_indices = _query_block_indices(room_tree, prepared, center_point_index, config.num_points)
+        block_point_indices = _query_block_indices(
+            room_tree,
+            prepared,
+            center_point_index,
+            config.num_points,
+            query_order=query_order,
+        )
         unique_point_indices = np.unique(block_point_indices)
         candidates.append(
             CandidateBlock(
@@ -306,9 +319,10 @@ def select_multiblock_hierarchies(
     max_blocks: int,
     coverage_target: float,
     min_new_points: int,
+    query_order: str = DEFAULT_QUERY_ORDER,
 ) -> tuple[list[SelectedBlock], dict[str, Any]]:
     room_tree = _build_tree(prepared.absolute_xyz)
-    candidates = _build_candidate_blocks(room, prepared, room_tree, config, voxel_size)
+    candidates = _build_candidate_blocks(room, prepared, room_tree, config, voxel_size, query_order=query_order)
     covered = np.zeros(room.point_count, dtype=bool)
     selected: list[SelectedBlock] = []
     remaining = list(candidates)
@@ -354,6 +368,7 @@ def select_multiblock_hierarchies(
         "max_blocks": max_blocks,
         "min_new_points": min_new_points,
         "voxel_size": voxel_size,
+        "query_order": query_order,
         "blocks": [
             {
                 "order": block.order,
@@ -540,6 +555,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--coverage-target", type=float, default=None)
     parser.add_argument("--min-new-points", type=int, default=None)
     parser.add_argument(
+        "--query-order",
+        choices=("distance", "shuffled"),
+        default=DEFAULT_QUERY_ORDER,
+        help=(
+            "Order for points returned by each KD-tree block query. 'distance' matches the "
+            "validated 006 custom bridge; 'shuffled' is experimental."
+        ),
+    )
+    parser.add_argument(
         "--preprocess-mode",
         choices=("raw", "s3dis_subsampled"),
         default=DEFAULT_PREPROCESS_MODE,
@@ -610,6 +634,7 @@ def main() -> int:
         max_blocks=int(profile_settings["max_blocks"]),
         coverage_target=float(profile_settings["coverage_target"]),
         min_new_points=int(profile_settings["min_new_points"]),
+        query_order=args.query_order,
     )
 
     probability_sum, vote_counts, inference_summary = _run_multiblock_inference(
@@ -644,6 +669,10 @@ def main() -> int:
         "inference_point_count": inference_room.point_count,
         "full_room_point_count": full_room.point_count,
         "projected_to_full_room": args.preprocess_mode == "s3dis_subsampled",
+    }
+    run_summary["compatibility"] = {
+        "query_order": args.query_order,
+        "matches_006_multiblock_order": args.query_order == "distance",
     }
     run_summary_path = _write_phase4_json(args.run_summary_json, run_summary)
 

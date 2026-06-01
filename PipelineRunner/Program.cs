@@ -453,10 +453,12 @@ namespace PipelineRunner
 
                 string condaEnv = context.Config.Sidecar.CondaEnvName;
                 string condaExecutable = context.Config.Sidecar.CondaExecutable;
-                int launchPort = context.Config.Sidecar.SidecarPort;
+                int launchPort = context.Config.RandLaEndpoint.Port > 0
+                    ? context.Config.RandLaEndpoint.Port
+                    : context.Config.Sidecar.SidecarPort;
                 string arguments =
                     $"run -n {condaEnv} uvicorn ml.randla_worker:app --host 127.0.0.1 --port {launchPort}";
-                log.Info($"RandLA worker launch port resolved from runtime config: {launchPort}");
+                log.Info($"RandLA worker launch port resolved from effective RandLA endpoint: {launchPort}");
 
                 try
                 {

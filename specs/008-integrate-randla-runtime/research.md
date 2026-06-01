@@ -74,6 +74,16 @@
 - `config/pipeline_runtime.yaml`: checked-in defaults for the 008 validation profile.
 - `execution/run_area_integration.ps1`: single-room and area-runner default consistency.
 
+### 006 Runtime Compatibility Correction
+
+After visual comparison against the final 006 run, the first validation gate is
+explicit 006 runtime parity before later official-style or geometry-fusion
+experiments. The active 008 worker path must therefore call
+`ml.randla_multiblock_room_infer`, not `ml.randla_official_s3dis_observe`, and
+the multi-block runner must use distance-sorted query blocks by default
+(`--query-order distance`). The primary reviewer artifact name is restored to
+`*_semantic_labels.xyz` for this compatibility path.
+
 ### Port As Documentation
 
 - `ml/README.md`: corrected runtime commands, reduced-scene primary review guidance, optional projection guidance, and nested checkout diagnosis.
