@@ -17,11 +17,11 @@
 
 **Purpose**: Freeze the active 008 planning context and build a migration inventory before code changes.
 
-- [ ] T001 Verify `.specify/feature.json` points to `specs/008-integrate-randla-runtime` before implementation starts.
-- [ ] T002 Verify commit `8e7d228` is present in local history with `git show --stat --oneline 8e7d228` and record the result in `specs/008-integrate-randla-runtime/research.md`.
-- [ ] T003 Generate a 006-to-008 migration inventory for `PipelineRunner/Program.cs`, `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`, `PointCloudEngine/Pipeline/PipelineConfig.cs`, `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`, `config/pipeline_runtime.yaml`, `ml/randla_multiblock_room_infer.py`, and `ml/README.md` in `specs/008-integrate-randla-runtime/research.md`.
-- [ ] T004 [P] Confirm `AGENTS.md` references `specs/008-integrate-randla-runtime/plan.md`.
-- [ ] T005 [P] Confirm generated `.tmp/`, checkpoint, TensorBoard, and nested RandLA checkout artifacts are not staged with `git status --short`.
+- [X] T001 Verify `.specify/feature.json` points to `specs/008-integrate-randla-runtime` before implementation starts.
+- [X] T002 Verify commit `8e7d228` is present in local history with `git show --stat --oneline 8e7d228` and record the result in `specs/008-integrate-randla-runtime/research.md`.
+- [X] T003 Generate a 006-to-008 migration inventory for `PipelineRunner/Program.cs`, `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`, `PointCloudEngine/Pipeline/PipelineConfig.cs`, `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`, `config/pipeline_runtime.yaml`, `ml/randla_multiblock_room_infer.py`, and `ml/README.md` in `specs/008-integrate-randla-runtime/research.md`.
+- [X] T004 [P] Confirm `AGENTS.md` references `specs/008-integrate-randla-runtime/plan.md`.
+- [X] T005 [P] Confirm generated `.tmp/`, checkpoint, TensorBoard, and nested RandLA checkout artifacts are not staged with `git status --short`.
 
 ---
 
@@ -31,13 +31,13 @@
 
 **CRITICAL**: No user story work should begin until this phase is complete.
 
-- [ ] T006 Add or update xUnit coverage for voxel, coverage target, vote, confidence, timeout, endpoint, and CLI-over-config precedence in `tests/PointCloudPipeline.Tests/Pipeline/PipelineConfigTests.cs`.
-- [ ] T007 Update built-in RandLA validation-profile defaults and validation rules in `PointCloudEngine/Pipeline/PipelineConfig.cs`.
-- [ ] T008 Update checked-in runtime defaults for voxel, coverage, vote, confidence, timeout, and endpoint guidance in `config/pipeline_runtime.yaml`.
-- [ ] T009 Update runner effective-setting reporting for voxel, coverage target, vote ratio, confidence, timeout, endpoint, backend, and projection status in `PipelineRunner/Program.cs`.
-- [ ] T010 [P] Add learned prediction completeness and point-identity validation tests in `tests/PointCloudPipeline.Tests/Classification/RandLaScenePredictionTests.cs`.
-- [ ] T011 Update learned prediction validation for full requested-point coverage, duplicate point identity rejection, confidence bounds, label-space compatibility, and checkpoint metadata in `PointCloudEngine/Classification/RandLaScenePrediction.cs`.
-- [ ] T012 Update worker availability checks so health alone is insufficient without a compatible `POST /predict_randla` route in `PipelineRunner/Program.cs` and `PointCloudEngine/Classification/RandLaSceneClassifier.cs`.
+- [X] T006 Add or update xUnit coverage for voxel, coverage target, vote, confidence, timeout, endpoint, and CLI-over-config precedence in `tests/PointCloudPipeline.Tests/Pipeline/PipelineConfigTests.cs`.
+- [X] T007 Update built-in RandLA validation-profile defaults and validation rules in `PointCloudEngine/Pipeline/PipelineConfig.cs`.
+- [X] T008 Update checked-in runtime defaults for voxel, coverage, vote, confidence, timeout, and endpoint guidance in `config/pipeline_runtime.yaml`.
+- [X] T009 Update runner effective-setting reporting for voxel, coverage target, vote ratio, confidence, timeout, endpoint, backend, and projection status in `PipelineRunner/Program.cs`.
+- [X] T010 [P] Add learned prediction completeness and point-identity validation tests in `tests/PointCloudPipeline.Tests/Classification/RandLaScenePredictionTests.cs`.
+- [X] T011 Update learned prediction validation for full requested-point coverage, duplicate point identity rejection, confidence bounds, label-space compatibility, and checkpoint metadata in `PointCloudEngine/Classification/RandLaScenePrediction.cs`.
+- [X] T012 Update worker availability checks so health alone is insufficient without a compatible `POST /predict_randla` route in `PipelineRunner/Program.cs` and `PointCloudEngine/Classification/RandLaSceneClassifier.cs`.
 
 **Checkpoint**: Runtime defaults and learned handoff validation are ready for user story implementation.
 
@@ -51,20 +51,20 @@
 
 ### Tests for User Story 1
 
-- [ ] T013 [P] [US1] Add aggregation tests for 100% requested-point learned coverage and below/incomplete coverage rejection in `tests/PointCloudPipeline.Tests/Classification/RandLaSegmentAggregatorTests.cs`.
-- [ ] T014 [P] [US1] Add runner summary tests for corrected runtime settings and learned status reporting in `tests/PointCloudPipeline.Tests/Pipeline/PipelineRunnerSummaryTests.cs`.
+- [X] T013 [P] [US1] Add aggregation tests for 100% requested-point learned coverage and below/incomplete coverage rejection in `tests/PointCloudPipeline.Tests/Classification/RandLaSegmentAggregatorTests.cs`.
+- [X] T014 [P] [US1] Add runner summary tests for corrected runtime settings and learned status reporting in `tests/PointCloudPipeline.Tests/Pipeline/PipelineRunnerSummaryTests.cs`.
 
 ### Implementation for User Story 1
 
-- [ ] T015 [US1] Port corrected coverage-target and request-window behavior from the 006 migration inventory into `ml/randla_multiblock_room_infer.py`.
-- [ ] T016 [US1] Port corrected worker request environment/default propagation from the 006 migration inventory into `PipelineRunner/Program.cs`.
-- [ ] T017 [US1] Update `RandLaSegmentAggregator` to preserve full-coverage status, raw class evidence, and rejection reasons required by 008 in `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`.
-- [ ] T018 [US1] Update run-level degraded/fallback status propagation for learned unavailable versus learned rejected cases in `PointCloudEngine/Pipeline/PipelineContext.cs`.
-- [ ] T019 [US1] Run `dotnet build .\PipelineRunner\PipelineRunner.csproj` from the repository root.
-- [ ] T020 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj` from the repository root.
-- [ ] T021 [US1] Run `python -m py_compile .\ml\randla_worker.py .\ml\randla_multiblock_room_infer.py` from the repository root if either script was changed.
-- [ ] T022 [US1] Run the `office_1` validation command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect `.tmp/008_runtime_migration/office_1`.
-- [ ] T023 [US1] Run the `office_5` validation command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect `.tmp/008_runtime_migration/office_5`.
+- [X] T015 [US1] Port corrected coverage-target and request-window behavior from the 006 migration inventory into `ml/randla_multiblock_room_infer.py`.
+- [X] T016 [US1] Port corrected worker request environment/default propagation from the 006 migration inventory into `PipelineRunner/Program.cs`.
+- [X] T017 [US1] Update `RandLaSegmentAggregator` to preserve full-coverage status, raw class evidence, and rejection reasons required by 008 in `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`.
+- [X] T018 [US1] Update run-level degraded/fallback status propagation for learned unavailable versus learned rejected cases in `PointCloudEngine/Pipeline/PipelineContext.cs`.
+- [X] T019 [US1] Run `dotnet build .\PipelineRunner\PipelineRunner.csproj` from the repository root.
+- [X] T020 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj` from the repository root.
+- [X] T021 [US1] Run `python -m py_compile .\ml\randla_worker.py .\ml\randla_multiblock_room_infer.py` from the repository root if either script was changed.
+- [X] T022 [US1] Run the `office_1` validation command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect `.tmp/008_runtime_migration/office_1`.
+- [X] T023 [US1] Run the `office_5` validation command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect `.tmp/008_runtime_migration/office_5`.
 
 **Checkpoint**: Corrected runtime evidence is available for the two required office rooms.
 
@@ -78,15 +78,15 @@
 
 ### Tests for User Story 2
 
-- [ ] T024 [P] [US2] Add fusion regression tests proving corrected full-coverage evidence still passes through geometry plausibility gates in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
-- [ ] T025 [P] [US2] Add artifact regression tests for final labels, learned provenance, fallback reason, and projection status in `tests/PointCloudPipeline.Tests/IO/SegmentClassificationArtifactWriterTests.cs`.
+- [X] T024 [P] [US2] Add fusion regression tests proving corrected full-coverage evidence still passes through geometry plausibility gates in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [X] T025 [P] [US2] Add artifact regression tests for final labels, learned provenance, fallback reason, and projection status in `tests/PointCloudPipeline.Tests/IO/SegmentClassificationArtifactWriterTests.cs`.
 
 ### Implementation for User Story 2
 
-- [ ] T026 [US2] Verify `BuildFinalClassifications` preserves 007 geometry plausibility and fallback routing after learned runtime migration in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
-- [ ] T027 [US2] Ensure reduced-scene semantic output remains the primary label visualization artifact and full-room projection remains optional in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`.
-- [ ] T028 [US2] Ensure final CSV/JSON artifacts expose learned status, effective thresholds, decision source, and fallback or rejection reason in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`.
-- [ ] T029 [US2] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` from the repository root.
+- [X] T026 [US2] Verify `BuildFinalClassifications` preserves 007 geometry plausibility and fallback routing after learned runtime migration in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [X] T027 [US2] Ensure reduced-scene semantic output remains the primary label visualization artifact and full-room projection remains optional in `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`.
+- [X] T028 [US2] Ensure final CSV/JSON artifacts expose learned status, effective thresholds, decision source, and fallback or rejection reason in `PointCloudEngine/IO/SegmentClassificationArtifactWriter.cs`.
+- [X] T029 [US2] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` from the repository root.
 
 **Checkpoint**: Better model coverage improves learned evidence without bypassing deterministic geometric authority.
 
@@ -100,14 +100,14 @@
 
 ### Tests for User Story 3
 
-- [ ] T030 [P] [US3] Add area-runner dry-run command generation tests or validation harness coverage in `tests/PointCloudPipeline.Tests/Pipeline/AreaRunnerCommandTests.cs`.
+- [X] T030 [P] [US3] Add area-runner dry-run command generation tests or validation harness coverage in `tests/PointCloudPipeline.Tests/Pipeline/AreaRunnerCommandTests.cs`.
 
 ### Implementation for User Story 3
 
-- [ ] T031 [US3] Update corrected default parameters for voxel, vote, coverage, confidence, timeout, endpoint, and output isolation in `execution/run_area_integration.ps1`.
-- [ ] T032 [US3] Update dry-run output formatting so generated commands are pasteable as complete PowerShell commands in `execution/run_area_integration.ps1`.
-- [ ] T033 [US3] Update area-runner summary fields for effective runtime settings, learned status, fallback/degraded reason, and exit code in `execution/run_area_integration.ps1`.
-- [ ] T034 [US3] Run the area-runner dry-run command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect the generated commands.
+- [X] T031 [US3] Update corrected default parameters for voxel, vote, coverage, confidence, timeout, endpoint, and output isolation in `execution/run_area_integration.ps1`.
+- [X] T032 [US3] Update dry-run output formatting so generated commands are pasteable as complete PowerShell commands in `execution/run_area_integration.ps1`.
+- [X] T033 [US3] Update area-runner summary fields for effective runtime settings, learned status, fallback/degraded reason, and exit code in `execution/run_area_integration.ps1`.
+- [X] T034 [US3] Run the area-runner dry-run command from `specs/008-integrate-randla-runtime/quickstart.md` and inspect the generated commands.
 
 **Checkpoint**: Batch validation cannot drift silently from the single-room validation profile.
 
@@ -121,10 +121,10 @@
 
 ### Implementation for User Story 4
 
-- [ ] T035 [US4] Add nested checkout diagnosis commands and interpretation notes to `specs/008-integrate-randla-runtime/quickstart.md`.
-- [ ] T036 [US4] Add diagnose-only nested checkout guidance to `ml/README.md`.
-- [ ] T037 [US4] Run `git status --porcelain=v2 tmp/randla_official_reference/RandLA-Net` and `git -C tmp/randla_official_reference/RandLA-Net status --short` from the repository root.
-- [ ] T038 [US4] Confirm no nested checkout files are staged with `git status --short`.
+- [X] T035 [US4] Add nested checkout diagnosis commands and interpretation notes to `specs/008-integrate-randla-runtime/quickstart.md`.
+- [X] T036 [US4] Add diagnose-only nested checkout guidance to `ml/README.md`.
+- [X] T037 [US4] Run `git status --porcelain=v2 tmp/randla_official_reference/RandLA-Net` and `git -C tmp/randla_official_reference/RandLA-Net status --short` from the repository root.
+- [X] T038 [US4] Confirm no nested checkout files are staged with `git status --short`.
 
 **Checkpoint**: The dirty nested checkout is understood and remains non-destructively handled.
 
@@ -134,14 +134,14 @@
 
 **Purpose**: Keep docs, contracts, validation artifacts, and git state aligned.
 
-- [ ] T039 [P] Update corrected runtime behavior, defaults, reduced-scene primary artifact guidance, optional projection guidance, and validation commands in `ml/README.md`.
-- [ ] T040 [P] Update corrected runtime defaults, learned evidence contracts, area-runner behavior, artifact guidance, and validation scope in `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md`.
-- [ ] T041 [P] Update `specs/008-integrate-randla-runtime/contracts/corrected-randla-runtime-contract.md`, `specs/008-integrate-randla-runtime/contracts/runtime-defaults-contract.md`, and `specs/008-integrate-randla-runtime/contracts/area-runner-contract.md` if implementation discovers contract drift.
-- [ ] T042 Update `specs/008-integrate-randla-runtime/quickstart.md` with the final verified commands and expected artifact names after smoke validation.
-- [ ] T043 Re-run `dotnet build .\PipelineRunner\PipelineRunner.csproj` from the repository root.
-- [ ] T044 Re-run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj` from the repository root.
-- [ ] T045 Re-run Python compile checks for touched `ml/` scripts from the repository root.
-- [ ] T046 Confirm `.tmp/`, checkpoint binaries, TensorBoard event logs, `tmp/randla_official_reference/RandLA-Net`, and generated validation artifacts are not staged with `git status --short`.
+- [X] T039 [P] Update corrected runtime behavior, defaults, reduced-scene primary artifact guidance, optional projection guidance, and validation commands in `ml/README.md`.
+- [X] T040 [P] Update corrected runtime defaults, learned evidence contracts, area-runner behavior, artifact guidance, and validation scope in `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md`.
+- [X] T041 [P] Update `specs/008-integrate-randla-runtime/contracts/corrected-randla-runtime-contract.md`, `specs/008-integrate-randla-runtime/contracts/runtime-defaults-contract.md`, and `specs/008-integrate-randla-runtime/contracts/area-runner-contract.md` if implementation discovers contract drift.
+- [X] T042 Update `specs/008-integrate-randla-runtime/quickstart.md` with the final verified commands and expected artifact names after smoke validation.
+- [X] T043 Re-run `dotnet build .\PipelineRunner\PipelineRunner.csproj` from the repository root.
+- [X] T044 Re-run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj` from the repository root.
+- [X] T045 Re-run Python compile checks for touched `ml/` scripts from the repository root.
+- [X] T046 Confirm `.tmp/`, checkpoint binaries, TensorBoard event logs, `tmp/randla_official_reference/RandLA-Net`, and generated validation artifacts are not staged with `git status --short`.
 
 ---
 

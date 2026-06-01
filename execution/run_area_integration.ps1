@@ -2,12 +2,16 @@ param(
     [string]$AreaPath = "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1",
     [string]$OutputRoot = "D:\ITI\PCO project\PointCloudPipeline\.tmp\integration test script area 1",
     [string]$ProjectPath = ".\PipelineRunner\PipelineRunner.csproj",
+    [string]$ScanQualityThresholds = ".\config\scan_quality_thresholds_evaluation.yaml",
+    [string]$RandLaEndpoint = "http://127.0.0.1:8000/predict_randla",
     [string]$CheckpointArea = "Area_1",
     [string]$LabelSpace = "s3dis13",
     [double]$VoxelSize = 0.02,
     [double]$RandLaMinCoverage = 0.50,
-    [double]$RandLaMinVote = 0.60,
+    [double]$RandLaMinVote = 0.70,
     [double]$RandLaMinConfidence = 0.70,
+    [int]$RandLaRequestTimeoutSeconds = 180,
+    [int]$RandLaMaxPointsPerPass = 120000,
     [switch]$StopOnFailure,
     [switch]$DryRun
 )
@@ -46,6 +50,13 @@ function Get-RoomInputFile {
 
 $resolvedAreaPath = (Resolve-Path -LiteralPath $AreaPath).Path
 $resolvedProjectPath = (Resolve-Path -LiteralPath $ProjectPath).Path
+if ((Get-Item -LiteralPath $resolvedProjectPath) -is [System.IO.DirectoryInfo]) {
+    $resolvedProjectPath = Join-Path $resolvedProjectPath "PipelineRunner\PipelineRunner.csproj"
+}
+if (-not (Test-Path -LiteralPath $resolvedProjectPath -PathType Leaf)) {
+    throw "ProjectPath must resolve to PipelineRunner.csproj or repository root containing PipelineRunner\PipelineRunner.csproj. Resolved: '$resolvedProjectPath'"
+}
+$resolvedScanQualityThresholds = (Resolve-Path -LiteralPath $ScanQualityThresholds).Path
 New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
 $resolvedOutputRoot = (Resolve-Path -LiteralPath $OutputRoot).Path
 
@@ -71,6 +82,7 @@ Write-Host "Area path: $resolvedAreaPath"
 Write-Host "Output root: $resolvedOutputRoot"
 Write-Host "Rooms discovered: $($rooms.Count)"
 Write-Host "Dry run: $($DryRun.IsPresent)"
+Write-Host "Runtime profile: voxel=$VoxelSize, randla_min_vote=$RandLaMinVote, randla_endpoint=$RandLaEndpoint, timeout=$RandLaRequestTimeoutSeconds, max_points=$RandLaMaxPointsPerPass"
 Write-Host ""
 
 foreach ($room in $rooms) {
@@ -103,13 +115,21 @@ foreach ($room in $rooms) {
             "txt",
             "--output-dir",
             $roomOutput,
+            "--scan-quality-thresholds",
+            $resolvedScanQualityThresholds,
             "--run-segment-classification",
             "--parallel-pca",
             "--write-feature-csv",
+            "--randla-endpoint",
+            $RandLaEndpoint,
             "--randla-checkpoint-area",
             $CheckpointArea,
             "--randla-label-space",
             $LabelSpace,
+            "--randla-request-timeout",
+            $RandLaRequestTimeoutSeconds.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+            "--randla-max-points-per-pass",
+            $RandLaMaxPointsPerPass.ToString([System.Globalization.CultureInfo]::InvariantCulture),
             "--randla-min-coverage",
             $RandLaMinCoverage.ToString([System.Globalization.CultureInfo]::InvariantCulture),
             "--randla-min-vote",
@@ -160,6 +180,14 @@ foreach ($room in $rooms) {
         status = $status
         exit_code = $exitCode
         duration_seconds = $durationSeconds
+        voxel_size = $VoxelSize
+        randla_endpoint = $RandLaEndpoint
+        randla_min_coverage = $RandLaMinCoverage
+        randla_min_vote = $RandLaMinVote
+        randla_min_confidence = $RandLaMinConfidence
+        randla_request_timeout_seconds = $RandLaRequestTimeoutSeconds
+        randla_max_points_per_pass = $RandLaMaxPointsPerPass
+        fallback_or_degraded_reason = if ($status -eq "dry_run") { "not_executed" } elseif ($status -eq "success") { "" } else { $status }
     })
 
     if ($status -eq "failed" -and $StopOnFailure) {

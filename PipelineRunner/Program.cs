@@ -131,6 +131,11 @@ namespace PipelineRunner
             logger.Info($"  RandLA checkpoint area: {config.Sidecar.CheckpointArea}");
             logger.Info($"  RandLA checkpoint snapshot override: {(string.IsNullOrWhiteSpace(config.Sidecar.CheckpointSnapshot) ? "<auto>" : config.Sidecar.CheckpointSnapshot)}");
             logger.Info($"  RandLA worker backend: {config.Sidecar.Backend}");
+            logger.Info($"  RandLA multiblock profile: {config.Sidecar.RandLaMultiblockProfile}");
+            logger.Info($"  RandLA multiblock coverage target: {config.Sidecar.RandLaMultiblockCoverageTarget:P0}");
+            logger.Info($"  RandLA multiblock max blocks: {config.Sidecar.RandLaMultiblockMaxBlocks}");
+            logger.Info($"  RandLA multiblock center voxel size: {config.Sidecar.RandLaMultiblockCenterVoxelSize:F3} m");
+            logger.Info($"  RandLA multiblock min new points: {config.Sidecar.RandLaMultiblockMinNewPoints:N0}");
             logger.Info($"  RandLA Conda env: {config.CondaEnvName}");
             logger.Info($"  RandLA Conda executable: {config.Sidecar.CondaExecutable}");
             logger.Info($"  RandLA TF1 Conda executable: {config.Sidecar.Tf1CondaExecutable}");
@@ -310,9 +315,17 @@ namespace PipelineRunner
                 randLaFusion = new
                 {
                     labelSpace = context.Config.RandLa.LabelSpace,
+                    requestTimeoutSeconds = context.Config.RandLa.RequestTimeoutSeconds,
+                    maxPointsPerPass = context.Config.RandLa.MaxPointsPerPass,
                     minimumCoverageRatio = context.Config.RandLa.MinimumCoverageRatio,
                     minimumWinningVoteRatio = context.Config.RandLa.MinimumWinningVoteRatio,
                     minimumMeanConfidence = context.Config.RandLa.MinimumMeanConfidence,
+                    multiblockProfile = context.Config.Sidecar.RandLaMultiblockProfile,
+                    multiblockCoverageTarget = context.Config.Sidecar.RandLaMultiblockCoverageTarget,
+                    multiblockMaxBlocks = context.Config.Sidecar.RandLaMultiblockMaxBlocks,
+                    multiblockCenterVoxelSize = context.Config.Sidecar.RandLaMultiblockCenterVoxelSize,
+                    multiblockMinNewPoints = context.Config.Sidecar.RandLaMultiblockMinNewPoints,
+                    endpoint = context.Config.RandLaEndpoint.ToString(),
                     tierAConfidenceThreshold = context.Config.TierAConfidenceThreshold,
                     tierAThresholdControlsRandLaMeanConfidence = false,
                     geometryPlausibilityGate = "required_for_learned_override",
@@ -462,6 +475,11 @@ namespace PipelineRunner
                     psi.Environment["RANDLA_BACKEND"] = context.Config.Sidecar.Backend;
                     psi.Environment["RANDLA_TF1_CONDA_EXE"] = context.Config.Sidecar.Tf1CondaExecutable;
                     psi.Environment["RANDLA_TF1_ENV_NAME"] = context.Config.Sidecar.Tf1EnvName;
+                    psi.Environment["RANDLA_MULTIBLOCK_PROFILE"] = context.Config.Sidecar.RandLaMultiblockProfile;
+                    psi.Environment["RANDLA_MULTIBLOCK_COVERAGE_TARGET"] = context.Config.Sidecar.RandLaMultiblockCoverageTarget.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    psi.Environment["RANDLA_MULTIBLOCK_MAX_BLOCKS"] = context.Config.Sidecar.RandLaMultiblockMaxBlocks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    psi.Environment["RANDLA_MULTIBLOCK_CENTER_VOXEL_SIZE"] = context.Config.Sidecar.RandLaMultiblockCenterVoxelSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    psi.Environment["RANDLA_MULTIBLOCK_MIN_NEW_POINTS"] = context.Config.Sidecar.RandLaMultiblockMinNewPoints.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     if (!string.IsNullOrWhiteSpace(context.Config.Sidecar.CheckpointSnapshot))
                     {
                         psi.Environment["RANDLA_CHECKPOINT_SNAPSHOT"] = context.Config.Sidecar.CheckpointSnapshot!;

@@ -108,12 +108,18 @@ assigned to it. The reduced point assignment array is the only point-to-segment
 source of truth. Learned evidence records are emitted for every segment,
 including segments with no matching learned predictions.
 
-The current 007 fusion defaults are:
+The current 008 RandLA runtime migration defaults are:
 
 - coverage ratio: `0.50`
-- winning vote ratio: `0.60`
+- winning vote ratio: `0.70`
 - mean confidence: `0.70`
 - RandLA request timeout: `180s`
+
+The runtime worker must return one schema-compatible prediction for every
+requested reduced-scene point before learned evidence is considered available
+for segment fusion. Partial, duplicate, out-of-range, non-finite, or
+schema-incompatible predictions are rejected with explicit degraded/fallback
+provenance instead of being accepted as weak learned evidence.
 
 Learned evidence can control the final label only when all configured thresholds
 pass:
@@ -187,6 +193,11 @@ Key settings:
 - `classification.randla_min_coverage_ratio`
 - `classification.randla_min_winning_vote_ratio`
 - `classification.randla_min_mean_confidence`
+- `sidecar.randla_multiblock_profile`
+- `sidecar.randla_multiblock_coverage_target`
+- `sidecar.randla_multiblock_max_blocks`
+- `sidecar.randla_multiblock_center_voxel_size`
+- `sidecar.randla_multiblock_min_new_points`
 
 CLI flags override YAML, and YAML overrides built-in defaults.
 `classification.tier_a_confidence_threshold` is independent from
@@ -201,6 +212,11 @@ When classification runs, the pipeline writes:
 - `*_semantic_labels.xyz`
 - `*_scene_bundle/`
 - `*_preflight.json`
+
+`*_semantic_labels.xyz` is the primary reviewer-facing semantic artifact for
+this reduced-scene fusion path. Full-room projection is optional diagnostic or
+presentation output only; if projection blurs labels across surfaces, review the
+reduced-scene semantic output and JSON/CSV provenance first.
 
 The CSV now includes learned provenance, fusion outcome, geometry plausibility,
 fallback reason, and checkpoint identity so another developer can trace whether

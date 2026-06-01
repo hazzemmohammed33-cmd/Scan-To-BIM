@@ -141,6 +141,11 @@ namespace PointCloudEngine.Pipeline
             string sidecarBackend = "experimental_geometry_bridge";
             string? tf1CondaExecutableOverride = null;
             string tf1EnvName = "randla-tf1";
+            string randLaMultiblockProfile = "balanced";
+            float randLaMultiblockCoverageTarget = 1.0f;
+            int randLaMultiblockMaxBlocks = 64;
+            float randLaMultiblockCenterVoxelSize = 0.75f;
+            int randLaMultiblockMinNewPoints = 1;
             int sidecarPort = 8000;
             int healthPollIntervalSeconds = 2;
             int healthPollTimeoutSeconds = 30;
@@ -153,7 +158,7 @@ namespace PointCloudEngine.Pipeline
             int randLaRequestTimeoutSeconds = 180;
             int randLaMaxPointsPerPass = 120000;
             float randLaMinCoverageRatio = 0.50f;
-            float randLaMinWinningVoteRatio = 0.60f;
+            float randLaMinWinningVoteRatio = 0.70f;
             float randLaMinMeanConfidence = 0.70f;
 
             ApplyRuntimeOptions(
@@ -164,6 +169,11 @@ namespace PointCloudEngine.Pipeline
                 ref sidecarBackend,
                 ref tf1CondaExecutableOverride,
                 ref tf1EnvName,
+                ref randLaMultiblockProfile,
+                ref randLaMultiblockCoverageTarget,
+                ref randLaMultiblockMaxBlocks,
+                ref randLaMultiblockCenterVoxelSize,
+                ref randLaMultiblockMinNewPoints,
                 ref sidecarPort,
                 ref healthPollIntervalSeconds,
                 ref healthPollTimeoutSeconds,
@@ -489,6 +499,11 @@ namespace PointCloudEngine.Pipeline
                 sidecarBackend,
                 tf1CondaExecutable,
                 tf1EnvName,
+                randLaMultiblockProfile,
+                randLaMultiblockCoverageTarget,
+                randLaMultiblockMaxBlocks,
+                randLaMultiblockCenterVoxelSize,
+                randLaMultiblockMinNewPoints,
                 sidecarPort,
                 healthPollIntervalSeconds,
                 healthPollTimeoutSeconds,
@@ -622,6 +637,11 @@ namespace PointCloudEngine.Pipeline
                     Backend = sidecarBackend,
                     Tf1CondaExecutable = tf1CondaExecutable,
                     Tf1EnvName = tf1EnvName,
+                    RandLaMultiblockProfile = randLaMultiblockProfile,
+                    RandLaMultiblockCoverageTarget = randLaMultiblockCoverageTarget,
+                    RandLaMultiblockMaxBlocks = randLaMultiblockMaxBlocks,
+                    RandLaMultiblockCenterVoxelSize = randLaMultiblockCenterVoxelSize,
+                    RandLaMultiblockMinNewPoints = randLaMultiblockMinNewPoints,
                     SidecarPort = sidecarPort,
                     HealthPollIntervalSeconds = healthPollIntervalSeconds,
                     HealthPollTimeoutSeconds = healthPollTimeoutSeconds,
@@ -643,6 +663,11 @@ namespace PointCloudEngine.Pipeline
             ref string sidecarBackend,
             ref string? tf1CondaExecutableOverride,
             ref string tf1EnvName,
+            ref string randLaMultiblockProfile,
+            ref float randLaMultiblockCoverageTarget,
+            ref int randLaMultiblockMaxBlocks,
+            ref float randLaMultiblockCenterVoxelSize,
+            ref int randLaMultiblockMinNewPoints,
             ref int sidecarPort,
             ref int healthPollIntervalSeconds,
             ref int healthPollTimeoutSeconds,
@@ -747,6 +772,36 @@ namespace PointCloudEngine.Pipeline
             if (!string.IsNullOrWhiteSpace(options.Sidecar?.Tf1EnvName))
             {
                 tf1EnvName = options.Sidecar.Tf1EnvName;
+            }
+
+            string? multiblockProfile = options.Sidecar?.RandLaMultiblockProfile ?? options.Sidecar?.RandlaMultiblockProfile;
+            if (!string.IsNullOrWhiteSpace(multiblockProfile))
+            {
+                randLaMultiblockProfile = multiblockProfile;
+            }
+
+            float? multiblockCoverageTarget = options.Sidecar?.RandLaMultiblockCoverageTarget ?? options.Sidecar?.RandlaMultiblockCoverageTarget;
+            if (multiblockCoverageTarget is float coverageTarget)
+            {
+                randLaMultiblockCoverageTarget = coverageTarget;
+            }
+
+            int? multiblockMaxBlocks = options.Sidecar?.RandLaMultiblockMaxBlocks ?? options.Sidecar?.RandlaMultiblockMaxBlocks;
+            if (multiblockMaxBlocks is int maxBlocks)
+            {
+                randLaMultiblockMaxBlocks = maxBlocks;
+            }
+
+            float? multiblockCenterVoxelSize = options.Sidecar?.RandLaMultiblockCenterVoxelSize ?? options.Sidecar?.RandlaMultiblockCenterVoxelSize;
+            if (multiblockCenterVoxelSize is float centerVoxelSize)
+            {
+                randLaMultiblockCenterVoxelSize = centerVoxelSize;
+            }
+
+            int? multiblockMinNewPoints = options.Sidecar?.RandLaMultiblockMinNewPoints ?? options.Sidecar?.RandlaMultiblockMinNewPoints;
+            if (multiblockMinNewPoints is int minNewPoints)
+            {
+                randLaMultiblockMinNewPoints = minNewPoints;
             }
 
             int? configuredPort = options.Sidecar?.Port;
@@ -966,6 +1021,11 @@ namespace PointCloudEngine.Pipeline
             string sidecarBackend,
             string tf1CondaExecutable,
             string tf1EnvName,
+            string randLaMultiblockProfile,
+            float randLaMultiblockCoverageTarget,
+            int randLaMultiblockMaxBlocks,
+            float randLaMultiblockCenterVoxelSize,
+            int randLaMultiblockMinNewPoints,
             int sidecarPort,
             int healthPollIntervalSeconds,
             int healthPollTimeoutSeconds,
@@ -1004,6 +1064,34 @@ namespace PointCloudEngine.Pipeline
             if (string.IsNullOrWhiteSpace(tf1EnvName))
             {
                 throw new ArgumentException("sidecar.tf1_env_name cannot be empty.");
+            }
+
+            if (!IsAllowedMultiblockProfile(randLaMultiblockProfile))
+            {
+                throw new ArgumentException("sidecar.randla_multiblock_profile must be one of: balanced, deep, fast.");
+            }
+
+            if (!float.IsFinite(randLaMultiblockCoverageTarget) ||
+                randLaMultiblockCoverageTarget <= 0f ||
+                randLaMultiblockCoverageTarget > 1f)
+            {
+                throw new ArgumentException("sidecar.randla_multiblock_coverage_target must be finite and in the range (0, 1].");
+            }
+
+            if (randLaMultiblockMaxBlocks <= 0)
+            {
+                throw new ArgumentException("sidecar.randla_multiblock_max_blocks must be greater than 0.");
+            }
+
+            if (!float.IsFinite(randLaMultiblockCenterVoxelSize) ||
+                randLaMultiblockCenterVoxelSize <= 0f)
+            {
+                throw new ArgumentException("sidecar.randla_multiblock_center_voxel_size must be finite and greater than 0.");
+            }
+
+            if (randLaMultiblockMinNewPoints <= 0)
+            {
+                throw new ArgumentException("sidecar.randla_multiblock_min_new_points must be greater than 0.");
             }
 
             if (sidecarPort < 1 || sidecarPort > 65535)
@@ -1056,6 +1144,13 @@ namespace PointCloudEngine.Pipeline
         {
             return value.Equals("experimental_geometry_bridge", StringComparison.Ordinal) ||
                    value.Equals("custom_tf1_xyzrgb_bridge", StringComparison.Ordinal);
+        }
+
+        private static bool IsAllowedMultiblockProfile(string value)
+        {
+            return value.Equals("balanced", StringComparison.Ordinal) ||
+                   value.Equals("deep", StringComparison.Ordinal) ||
+                   value.Equals("fast", StringComparison.Ordinal);
         }
 
         private static void ValidateDenseBimNetOptions(
@@ -1442,6 +1537,26 @@ namespace PointCloudEngine.Pipeline
         public string? CheckpointArea { get; set; }
 
         public string? CheckpointSnapshot { get; set; }
+
+        public string? RandLaMultiblockProfile { get; set; }
+
+        public string? RandlaMultiblockProfile { get; set; }
+
+        public float? RandLaMultiblockCoverageTarget { get; set; }
+
+        public float? RandlaMultiblockCoverageTarget { get; set; }
+
+        public int? RandLaMultiblockMaxBlocks { get; set; }
+
+        public int? RandlaMultiblockMaxBlocks { get; set; }
+
+        public float? RandLaMultiblockCenterVoxelSize { get; set; }
+
+        public float? RandlaMultiblockCenterVoxelSize { get; set; }
+
+        public int? RandLaMultiblockMinNewPoints { get; set; }
+
+        public int? RandlaMultiblockMinNewPoints { get; set; }
     }
 
     internal sealed class RuntimeClassificationOptions
@@ -1615,7 +1730,7 @@ namespace PointCloudEngine.Pipeline
         public int RequestTimeoutSeconds { get; init; } = 180;
         public int MaxPointsPerPass { get; init; } = 120000;
         public float MinimumCoverageRatio { get; init; } = 0.50f;
-        public float MinimumWinningVoteRatio { get; init; } = 0.60f;
+        public float MinimumWinningVoteRatio { get; init; } = 0.70f;
         public float MinimumMeanConfidence { get; init; } = 0.70f;
     }
 
@@ -1644,5 +1759,15 @@ namespace PointCloudEngine.Pipeline
         public string CheckpointArea { get; init; } = "Area_1";
 
         public string? CheckpointSnapshot { get; init; }
+
+        public string RandLaMultiblockProfile { get; init; } = "balanced";
+
+        public float RandLaMultiblockCoverageTarget { get; init; } = 1.0f;
+
+        public int RandLaMultiblockMaxBlocks { get; init; } = 64;
+
+        public float RandLaMultiblockCenterVoxelSize { get; init; } = 0.75f;
+
+        public int RandLaMultiblockMinNewPoints { get; init; } = 1;
     }
 }

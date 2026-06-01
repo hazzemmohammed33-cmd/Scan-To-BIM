@@ -334,6 +334,15 @@ Current runtime behavior:
   voxel-membership projection back to every requested worker scene point. This
   avoids nearest-centroid label hops across thin adjacent surfaces during
   full-cloud visualization and worker payload generation.
+- the C# handoff now requires one schema-compatible prediction for every
+  requested reduced-scene point before learned evidence is available for
+  segment fusion. Partial worker coverage is rejected with explicit degraded
+  learned-inference provenance instead of being treated as a weak successful
+  model run.
+- the 008 validation profile uses pipeline voxel `0.02`, RandLA multiblock
+  coverage target `100%`, RandLA winning vote ratio `0.70`, and request timeout
+  `180s`. CLI values override `config/pipeline_runtime.yaml`, and YAML overrides
+  built-in defaults.
 
 ## Custom bridge phases 1-2
 
@@ -525,16 +534,16 @@ Coverage presets:
   - `center_voxel_size=1.50`
   - `min_new_points=4096`
 - `balanced`
-  - `coverage_target=0.60`
-  - `max_blocks=16`
-  - `center_voxel_size=1.00`
-  - `min_new_points=2048`
-  - legacy diagnostic default
-- `deep`
-  - `coverage_target=0.80`
-  - `max_blocks=24`
+  - `coverage_target=1.00`
+  - `max_blocks=64`
   - `center_voxel_size=0.75`
-  - `min_new_points=1024`
+  - `min_new_points=1`
+  - current full-coverage diagnostic default
+- `deep`
+  - `coverage_target=1.00`
+  - `max_blocks=64`
+  - `center_voxel_size=0.75`
+  - `min_new_points=1`
 
 `office_1` benchmark summary from `.tmp/t041/office_1_profile_matrix.json`:
 
@@ -578,9 +587,25 @@ Important current limitation:
   - `scene.rgb.csv`
   - `scene.metadata.json` where `rgb_available=true`
 - the current end-to-end learned path is validated with RGB-backed rooms, but scan-quality gating and segment-level fusion thresholds still affect how much learned evidence is accepted per run
-- legacy `RANDLA_MULTIBLOCK_*` environment variables are ignored by the active
-  official-style worker path; use `randla_multiblock_room_infer.py` only for
-  diagnostic comparisons
+- `RANDLA_MULTIBLOCK_*` environment variables are still passed by
+  `PipelineRunner` for diagnostic bridge runs and local comparisons. The
+  boundary-sensitive production worker path remains the official-style
+  S3DIS/voting path with deterministic voxel-membership projection.
+
+### Nested RandLA reference checkout
+
+The parent repository tracks `tmp/randla_official_reference/RandLA-Net` as a
+gitlink-like nested checkout for reference code. If the parent repo shows this
+path as changed, inspect it non-destructively:
+
+```powershell
+git status --porcelain=v2 tmp/randla_official_reference/RandLA-Net
+git -C tmp/randla_official_reference/RandLA-Net status --short
+```
+
+Do not stage nested checkout artifacts into the parent repository. Generated
+child files such as `__pycache__/` can make the parent show a dirty gitlink;
+clean them only when they are clearly disposable and inside the nested checkout.
 
 Run the worker manually from the repository root:
 

@@ -64,10 +64,10 @@ import tensorflow as tf
 tf.compat.v1.disable_eager_execution()
 
 
-DEFAULT_CENTER_VOXEL_SIZE = 1.0
-DEFAULT_MAX_BLOCKS = 16
-DEFAULT_COVERAGE_TARGET = 0.60
-DEFAULT_MIN_NEW_POINTS = 2048
+DEFAULT_CENTER_VOXEL_SIZE = 0.75
+DEFAULT_MAX_BLOCKS = 64
+DEFAULT_COVERAGE_TARGET = 1.0
+DEFAULT_MIN_NEW_POINTS = 1
 DEFAULT_PROFILE_NAME = "balanced"
 DEFAULT_PREPROCESS_MODE = "raw"
 DEFAULT_S3DIS_SUB_GRID_SIZE = 0.04
@@ -98,10 +98,10 @@ PROFILE_BALANCED = MultiBlockProfile(
 )
 PROFILE_DEEP = MultiBlockProfile(
     name="deep",
-    coverage_target=0.80,
-    max_blocks=24,
+    coverage_target=1.0,
+    max_blocks=64,
     center_voxel_size=0.75,
-    min_new_points=1024,
+    min_new_points=1,
 )
 MULTIBLOCK_PROFILES: dict[str, MultiBlockProfile] = {
     profile.name: profile

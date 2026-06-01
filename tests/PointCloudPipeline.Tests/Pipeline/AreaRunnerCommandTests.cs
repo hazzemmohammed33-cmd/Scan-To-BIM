@@ -1,0 +1,41 @@
+using Xunit;
+
+namespace PointCloudPipeline.Tests.Pipeline;
+
+public sealed class AreaRunnerCommandTests
+{
+    [Fact]
+    public void RunAreaIntegrationScript_EmitsCorrectedPasteableRandLaCommandSettings()
+    {
+        string source = File.ReadAllText(FindRepositoryFile("execution", "run_area_integration.ps1"));
+
+        Assert.Contains("[double]$VoxelSize = 0.02", source);
+        Assert.Contains("[double]$RandLaMinVote = 0.70", source);
+        Assert.Contains("[string]$RandLaEndpoint = \"http://127.0.0.1:8000/predict_randla\"", source);
+        Assert.Contains("[int]$RandLaRequestTimeoutSeconds = 180", source);
+        Assert.Contains("--input-format", source);
+        Assert.Contains("--run-segment-classification", source);
+        Assert.Contains("--scan-quality-thresholds", source);
+        Assert.Contains("--randla-endpoint", source);
+        Assert.Contains("--randla-request-timeout", source);
+        Assert.Contains("--randla-max-points-per-pass", source);
+        Assert.Contains("--randla-min-vote", source);
+    }
+
+    private static string FindRepositoryFile(params string[] relativeParts)
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(new[] { directory.FullName }.Concat(relativeParts).ToArray());
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException($"Could not find repository file: {Path.Combine(relativeParts)}");
+    }
+}

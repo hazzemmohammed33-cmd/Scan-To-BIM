@@ -13,7 +13,7 @@ public sealed class RandLaScenePredictionTests
         RandLaScenePredictionValidationResult result = prediction.Validate(expectedPointCount: 3);
 
         Assert.True(result.IsValid, result.Error);
-        Assert.Equal(2, result.ValidatedPredictionCount);
+        Assert.Equal(3, result.ValidatedPredictionCount);
     }
 
     [Fact]
@@ -28,11 +28,25 @@ public sealed class RandLaScenePredictionTests
     }
 
     [Fact]
+    public void Validate_RejectsIncompletePredictionCoverage()
+    {
+        RandLaScenePrediction prediction = ValidPrediction(
+            new RandLaPointPrediction { PointIndex = 0, ClassId = 0, Confidence = 0.8f },
+            new RandLaPointPrediction { PointIndex = 2, ClassId = 1, Confidence = 0.9f });
+
+        RandLaScenePredictionValidationResult result = prediction.Validate(expectedPointCount: 3);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("prediction count", result.Error);
+    }
+
+    [Fact]
     public void Validate_RejectsDuplicatePointIndex()
     {
         RandLaScenePrediction prediction = ValidPrediction(
             new RandLaPointPrediction { PointIndex = 1, ClassId = 0, Confidence = 0.8f },
-            new RandLaPointPrediction { PointIndex = 1, ClassId = 1, Confidence = 0.9f });
+            new RandLaPointPrediction { PointIndex = 1, ClassId = 1, Confidence = 0.9f },
+            new RandLaPointPrediction { PointIndex = 2, ClassId = 1, Confidence = 0.9f });
 
         RandLaScenePredictionValidationResult result = prediction.Validate(expectedPointCount: 3);
 
@@ -46,7 +60,9 @@ public sealed class RandLaScenePredictionTests
     public void Validate_RejectsOutOfRangePointIndex(int pointIndex)
     {
         RandLaScenePrediction prediction = ValidPrediction(
-            new RandLaPointPrediction { PointIndex = pointIndex, ClassId = 0, Confidence = 0.8f });
+            new RandLaPointPrediction { PointIndex = pointIndex, ClassId = 0, Confidence = 0.8f },
+            new RandLaPointPrediction { PointIndex = 1, ClassId = 1, Confidence = 0.9f },
+            new RandLaPointPrediction { PointIndex = 2, ClassId = 1, Confidence = 0.9f });
 
         RandLaScenePredictionValidationResult result = prediction.Validate(expectedPointCount: 3);
 
@@ -62,7 +78,9 @@ public sealed class RandLaScenePredictionTests
     public void Validate_RejectsInvalidConfidence(float confidence)
     {
         RandLaScenePrediction prediction = ValidPrediction(
-            new RandLaPointPrediction { PointIndex = 0, ClassId = 0, Confidence = confidence });
+            new RandLaPointPrediction { PointIndex = 0, ClassId = 0, Confidence = confidence },
+            new RandLaPointPrediction { PointIndex = 1, ClassId = 1, Confidence = 0.9f },
+            new RandLaPointPrediction { PointIndex = 2, ClassId = 1, Confidence = 0.9f });
 
         RandLaScenePredictionValidationResult result = prediction.Validate(expectedPointCount: 3);
 
@@ -95,6 +113,7 @@ public sealed class RandLaScenePredictionTests
             : new[]
             {
                 new RandLaPointPrediction { PointIndex = 0, ClassId = 0, Confidence = 0.8f },
+                new RandLaPointPrediction { PointIndex = 1, ClassId = 1, Confidence = 0.85f },
                 new RandLaPointPrediction { PointIndex = 2, ClassId = 1, Confidence = 0.9f }
             };
 

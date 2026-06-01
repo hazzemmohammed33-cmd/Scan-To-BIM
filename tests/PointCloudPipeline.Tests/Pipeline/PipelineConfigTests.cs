@@ -11,9 +11,21 @@ public sealed class PipelineConfigTests
         var config = new RandLaInferenceConfig();
 
         Assert.Equal(0.50f, config.MinimumCoverageRatio);
-        Assert.Equal(0.60f, config.MinimumWinningVoteRatio);
+        Assert.Equal(0.70f, config.MinimumWinningVoteRatio);
         Assert.Equal(0.70f, config.MinimumMeanConfidence);
         Assert.Equal(180, config.RequestTimeoutSeconds);
+    }
+
+    [Fact]
+    public void SidecarConfig_Uses008FullCoverageMultiblockDefaults()
+    {
+        var config = new SidecarConfig();
+
+        Assert.Equal("balanced", config.RandLaMultiblockProfile);
+        Assert.Equal(1.0f, config.RandLaMultiblockCoverageTarget);
+        Assert.Equal(64, config.RandLaMultiblockMaxBlocks);
+        Assert.Equal(0.75f, config.RandLaMultiblockCenterVoxelSize);
+        Assert.Equal(1, config.RandLaMultiblockMinNewPoints);
     }
 
     [Fact]
@@ -22,15 +34,36 @@ public sealed class PipelineConfigTests
         using var workspace = TestWorkspace.WithRuntimeConfig("""
             classification:
               randla_min_coverage_ratio: 0.50
-              randla_min_winning_vote_ratio: 0.60
+              randla_min_winning_vote_ratio: 0.70
               randla_min_mean_confidence: 0.70
             """);
 
         PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
 
         Assert.Equal(0.50f, config.RandLa.MinimumCoverageRatio);
-        Assert.Equal(0.60f, config.RandLa.MinimumWinningVoteRatio);
+        Assert.Equal(0.70f, config.RandLa.MinimumWinningVoteRatio);
         Assert.Equal(0.70f, config.RandLa.MinimumMeanConfidence);
+    }
+
+    [Fact]
+    public void FromArgs_LoadsRuntimeMultiblockDefaults()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("""
+            sidecar:
+              randla_multiblock_profile: deep
+              randla_multiblock_coverage_target: 1.0
+              randla_multiblock_max_blocks: 80
+              randla_multiblock_center_voxel_size: 0.5
+              randla_multiblock_min_new_points: 2
+            """);
+
+        PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
+
+        Assert.Equal("deep", config.Sidecar.RandLaMultiblockProfile);
+        Assert.Equal(1.0f, config.Sidecar.RandLaMultiblockCoverageTarget);
+        Assert.Equal(80, config.Sidecar.RandLaMultiblockMaxBlocks);
+        Assert.Equal(0.5f, config.Sidecar.RandLaMultiblockCenterVoxelSize);
+        Assert.Equal(2, config.Sidecar.RandLaMultiblockMinNewPoints);
     }
 
     [Fact]
@@ -82,6 +115,20 @@ public sealed class PipelineConfigTests
             () => PipelineConfig.FromArgs(new[] { option, value }, workspace.RoomPath));
 
         Assert.Contains("range [0, 1]", ex.Message);
+    }
+
+    [Fact]
+    public void FromArgs_RejectsInvalidMultiblockCoverageTarget()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("""
+            sidecar:
+              randla_multiblock_coverage_target: 0
+            """);
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(
+            () => PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath));
+
+        Assert.Contains("sidecar.randla_multiblock_coverage_target", ex.Message);
     }
 
     private sealed class TestWorkspace : IDisposable

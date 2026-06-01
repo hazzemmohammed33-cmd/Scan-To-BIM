@@ -109,6 +109,12 @@ namespace PointCloudEngine.Classification
                 return RandLaScenePredictionValidationResult.Invalid("missing predictions");
             }
 
+            if (Predictions.Count != expectedPointCount)
+            {
+                return RandLaScenePredictionValidationResult.Invalid(
+                    $"prediction count {Predictions.Count} did not match expected point_count {expectedPointCount}");
+            }
+
             var seen = new HashSet<int>();
             foreach (RandLaPointPrediction prediction in Predictions)
             {

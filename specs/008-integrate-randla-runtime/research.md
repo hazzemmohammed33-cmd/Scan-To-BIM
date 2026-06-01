@@ -53,3 +53,40 @@
 
 - Clean generated child files automatically: could delete useful reference artifacts.
 - Remove/deinitialize nested checkout: too destructive without an explicit request.
+
+## Migration Inventory: 006-to-008 Runtime Port
+
+**Baseline verification**: `git show --stat --oneline 8e7d228` confirms local history contains `8e7d228 Fix RandLA coverage and reduced-scene review defaults`.
+
+**Inventory command**: `git diff --name-status 007-randla-geometric-fusion..006-randla-net-review -- PipelineRunner PointCloudEngine config ml specs/006-randla-net-review plans`
+
+**Decision**: Port selectively. The branch diff includes many older deletes/additions unrelated to the corrected runtime path, so implementation must not broad-merge 006 into 008.
+
+### Port As Behavior
+
+- `PipelineRunner/Program.cs`: worker auto-launch/runtime environment propagation and effective setting reporting.
+- `PointCloudEngine/Pipeline/PipelineConfig.cs`: coverage target, max block, vote/confidence/timeout validation, and config precedence behavior.
+- `PointCloudEngine/Classification/RandLaScenePrediction.cs`: learned response validation for complete requested-point coverage and safe confidence/identity handling.
+- `PointCloudEngine/Classification/RandLaSceneClassifier.cs`: prediction-route compatibility and malformed response handling.
+- `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`: raw-class-first evidence, coverage/rejection status, and conservative segment aggregation.
+- `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`: learned unavailable versus learned rejected provenance without bypassing 007 geometry gates.
+- `ml/randla_multiblock_room_infer.py`: corrected full-coverage/multi-block defaults and request-window behavior.
+- `config/pipeline_runtime.yaml`: checked-in defaults for the 008 validation profile.
+- `execution/run_area_integration.ps1`: single-room and area-runner default consistency.
+
+### Port As Documentation
+
+- `ml/README.md`: corrected runtime commands, reduced-scene primary review guidance, optional projection guidance, and nested checkout diagnosis.
+- `specs/008-integrate-randla-runtime/quickstart.md`: final verified validation commands and artifact expectations.
+- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`: canonical runtime/default/artifact behavior.
+
+### Already Covered By 007
+
+- Geometry plausibility, board/window/door fusion policy, beam/column routing, furniture provenance, and final segment-boundary authority remain owned by the current 007 path.
+
+### Do Not Port
+
+- Retired BIM-Net files or wording.
+- Generated `ml/artifacts/` TensorBoard/event output.
+- Broad deletes from the 006-vs-007 diff that would remove current 007 geometric fusion code.
+- Any nested checkout files under `tmp/randla_official_reference/RandLA-Net`.

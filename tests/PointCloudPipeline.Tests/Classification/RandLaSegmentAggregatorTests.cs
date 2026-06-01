@@ -17,12 +17,13 @@ public sealed class RandLaSegmentAggregatorTests
             Prediction(4,
                 Point(0, classId: 2, confidence: 0.90f),
                 Point(1, classId: 2, confidence: 0.80f),
-                Point(2, classId: 3, confidence: 0.75f)))
+                Point(2, classId: 3, confidence: 0.75f),
+                Point(3, classId: 2, confidence: 0.85f)))
             .Single();
 
         Assert.True(vote.Accepted);
         Assert.Equal("accepted", vote.Status);
-        Assert.Equal(0.75f, vote.CoverageRatio);
+        Assert.Equal(1.0f, vote.CoverageRatio);
         Assert.Equal(2, vote.WinningRawClassId);
         Assert.Equal("wall", vote.WinningRawClassName);
         Assert.Equal(SegmentLabel.Wall, vote.WinningLabel);
@@ -41,8 +42,12 @@ public sealed class RandLaSegmentAggregatorTests
 
         IReadOnlyList<RandLaSegmentVote> votes = aggregator.Aggregate(
             Segments(2),
-            new[] { 0, 0, 1, 1 },
-            Prediction(4, Point(0, classId: 2, confidence: 0.90f), Point(1, classId: 2, confidence: 0.80f)));
+            new[] { 0, 0, -1, -1 },
+            Prediction(4,
+                Point(0, classId: 2, confidence: 0.90f),
+                Point(1, classId: 2, confidence: 0.80f),
+                Point(2, classId: 12, confidence: 0.75f),
+                Point(3, classId: 12, confidence: 0.75f)));
 
         Assert.Equal("accepted", votes[0].Status);
         Assert.Equal("unavailable", votes[1].Status);
@@ -58,12 +63,16 @@ public sealed class RandLaSegmentAggregatorTests
         RandLaSegmentVote vote = aggregator.Aggregate(
             Segments(1),
             new[] { 0, 0, 0, 0 },
-            Prediction(4, Point(0, classId: 2, confidence: 0.70f), Point(1, classId: 2, confidence: 0.70f)))
+            Prediction(4,
+                Point(0, classId: 2, confidence: 0.95f),
+                Point(1, classId: 2, confidence: 0.95f),
+                Point(2, classId: 3, confidence: 0.95f),
+                Point(3, classId: 3, confidence: 0.95f)))
             .Single();
 
         Assert.False(vote.Accepted);
         Assert.Equal("below_threshold", vote.Status);
-        Assert.Contains("coverage", vote.RejectionReason);
+        Assert.Contains("winning vote", vote.RejectionReason);
     }
 
     [Fact]
