@@ -13,7 +13,7 @@ obj/
 
 # Misc
 .tmp/
-tmp/
+
 .cache/
 .dotnet-home/
 .nuget/
