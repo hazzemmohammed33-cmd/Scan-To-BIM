@@ -15,6 +15,16 @@
       "args": [
         "<PATH_TO_REVIT_SERVER_REPO>/server/build/index.js"
       ]
+    },
+    "stitch": {
+      "command": "npx",
+      "args": [
+        "@_davideast/stitch-mcp",
+        "proxy"
+      ],
+      "env": {
+        "STITCH_API_KEY": "<YOUR_STITCH_API_KEY_HERE>"
+      }
     }
   }
 }

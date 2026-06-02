@@ -1,0 +1,13 @@
+{
+  "artifactType": "segment_classifications",
+  "source": "ui_demo_mock",
+  "status": "ReviewRequired",
+  "segments": [
+    { "segmentId": 1, "label": "Wall", "confidence": 0.95, "promotionStatus": "Final" },
+    { "segmentId": 2, "label": "Floor", "confidence": 0.94, "promotionStatus": "Final" },
+    { "segmentId": 3, "label": "Ceiling", "confidence": 0.88, "promotionStatus": "Final" },
+    { "segmentId": 4, "label": "Column", "confidence": 0.81, "promotionStatus": "ReviewRequired" },
+    { "segmentId": 5, "label": "Door", "confidence": 0.78, "promotionStatus": "ReviewRequired" },
+    { "segmentId": 6, "label": "HvacCandidate", "confidence": 0.67, "promotionStatus": "ReviewRequired" }
+  ]
+}

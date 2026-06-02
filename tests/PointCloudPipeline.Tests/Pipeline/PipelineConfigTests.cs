@@ -85,6 +85,50 @@ public sealed class PipelineConfigTests
         Assert.Equal(0.80f, config.RandLa.MinimumMeanConfidence);
     }
 
+    [Theory]
+    [InlineData("integration", ClassificationMode.Integration)]
+    [InlineData("geo", ClassificationMode.Geometry)]
+    [InlineData("geometrical", ClassificationMode.Geometry)]
+    [InlineData("model", ClassificationMode.Model)]
+    [InlineData("randla", ClassificationMode.Model)]
+    public void FromArgs_ClassificationModeEnablesClassificationAndParsesAliases(
+        string mode,
+        ClassificationMode expected)
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[] { "--classification-mode", mode },
+            workspace.RoomPath);
+
+        Assert.True(config.FeatureExtraction.RunSegmentClassification);
+        Assert.Equal(expected, config.FeatureExtraction.ClassificationMode);
+    }
+
+    [Fact]
+    public void ShouldAttemptRandLa_IsFalseForGeometryMode()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[] { "--classification-mode", "geometry" },
+            workspace.RoomPath);
+
+        Assert.False(config.ShouldAttemptRandLa);
+    }
+
+    [Fact]
+    public void ShouldAttemptRandLa_IsTrueForModelMode()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[] { "--classification-mode", "model" },
+            workspace.RoomPath);
+
+        Assert.True(config.ShouldAttemptRandLa);
+    }
+
     [Fact]
     public void FromArgs_TierAThresholdDoesNotOverrideRandLaMeanConfidence()
     {

@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using Microsoft.AspNetCore.Http;
 using PointCloudEngine.Pipeline;
 
 namespace PointCloudPipeline.Api.Jobs
@@ -30,6 +32,70 @@ namespace PointCloudPipeline.Api.Jobs
         public bool ParallelizePca { get; init; }
         public bool RunSegmentClassification { get; init; }
         public bool WriteFeatureCsv { get; init; } = true;
+        public string AreaName { get; init; } = string.Empty;
+        public string RoomName { get; init; } = string.Empty;
+
+        public static CreateJobRequest FromForm(IFormCollection form, string inputFilePath = "")
+        {
+            string Read(string key)
+            {
+                return form.TryGetValue(key, out var value) ? value.ToString() : string.Empty;
+            }
+
+            bool ReadBool(string key, bool fallback)
+            {
+                string value = Read(key);
+                return string.IsNullOrWhiteSpace(value)
+                    ? fallback
+                    : bool.TryParse(value, out bool parsed) ? parsed : fallback;
+            }
+
+            int ReadInt(string key, int fallback)
+            {
+                string value = Read(key);
+                return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+                    ? parsed
+                    : fallback;
+            }
+
+            float ReadFloat(string key, float fallback)
+            {
+                string value = Read(key);
+                return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
+                    ? parsed
+                    : fallback;
+            }
+
+            return new CreateJobRequest
+            {
+                InputFilePath = string.IsNullOrWhiteSpace(inputFilePath) ? Read(nameof(InputFilePath)) : inputFilePath,
+                DensityMode = string.IsNullOrWhiteSpace(Read(nameof(DensityMode))) ? "voxelgrid" : Read(nameof(DensityMode)),
+                VoxelSize = ReadFloat(nameof(VoxelSize), 0.02f),
+                MinimumDistance = ReadFloat(nameof(MinimumDistance), 0.025f),
+                SorEnabled = ReadBool(nameof(SorEnabled), false),
+                SorMeanK = ReadInt(nameof(SorMeanK), 20),
+                SorStddevMultiplier = ReadFloat(nameof(SorStddevMultiplier), 2.0f),
+                DbscanEnabled = ReadBool(nameof(DbscanEnabled), false),
+                DbscanEps = ReadFloat(nameof(DbscanEps), 0.12f),
+                DbscanMinPoints = ReadInt(nameof(DbscanMinPoints), 4),
+                NormalK = ReadInt(nameof(NormalK), 20),
+                SegmentK = ReadInt(nameof(SegmentK), 30),
+                SegmentAngleDegrees = ReadFloat(nameof(SegmentAngleDegrees), 5.0f),
+                SegmentMinSize = ReadInt(nameof(SegmentMinSize), 50),
+                SegmentMaxSize = ReadInt(nameof(SegmentMaxSize), 1_000_000),
+                CurvatureThreshold = ReadFloat(nameof(CurvatureThreshold), 0.05f),
+                PostAssignEnabled = ReadBool(nameof(PostAssignEnabled), false),
+                PostAssignNeighborK = ReadInt(nameof(PostAssignNeighborK), 12),
+                PostAssignMinNormalDot = ReadFloat(nameof(PostAssignMinNormalDot), 0.88f),
+                PostAssignFallbackToNearest = ReadBool(nameof(PostAssignFallbackToNearest), false),
+                EnablePca = ReadBool(nameof(EnablePca), true),
+                ParallelizePca = ReadBool(nameof(ParallelizePca), false),
+                RunSegmentClassification = ReadBool(nameof(RunSegmentClassification), true),
+                WriteFeatureCsv = ReadBool(nameof(WriteFeatureCsv), true),
+                AreaName = Read(nameof(AreaName)),
+                RoomName = Read(nameof(RoomName))
+            };
+        }
 
         public PipelineConfig ToPipelineConfig(string normalizedInputPath, string outputDirectory)
         {

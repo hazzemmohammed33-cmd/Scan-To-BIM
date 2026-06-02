@@ -156,6 +156,52 @@ namespace PointCloudEngine.IO
             }
         }
 
+        public static void WriteRandLaPredictionColoredXyz(
+            string filePath,
+            PointCloud reducedCloud,
+            RandLaScenePrediction prediction)
+        {
+            if (reducedCloud == null)
+                throw new ArgumentNullException(nameof(reducedCloud));
+            if (prediction == null)
+                throw new ArgumentNullException(nameof(prediction));
+
+            RandLaScenePredictionValidationResult validation = prediction.Validate(reducedCloud.Count);
+            if (!validation.IsValid)
+            {
+                throw new ArgumentException($"Invalid RandLA prediction for XYZ export: {validation.Error}", nameof(prediction));
+            }
+
+            string? directory = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            Dictionary<int, RandLaPointPrediction> byPointIndex = prediction.Predictions.ToDictionary(p => p.PointIndex);
+
+            using StreamWriter writer = new StreamWriter(filePath);
+            writer.WriteLine("# X Y Z R G B - generated from RandLA point predictions only");
+            writer.WriteLine("# Model-only inspection artifact; no geometric plausibility or Tier-B fallback has been applied");
+
+            for (int i = 0; i < reducedCloud.Points.Count; i++)
+            {
+                Point3D point = reducedCloud.Points[i];
+                SegmentLabel label = SegmentLabel.Unknown;
+                if (byPointIndex.TryGetValue(i, out RandLaPointPrediction? pointPrediction))
+                {
+                    RandLaLabelMapper.TryMap(prediction.LabelSpace, pointPrediction.ClassId, out label);
+                }
+
+                (int r, int g, int b) = ColorFor(label);
+                writer.WriteLine(
+                    $"{point.X.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{point.Y.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{point.Z.ToString("F6", CultureInfo.InvariantCulture)} " +
+                    $"{r} {g} {b}");
+            }
+        }
+
         public static (int R, int G, int B) ColorFor(SegmentLabel label)
         {
             int[] color = CandidatePalette.TryGetValue(label.ToString(), out int[]? mapped)

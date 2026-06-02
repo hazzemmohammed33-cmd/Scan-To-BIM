@@ -73,15 +73,25 @@ namespace PointCloudPipeline.Api.Jobs
                 var stages = new List<IPipelineStage>
                 {
                     new ReadPointCloudStage(),
-                    new DensityReductionStage(),
+                    new DensityReductionStage()
+                };
+
+                if (job.PipelineConfig.RequiresScanQualityPreflight)
+                {
+                    stages.Add(new ScanQualityPreflightStage());
+                }
+
+                stages.AddRange(new IPipelineStage[]
+                {
                     new NormalEstimationStage(),
                     new DbscanNoiseRemovalStage(),
                     new RegionGrowingStage(),
                     new PcaFeatureExtractionStage(),
                     new SegmentClassificationStage()
-                };
+                });
 
                 var executor = new PipelineExecutor(stages);
+                await MarkSidecarAvailabilityAsync(context, cancellationToken);
                 executor.Execute(context);
 
                 PopulateArtifacts(job, context);
@@ -117,6 +127,38 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("normals_xyz", "normals.xyz");
             AddArtifactIfExists("segmented_xyz", "segmented.xyz");
             AddArtifactIfExists("segment_features_csv", "segment_features.csv");
+            AddArtifactIfExists("segment_classifications.csv", "segment_classifications.csv");
+            AddArtifactIfExists("semantic_candidates.xyz", "semantic_labels.xyz");
+            AddArtifactIfExists("model_semantic_labels.xyz", "model_semantic_labels.xyz");
+            AddArtifactIfExists("preflight_json", "preflight.json");
+        }
+
+        private async Task MarkSidecarAvailabilityAsync(PipelineContext context, CancellationToken cancellationToken)
+        {
+            if (!context.Config.ShouldAttemptRandLa)
+            {
+                return;
+            }
+
+            try
+            {
+                Uri predictionEndpoint = context.Config.RandLaEndpoint;
+                Uri healthEndpoint = new Uri(predictionEndpoint, "/health");
+                using var client = new HttpClient
+                {
+                    Timeout = TimeSpan.FromSeconds(2)
+                };
+
+                using HttpResponseMessage response = await client.GetAsync(healthEndpoint, cancellationToken);
+                context.SidecarAvailable = response.IsSuccessStatusCode;
+                context.SidecarBackend = context.SidecarAvailable ? "api-health" : null;
+            }
+            catch (Exception ex)
+            {
+                context.SidecarAvailable = false;
+                context.LearnedInferenceDegraded = true;
+                context.LearnedInferenceDegradedReason = $"worker health check failed: {ex.Message}";
+            }
         }
     }
 }

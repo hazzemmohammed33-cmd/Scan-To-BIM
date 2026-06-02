@@ -2,12 +2,39 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using PointCloudPipeline.Api.Auth;
 using PointCloudPipeline.Api.Jobs;
 
+const string StudioCorsPolicy = "StudioCors";
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 512L * 1024L * 1024L;
+});
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 512L * 1024L * 1024L;
+});
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(StudioCorsPolicy, policy =>
+    {
+        policy
+            .WithOrigins(
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "https://scan-to-bim-studio.local")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 
 builder.Services.AddAuthorization();
 builder.Services
@@ -21,6 +48,12 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
+        if (HttpMethods.IsOptions(context.Request.Method) ||
+            context.Request.Path.StartsWithSegments("/health"))
+        {
+            return RateLimitPartition.GetNoLimiter("cors-and-health");
+        }
+
         string partitionKey = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? context.Connection.RemoteIpAddress?.ToString()
             ?? "anonymous";
@@ -29,7 +62,7 @@ builder.Services.AddRateLimiter(options =>
             partitionKey,
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 20,
+                PermitLimit = 120,
                 Window = TimeSpan.FromMinutes(1),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit = 0
@@ -44,6 +77,7 @@ builder.Services.AddHostedService<PipelineJobProcessor>();
 
 var app = builder.Build();
 
+app.UseCors(StudioCorsPolicy);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -76,9 +110,7 @@ app.MapPost("/v1/jobs", [Authorize] async (
         return Results.BadRequest(new { error = $"Input file does not exist: {normalizedInput}" });
     }
 
-    string jobsRoot = string.IsNullOrWhiteSpace(options.Value.JobsRootDirectory)
-        ? Path.Combine(Path.GetTempPath(), "pointcloudpipeline-jobs")
-        : Path.GetFullPath(options.Value.JobsRootDirectory);
+    string jobsRoot = ResolveJobsRoot(options.Value);
 
     string jobId = Guid.NewGuid().ToString("N");
     string workDirectory = Path.Combine(jobsRoot, jobId);
@@ -103,6 +135,76 @@ app.MapPost("/v1/jobs", [Authorize] async (
     });
 });
 
+app.MapPost("/v1/jobs/upload", [Authorize] async (
+    HttpRequest httpRequest,
+    ClaimsPrincipal user,
+    IJobRepository repository,
+    IJobQueue queue,
+    IOptions<ApiJobOptions> options,
+    CancellationToken cancellationToken) =>
+{
+    string? subject = user.FindFirstValue(ClaimTypes.NameIdentifier);
+    if (string.IsNullOrWhiteSpace(subject))
+    {
+        return Results.Unauthorized();
+    }
+
+    if (!httpRequest.HasFormContentType)
+    {
+        return Results.BadRequest(new { error = "multipart/form-data is required." });
+    }
+
+    IFormCollection form = await httpRequest.ReadFormAsync(cancellationToken);
+    IFormFile? inputFile = form.Files.GetFile("file") ?? form.Files.GetFile("inputFile");
+    if (inputFile is null || inputFile.Length == 0)
+    {
+        return Results.BadRequest(new { error = "file is required." });
+    }
+
+    if (!string.Equals(Path.GetExtension(inputFile.FileName), ".xyz", StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.BadRequest(new { error = "Only .xyz upload jobs are supported by the current API." });
+    }
+
+    CreateJobRequest request = CreateJobRequest.FromForm(form);
+    string areaName = SafePathPart(request.AreaName, "Area");
+    string roomName = SafePathPart(request.RoomName, Path.GetFileNameWithoutExtension(inputFile.FileName));
+    string roomRoot = Path.Combine(ResolveJobsRoot(options.Value), areaName, roomName);
+    string outputDirectory = Path.Combine(roomRoot, "IntegratedMode");
+    string inputDirectory = Path.Combine(roomRoot, "Input");
+    Directory.CreateDirectory(outputDirectory);
+    Directory.CreateDirectory(inputDirectory);
+
+    string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + ".xyz";
+    string uploadPath = Path.Combine(inputDirectory, safeFileName);
+    await using (var output = File.Create(uploadPath))
+    {
+        await inputFile.CopyToAsync(output, cancellationToken);
+    }
+
+    request = CreateJobRequest.FromForm(form, uploadPath);
+    var config = request.ToPipelineConfig(uploadPath, outputDirectory);
+
+    string jobId = Guid.NewGuid().ToString("N");
+    var job = JobRecord.CreateQueued(
+        id: jobId,
+        createdBy: subject,
+        inputFilePath: uploadPath,
+        outputDirectory: outputDirectory,
+        pipelineConfig: config);
+
+    await repository.CreateAsync(job, cancellationToken);
+    await queue.EnqueueAsync(jobId, cancellationToken);
+
+    return Results.Accepted($"/v1/jobs/{jobId}", new
+    {
+        id = jobId,
+        status = job.Status.ToString().ToLowerInvariant(),
+        outputDirectory,
+        uploadedFilePath = uploadPath
+    });
+});
+
 app.MapGet("/v1/jobs/{id}", [Authorize] async (string id, IJobRepository repository, CancellationToken cancellationToken) =>
 {
     JobRecord? job = await repository.GetAsync(id, cancellationToken);
@@ -117,4 +219,98 @@ app.MapGet("/v1/jobs/{id}/artifacts", [Authorize] async (string id, IJobReposito
     return job is null ? Results.NotFound() : Results.Ok(job.Artifacts);
 });
 
+app.MapGet("/v1/jobs/{id}/artifacts/{kind}/content", [Authorize] async (
+    string id,
+    string kind,
+    IJobRepository repository,
+    CancellationToken cancellationToken) =>
+{
+    JobRecord? job = await repository.GetAsync(id, cancellationToken);
+    if (job is null)
+    {
+        return Results.NotFound();
+    }
+
+    ArtifactRecord? artifact = job.Artifacts.FirstOrDefault(entry =>
+        string.Equals(entry.Kind, kind, StringComparison.OrdinalIgnoreCase));
+    if (artifact is null)
+    {
+        return Results.NotFound(new { error = $"Artifact is not available: {kind}" });
+    }
+
+    string outputDirectory = Path.GetFullPath(job.OutputDirectory);
+    string artifactPath = Path.GetFullPath(artifact.Path);
+    string relative = Path.GetRelativePath(outputDirectory, artifactPath);
+    if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+    {
+        return Results.BadRequest(new { error = "Artifact path is outside the job output directory." });
+    }
+
+    if (!File.Exists(artifactPath))
+    {
+        return Results.NotFound(new { error = "Artifact file no longer exists." });
+    }
+
+    return Results.File(
+        artifactPath,
+        ContentTypeForArtifactPath(artifactPath),
+        Path.GetFileName(artifactPath),
+        enableRangeProcessing: true);
+});
+
 app.Run();
+
+static string ResolveJobsRoot(ApiJobOptions options)
+{
+    if (!string.IsNullOrWhiteSpace(options.JobsRootDirectory))
+    {
+        return Path.GetFullPath(options.JobsRootDirectory);
+    }
+
+    return Path.Combine(ResolveRepositoryRoot(), ".tmp");
+}
+
+static string ResolveRepositoryRoot()
+{
+    string current = AppContext.BaseDirectory;
+    while (!string.IsNullOrWhiteSpace(current))
+    {
+        if (File.Exists(Path.Combine(current, "PointCloudPipeline.slnx")))
+        {
+            return current;
+        }
+
+        string? parent = Directory.GetParent(current)?.FullName;
+        if (string.IsNullOrWhiteSpace(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+        {
+            break;
+        }
+
+        current = parent;
+    }
+
+    return Directory.GetCurrentDirectory();
+}
+
+static string SafePathPart(string? value, string fallback)
+{
+    string candidate = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+    foreach (char invalid in Path.GetInvalidFileNameChars())
+    {
+        candidate = candidate.Replace(invalid, '_');
+    }
+
+    candidate = candidate.Replace("..", "_", StringComparison.Ordinal);
+    return string.IsNullOrWhiteSpace(candidate) ? fallback : candidate;
+}
+
+static string ContentTypeForArtifactPath(string artifactPath)
+{
+    return Path.GetExtension(artifactPath).ToLowerInvariant() switch
+    {
+        ".json" => "application/json",
+        ".csv" => "text/csv",
+        ".xyz" => "text/plain",
+        _ => "application/octet-stream"
+    };
+}

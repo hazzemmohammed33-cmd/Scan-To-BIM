@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3967.48" />
+  </ItemGroup>
+
+  <Target Name="BuildStudioUi" BeforeTargets="BeforeBuild">
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)\..\ScanToBim.Studio.Ui" Command="npm run build" />
+  </Target>
+
+  <Target Name="CopyStudioUi" AfterTargets="Build">
+    <ItemGroup>
+      <StudioUiDist Include="$(MSBuildProjectDirectory)\..\ScanToBim.Studio.Ui\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(StudioUiDist)"
+          DestinationFiles="@(StudioUiDist->'$(OutDir)StudioUi\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

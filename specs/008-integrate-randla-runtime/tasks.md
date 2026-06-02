@@ -145,6 +145,20 @@
 
 ---
 
+## Phase 8: Operational Extension - Explicit Classification Modes
+
+**Purpose**: Support repeatable side-by-side `integration`, `geometry`, and `model` runs for any number of rooms under an input directory.
+
+- [X] T047 Add `--classification-mode integration|geometry|model` parsing and runtime reporting in `PointCloudEngine/Pipeline/PipelineConfig.cs` and `PipelineRunner/Program.cs`.
+- [X] T048 Add geometry-only and model-only routing, including RandLA skip behavior for geometry and model-only XYZ export, in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs` and `PointCloudEngine/IO/SemanticFieldArtifactWriter.cs`.
+- [X] T049 Add batch execution script for all three modes and per-room output isolation in `execution/run_classification_modes.ps1`.
+- [X] T050 Add focused CLI mode tests in `tests/PointCloudPipeline.Tests/Pipeline/PipelineConfigTests.cs`.
+- [X] T051 Update mode contracts and validation commands in `specs/008-integrate-randla-runtime/quickstart.md`, `specs/008-integrate-randla-runtime/contracts/runtime-defaults-contract.md`, and `specs/008-integrate-randla-runtime/contracts/area-runner-contract.md`.
+- [X] T052 Update canonical architecture guidance for classification modes, mode artifacts, and three-mode batch layout in `plans/Scan-to-BIM_Pipeline_Ã¢â‚¬â€_Master_Architecture.md`.
+- [X] T053 Run `dotnet build .\PipelineRunner\PipelineRunner.csproj`, focused `PipelineConfigTests`, and a dry-run of `execution/run_classification_modes.ps1`.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

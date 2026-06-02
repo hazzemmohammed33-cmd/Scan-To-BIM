@@ -137,6 +137,66 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal("geometry_fallback", results[1].FusionOutcome);
     }
 
+    [Fact]
+    public void BuildFinalClassifications_CompletesTouchingBlindCoveredWindowContinuation()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures blindCoveredContinuation = BlindCoveredContinuationFeature(1, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, blindCoveredContinuation);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(blindCoveredContinuation, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.Window, results[1].Label);
+        Assert.Equal("fusion", results[1].Source);
+        Assert.Equal("randla_window_anchor_geometry_completion", results[1].FusionOutcome);
+        Assert.Equal("plausible_window_anchor_completion", results[1].GeometryPlausibilityStatus);
+        Assert.Contains("anchor_segment=0", results[1].EvidenceSummary);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_DoesNotCompleteNearbyFragmentWithoutVerticalOverlap()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures upperFragment = UpperContinuationFragmentFeature(1, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, upperFragment);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(upperFragment, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.FinishSurfaceCandidate, results[1].Label);
+        Assert.Equal("tier_b", results[1].Source);
+        Assert.Equal("geometry_fallback", results[1].FusionOutcome);
+    }
+
     [Theory]
     [InlineData(SegmentLabel.Beam)]
     [InlineData(SegmentLabel.Column)]
@@ -362,6 +422,44 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 0.04f,
         SizeY = 0.12f,
         SizeZ = 0.9f
+    };
+
+    private static SegmentFeatures BlindCoveredContinuationFeature(int segmentIndex, float yOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 120,
+        Planarity = 0.78f,
+        Verticality = 0.82f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.72f,
+        MinX = 0.0f,
+        MaxX = 0.05f,
+        MinY = yOffset,
+        MaxY = yOffset + 0.80f,
+        MinZ = 0.8f,
+        MaxZ = 1.7f,
+        SizeX = 0.05f,
+        SizeY = 0.80f,
+        SizeZ = 0.9f
+    };
+
+    private static SegmentFeatures UpperContinuationFragmentFeature(int segmentIndex, float yOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 120,
+        Planarity = 0.78f,
+        Verticality = 0.82f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.72f,
+        MinX = 0.0f,
+        MaxX = 0.05f,
+        MinY = yOffset,
+        MaxY = yOffset + 0.80f,
+        MinZ = 2.15f,
+        MaxZ = 2.55f,
+        SizeX = 0.05f,
+        SizeY = 0.80f,
+        SizeZ = 0.40f
     };
 
     private static SegmentFeatures StructuralFeature(int segmentIndex) => new()

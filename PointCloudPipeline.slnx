@@ -4,5 +4,6 @@
   <Project Path="PipelineRunner/PipelineRunner.csproj" />
   <Project Path="PointCloudPipeline.Api/PointCloudPipeline.Api.csproj" />
   <Project Path="PointCloudEngine/PointCloudEngine.csproj" />
+  <Project Path="ScanToBim.Studio.Desktop/ScanToBim.Studio.Desktop.csproj" />
   <Project Path="TestDataGenerator/TestDataGenerator.csproj" />
 </Solution>

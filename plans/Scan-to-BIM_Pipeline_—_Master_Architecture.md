@@ -72,6 +72,32 @@ This path is the project-owned reference location for official RandLA code.
 Ignored scratch copies under `tmp/` are disposable and must not be treated as
 runtime dependencies.
 
+## Studio UI Surfaces
+
+The repository includes a local inspection UI under `ScanToBim.Studio.Ui/` and
+a WPF desktop shell under `ScanToBim.Studio.Desktop/`. The desktop project is
+listed in `PointCloudPipeline.slnx`; the React/Vite UI remains a separate npm
+workspace that consumes demo artifacts and optional API responses without
+changing the pipeline execution path.
+
+When the Studio UI submits a local `.xyz` through the API upload route, the API
+runs the same integrated C# stage sequence used by local pipeline execution and
+writes outputs under:
+
+```text
+.tmp/<AreaName>/<RoomName>/IntegratedMode/
+```
+
+The uploaded source is stored separately under the same room root in `Input/`.
+The UI must prefer API-published artifacts for uploaded rooms; segmented and
+classified previews must not fall back to static demo XYZ files after a real
+upload has been assigned.
+
+Scan-quality preflight remains a hard gate for integrated UI jobs. If
+`*_preflight.json` reports `pd_pts_per_m3_p10_above_threshold: false` or
+`doc_p10_above_threshold: false`, the job fails before final segmented or
+classified review artifacts are published.
+
 ### Current Backend Status
 
 The repository now ships a validated learned RandLA bridge.

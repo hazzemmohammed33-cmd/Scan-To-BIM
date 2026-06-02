@@ -66,7 +66,14 @@ namespace PipelineRunner
                 InitializeReservedArtifactPaths(context);
                 var pipeline = new PipelineExecutor(stages);
 
-                SidecarManager.EnsureSidecarAvailable(context, ResolveRepoRoot());
+                if (config.ShouldAttemptRandLa)
+                {
+                    SidecarManager.EnsureSidecarAvailable(context, ResolveRepoRoot());
+                }
+                else
+                {
+                    logger.Info("RandLA worker skipped by classification mode.");
+                }
 
                 pipeline.Execute(context);
                 PrintSummary(context);
@@ -111,6 +118,7 @@ namespace PipelineRunner
             logger.Info($"  Segment angle threshold: {config.RegionGrowing.AngleThresholdDegrees} degrees");
             logger.Info($"  Segment color boundary: {(config.RegionGrowing.EnableColorBoundary ? $"{config.RegionGrowing.ColorBoundaryThreshold:F1} RGB distance" : "disabled")}");
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
+            logger.Info($"  Classification mode: {config.FeatureExtraction.ClassificationMode}");
             logger.Info($"  Preflight thresholds: {config.Preflight.ScanQualityThresholdsPath}");
             logger.Info($"  Preflight voxel size: {config.Preflight.VoxelSize:F3} m");
             logger.Info($"  Preflight artifact override: {(string.IsNullOrWhiteSpace(config.FeatureExtraction.PreflightArtifactPath) ? "<none>" : config.FeatureExtraction.PreflightArtifactPath)}");
@@ -280,6 +288,7 @@ namespace PipelineRunner
                 segments = context.Segments?.Count ?? 0,
                 segmentFeatureRows = context.SegmentFeatures?.Count ?? 0,
                 segmentClassifications = context.SegmentClassifications?.Count ?? 0,
+                classificationMode = context.Config.FeatureExtraction.ClassificationMode.ToString(),
                 sidecarAvailable = context.SidecarAvailable,
                 input = new
                 {

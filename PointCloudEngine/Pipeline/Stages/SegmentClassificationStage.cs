@@ -49,7 +49,11 @@ namespace PointCloudEngine.Pipeline.Stages
             RandLaScenePrediction? prediction = null;
             IReadOnlyList<RandLaSegmentVote>? votes = null;
 
-            if (CanAttemptRandLa(context, out string skipReason))
+            if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Geometry)
+            {
+                context.Logger.Info("  RandLA skipped: classification mode geometry");
+            }
+            else if (CanAttemptRandLa(context, out string skipReason))
             {
                 SceneInteropBundle bundle = ExportSceneBundle(context);
                 context.SceneBundle = bundle;
@@ -86,6 +90,10 @@ namespace PointCloudEngine.Pipeline.Stages
                     context.LearnedInferenceDegraded = true;
                     context.LearnedInferenceDegradedReason = error;
                     context.Logger.Info($"  RandLA unavailable for this run: {error}");
+                    if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model)
+                    {
+                        throw new InvalidOperationException($"Model-only classification requires RandLA evidence: {error}");
+                    }
                 }
             }
             else
@@ -93,14 +101,20 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.LearnedInferenceDegraded = true;
                 context.LearnedInferenceDegradedReason = skipReason;
                 context.Logger.Info($"  RandLA skipped: {skipReason}");
+                if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model)
+                {
+                    throw new InvalidOperationException($"Model-only classification requires RandLA evidence: {skipReason}");
+                }
             }
 
-            context.SegmentClassifications = BuildFinalClassifications(
-                context,
-                tierBBySegment,
-                thresholds,
-                prediction,
-                votes);
+            context.SegmentClassifications = context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model
+                ? BuildModelOnlyClassifications(context, prediction, votes)
+                : BuildFinalClassifications(
+                    context,
+                    tierBBySegment,
+                    thresholds,
+                    prediction,
+                    votes);
 
             context.Logger.Info($"  Predictions: {context.SegmentClassifications.Count:N0} segments");
             LogCounts(context);
@@ -146,6 +160,64 @@ namespace PointCloudEngine.Pipeline.Stages
 
             string bundleDirectory = context.ResolveArtifactPath("scene_bundle");
             return SceneInteropArtifactWriter.WriteReducedSceneBundle(bundleDirectory, reducedCloud);
+        }
+
+        private static IReadOnlyList<SegmentClassification> BuildModelOnlyClassifications(
+            PipelineContext context,
+            RandLaScenePrediction? prediction,
+            IReadOnlyList<RandLaSegmentVote>? votes)
+        {
+            if (prediction == null)
+            {
+                throw new InvalidOperationException("Model-only classification requires a RandLA prediction.");
+            }
+
+            if (votes == null)
+            {
+                throw new InvalidOperationException("Model-only classification requires RandLA segment votes.");
+            }
+
+            var results = new List<SegmentClassification>(votes.Count);
+            foreach (RandLaSegmentVote vote in votes)
+            {
+                bool hasMappedLabel = vote.WinningLabel.HasValue;
+                SegmentLabel label = hasMappedLabel && vote.Accepted
+                    ? vote.WinningLabel!.Value
+                    : SegmentLabel.ReviewRequired;
+
+                results.Add(new SegmentClassification
+                {
+                    SegmentIndex = vote.SegmentIndex,
+                    Label = label,
+                    Confidence = vote.MeanConfidence,
+                    Source = "randla_model_only",
+                    DecisionTier = "model_only",
+                    FusionOutcome = vote.Accepted
+                        ? "model_only_accepted"
+                        : "model_only_review_required",
+                    PromotionStatus = "review_only",
+                    ResidualReason = vote.Accepted ? string.Empty : vote.RejectionReason,
+                    MethodIds = new[] { "classification.randla_model_only" },
+                    LearnedEvidenceStatus = vote.Status,
+                    LearnedCoverageRatio = vote.CoverageRatio,
+                    LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                    LearnedMeanConfidence = vote.MeanConfidence,
+                    LearnedWinningRawClassId = vote.WinningRawClassId,
+                    LearnedWinningRawClassName = vote.WinningRawClassName,
+                    LearnedMappedLabel = vote.WinningLabel,
+                    LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                    GeometryPlausibilityStatus = "not_applied_model_only",
+                    FallbackReason = vote.Accepted ? null : vote.RejectionReason,
+                    RandLaLabelSpace = prediction.LabelSpace,
+                    CheckpointArea = prediction.CheckpointArea,
+                    CheckpointSnapshot = prediction.CheckpointSnapshot,
+                    EvidenceSummary = hasMappedLabel
+                        ? $"model-only vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
+                        : $"model-only vote requires review: {vote.RejectionReason}"
+                });
+            }
+
+            return results;
         }
 
         private static IReadOnlyList<SegmentClassification> BuildFinalClassifications(
@@ -427,6 +499,44 @@ namespace PointCloudEngine.Pipeline.Stages
                     continue;
                 }
 
+                if (prediction != null &&
+                    votesBySegment != null &&
+                    randLaWindowEvidenceAnchors.Count > 0 &&
+                    IsWindowCompletionCandidateLabel(tierB.Label) &&
+                    TryFindWindowAnchorCompletionSupport(
+                        feature,
+                        randLaWindowEvidenceAnchors,
+                        thresholds,
+                        out SegmentFeatures? completionAnchor,
+                        out float completionDistance,
+                        out float completionVerticalOverlapRatio,
+                        out string completionReason))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.Window,
+                        Confidence = Math.Max(tierB.Confidence, 0.62f),
+                        Source = "fusion",
+                        FusionOutcome = "randla_window_anchor_geometry_completion",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = "plausible_window_anchor_completion",
+                        FallbackReason = fallbackReason,
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = $"window anchor completion: anchor_segment={completionAnchor.SegmentIndex}; distance={completionDistance:F2}m; vertical_overlap={completionVerticalOverlapRatio:F2}; reason={completionReason}"
+                    });
+                    continue;
+                }
+
                 results.Add(new SegmentClassification
                 {
                     SegmentIndex = tierB.SegmentIndex,
@@ -461,6 +571,10 @@ namespace PointCloudEngine.Pipeline.Stages
             label == SegmentLabel.WallCandidate ||
             label == SegmentLabel.FinishSurface ||
             label == SegmentLabel.FinishSurfaceCandidate;
+
+        private static bool IsWindowCompletionCandidateLabel(SegmentLabel label) =>
+            IsWallLikeGeometry(label) ||
+            label == SegmentLabel.ReviewRequired;
 
         private static bool IsGeometryOnlyStructuralLabel(SegmentLabel label) =>
             label == SegmentLabel.Beam ||
@@ -528,6 +642,144 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             return false;
+        }
+
+        private static bool TryFindWindowAnchorCompletionSupport(
+            SegmentFeatures feature,
+            IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors,
+            TierBThresholds thresholds,
+            out SegmentFeatures anchor,
+            out float distance,
+            out float verticalOverlapRatio,
+            out string reason)
+        {
+            anchor = null!;
+            distance = 0f;
+            verticalOverlapRatio = 0f;
+            reason = "not_evaluated";
+
+            if (!IsPlausibleWindowCompletionGeometry(feature, thresholds, out reason))
+            {
+                return false;
+            }
+
+            float maxGap = Math.Max(thresholds.WindowNeighborMaxDistanceM, thresholds.WindowInstanceGroupMaxGapM);
+            float bestDistance = float.PositiveInfinity;
+            float bestOverlap = 0f;
+            SegmentFeatures? bestAnchor = null;
+
+            foreach (SegmentFeatures candidateAnchor in randLaWindowEvidenceAnchors)
+            {
+                if (candidateAnchor.SegmentIndex == feature.SegmentIndex)
+                {
+                    continue;
+                }
+
+                if (!HasSideTouchingOpeningSupport(feature, candidateAnchor, maxGap))
+                {
+                    continue;
+                }
+
+                float overlap = VerticalOverlapRatio(feature, candidateAnchor);
+                if (overlap < 0.45f)
+                {
+                    continue;
+                }
+
+                float currentDistance = BoundingBoxDistance(feature, candidateAnchor);
+                if (currentDistance < bestDistance)
+                {
+                    bestDistance = currentDistance;
+                    bestOverlap = overlap;
+                    bestAnchor = candidateAnchor;
+                }
+            }
+
+            if (bestAnchor == null)
+            {
+                reason = "no_touching_learned_window_anchor_with_vertical_overlap";
+                return false;
+            }
+
+            anchor = bestAnchor;
+            distance = bestDistance;
+            verticalOverlapRatio = bestOverlap;
+            reason = "touching_vertical_opening_boundary_seeded_by_randla_window_anchor";
+            return true;
+        }
+
+        private static bool IsPlausibleWindowCompletionGeometry(
+            SegmentFeatures feature,
+            TierBThresholds thresholds,
+            out string reason)
+        {
+            float height = Math.Max(0f, feature.SizeZ);
+            float width = Math.Max(Math.Max(0f, feature.SizeX), Math.Max(0f, feature.SizeY));
+            float thickness = Math.Min(Math.Max(0f, feature.SizeX), Math.Max(0f, feature.SizeY));
+            float area = Math.Max(0f, feature.AreaM2);
+
+            if (Math.Abs(feature.NormalZ) > thresholds.StructuralWallRecoveryNormalZAbsMax ||
+                feature.Verticality < 0.35f ||
+                feature.Planarity < thresholds.WindowColorSurfaceMinPlanarity)
+            {
+                reason = "candidate_not_vertical_planar_window_boundary";
+                return false;
+            }
+
+            if (height < thresholds.WindowNeighborMinHeightM ||
+                height > thresholds.WindowStrongColorMaxHeightM ||
+                width < thresholds.WindowNeighborMinWidthM ||
+                width > thresholds.WindowMaxWidthM ||
+                area < thresholds.WindowNeighborMinAreaM2 ||
+                area > thresholds.WindowStrongColorMaxSegmentAreaM2)
+            {
+                reason = "candidate_outside_window_extent_envelope";
+                return false;
+            }
+
+            if (thickness > thresholds.WindowNeighborMaxFrameThicknessM)
+            {
+                reason = "candidate_too_thick_for_opening_boundary";
+                return false;
+            }
+
+            if (feature.MinZ <= thresholds.OpeningMinSillHeightM)
+            {
+                reason = "candidate_too_close_to_floor_for_window_completion";
+                return false;
+            }
+
+            reason = "candidate_vertical_window_boundary_geometry";
+            return true;
+        }
+
+        private static bool HasSideTouchingOpeningSupport(
+            SegmentFeatures feature,
+            SegmentFeatures anchor,
+            float maxGap)
+        {
+            float tolerance = Math.Max(0.05f, maxGap * 0.25f);
+            float xGap = AxisGap(feature.MinX, feature.MaxX, anchor.MinX, anchor.MaxX);
+            float yGap = AxisGap(feature.MinY, feature.MaxY, anchor.MinY, anchor.MaxY);
+            bool xOverlaps = RangesOverlap(feature.MinX, feature.MaxX, anchor.MinX, anchor.MaxX, tolerance);
+            bool yOverlaps = RangesOverlap(feature.MinY, feature.MaxY, anchor.MinY, anchor.MaxY, tolerance);
+
+            return (xOverlaps && yGap <= maxGap) ||
+                   (yOverlaps && xGap <= maxGap);
+        }
+
+        private static float VerticalOverlapRatio(SegmentFeatures feature, SegmentFeatures anchor)
+        {
+            float overlap = Math.Min(feature.MaxZ, anchor.MaxZ) - Math.Max(feature.MinZ, anchor.MinZ);
+            if (overlap <= 0f)
+            {
+                return 0f;
+            }
+
+            float featureHeight = Math.Max(0f, feature.SizeZ);
+            float anchorHeight = Math.Max(0f, anchor.SizeZ);
+            float referenceHeight = Math.Max(0.001f, Math.Min(featureHeight, anchorHeight));
+            return Math.Clamp(overlap / referenceHeight, 0f, 1f);
         }
 
         private static float WindowNeighborhoodDistance(TierBThresholds thresholds) =>
@@ -649,6 +901,7 @@ namespace PointCloudEngine.Pipeline.Stages
         {
             var counts = new Dictionary<SegmentLabel, int>();
             int randLaCount = 0;
+            int modelOnlyCount = 0;
             int tierBCount = 0;
             foreach (SegmentClassification classification in context.SegmentClassifications!)
             {
@@ -658,6 +911,10 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (string.Equals(classification.Source, "randla", StringComparison.OrdinalIgnoreCase))
                 {
                     randLaCount++;
+                }
+                else if (string.Equals(classification.Source, "randla_model_only", StringComparison.OrdinalIgnoreCase))
+                {
+                    modelOnlyCount++;
                 }
                 else if (string.Equals(classification.Source, "tier_b", StringComparison.OrdinalIgnoreCase))
                 {
@@ -671,6 +928,7 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             context.Logger.Info($"  provenance randla: {randLaCount:N0}");
+            context.Logger.Info($"  provenance randla_model_only: {modelOnlyCount:N0}");
             context.Logger.Info($"  provenance tier_b: {tierBCount:N0}");
         }
 
@@ -693,6 +951,15 @@ namespace PointCloudEngine.Pipeline.Stages
             string csvPath = context.ResolveArtifactPath("segment_classifications.csv");
             SegmentClassificationArtifactWriter.WriteCsv(csvPath, classifications);
             context.Logger.Info($"  Saved segment classifications: {csvPath}");
+
+            if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model &&
+                context.ReducedCloud != null &&
+                context.RandLaPrediction != null)
+            {
+                string modelXyzPath = context.ResolveArtifactPath("model_semantic_labels.xyz");
+                SemanticFieldArtifactWriter.WriteRandLaPredictionColoredXyz(modelXyzPath, context.ReducedCloud, context.RandLaPrediction);
+                context.Logger.Info($"  Saved model-only semantic labels: {modelXyzPath}");
+            }
 
             if (context.Segments == null || context.Segments.Count == 0)
             {

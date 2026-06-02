@@ -1,0 +1,159 @@
+import type { ArtifactKind } from '../domain/models.ts'
+
+export const defaultPipelineApiBaseUrl = 'http://localhost:5055'
+const defaultApiKey = 'dev-local-key'
+
+export type PipelineApiJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+
+export interface PipelineApiJobCreated {
+  id: string
+  status: PipelineApiJobStatus
+  outputDirectory: string
+  uploadedFilePath?: string
+}
+
+export interface PipelineApiJobStatusResponse {
+  id: string
+  status: PipelineApiJobStatus
+  createdBy: string
+  inputFilePath: string
+  outputDirectory: string
+  createdAtUtc: string
+  startedAtUtc: string | null
+  completedAtUtc: string | null
+  errorMessage: string | null
+  artifactCount: number
+}
+
+export interface PipelineApiArtifactRecord {
+  kind: string
+  path: string
+  sizeBytes: number | null
+}
+
+export interface PipelineJobUploadOptions {
+  runSegmentClassification?: boolean
+  writeFeatureCsv?: boolean
+  areaName?: string
+  roomName?: string
+}
+
+function trimTrailingSlash(value: string) {
+  return value.replace(/\/+$/, '')
+}
+
+function readConfigValue(name: string, fallback: string) {
+  const envValue = (import.meta.env as Record<string, string | undefined>)[name]
+  if (envValue && envValue.trim()) {
+    return envValue.trim()
+  }
+
+  try {
+    const localValue = window.localStorage.getItem(name)
+    if (localValue && localValue.trim()) {
+      return localValue.trim()
+    }
+  } catch {
+    // localStorage can be unavailable in restricted WebView profiles.
+  }
+
+  return fallback
+}
+
+export function configuredPipelineApiBaseUrl() {
+  return trimTrailingSlash(readConfigValue('VITE_SCAN_TO_BIM_API_BASE_URL', defaultPipelineApiBaseUrl))
+}
+
+export function configuredPipelineApiKey() {
+  return readConfigValue('VITE_SCAN_TO_BIM_API_KEY', defaultApiKey)
+}
+
+export function toKnownArtifactKind(kind: string): ArtifactKind | null {
+  const normalized = kind.toLowerCase()
+  const knownKinds: ArtifactKind[] = [
+    'filtered_xyz',
+    'normals_xyz',
+    'segmented_xyz',
+    'segment_features_csv',
+    'segment_classifications.csv',
+    'semantic_candidates.xyz',
+    'model_semantic_labels.xyz',
+    'preflight_json',
+    'bim_handoff.json',
+  ]
+  return knownKinds.find((entry) => entry === normalized) ?? null
+}
+
+export class PipelineApiClient {
+  private readonly baseUrl: string
+  private readonly apiKey: string
+
+  constructor(baseUrl = configuredPipelineApiBaseUrl(), apiKey = configuredPipelineApiKey()) {
+    this.baseUrl = baseUrl
+    this.apiKey = apiKey
+  }
+
+  get endpoint() {
+    return this.baseUrl
+  }
+
+  async healthReady(signal?: AbortSignal) {
+    const response = await fetch(`${this.baseUrl}/health/ready`, { signal })
+    return response.ok
+  }
+
+  async createUploadJob(file: File, options: PipelineJobUploadOptions = {}) {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('RunSegmentClassification', String(options.runSegmentClassification ?? true))
+    form.append('WriteFeatureCsv', String(options.writeFeatureCsv ?? true))
+    form.append('AreaName', options.areaName ?? 'Area')
+    form.append('RoomName', options.roomName ?? file.name.replace(/\.xyz$/i, ''))
+
+    const response = await fetch(`${this.baseUrl}/v1/jobs/upload`, {
+      method: 'POST',
+      headers: this.authHeaders(),
+      body: form,
+    })
+    return this.parseJsonResponse<PipelineApiJobCreated>(response, 'create upload job')
+  }
+
+  async getJob(id: string) {
+    const response = await fetch(`${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}`, {
+      headers: this.authHeaders(),
+    })
+    return this.parseJsonResponse<PipelineApiJobStatusResponse>(response, 'read job status')
+  }
+
+  async getArtifacts(id: string) {
+    const response = await fetch(`${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/artifacts`, {
+      headers: this.authHeaders(),
+    })
+    return this.parseJsonResponse<PipelineApiArtifactRecord[]>(response, 'read job artifacts')
+  }
+
+  async getArtifactText(id: string, kind: ArtifactKind) {
+    const response = await fetch(
+      `${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(kind)}/content`,
+      { headers: this.authHeaders() },
+    )
+    if (!response.ok) {
+      throw new Error(`Could not download artifact ${kind}: ${response.status}`)
+    }
+    return response.text()
+  }
+
+  private authHeaders() {
+    return { 'X-Api-Key': this.apiKey }
+  }
+
+  private async parseJsonResponse<T>(response: Response, action: string) {
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`Could not ${action}: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+    return response.json() as Promise<T>
+  }
+}
+
+export const pipelineApiClient = new PipelineApiClient()

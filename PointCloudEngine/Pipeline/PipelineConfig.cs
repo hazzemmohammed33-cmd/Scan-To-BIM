@@ -34,6 +34,13 @@ namespace PointCloudEngine.Pipeline
         MultiScan = 1
     }
 
+    public enum ClassificationMode
+    {
+        Integration = 0,
+        Geometry = 1,
+        Model = 2
+    }
+
     public sealed class PipelineConfig
     {
         public required string InputFilePath { get; init; }
@@ -68,6 +75,10 @@ namespace PointCloudEngine.Pipeline
         /// means Tier-B classification; future export stages should opt in here.
         /// </summary>
         public bool RequiresScanQualityPreflight => FeatureExtraction.RunSegmentClassification;
+
+        public bool ShouldAttemptRandLa =>
+            FeatureExtraction.RunSegmentClassification &&
+            FeatureExtraction.ClassificationMode != ClassificationMode.Geometry;
 
         /// <summary>Conda environment for the Python sidecar (mirrors <see cref="Sidecar.CondaEnvName"/>).</summary>
         public string CondaEnvName => Sidecar.CondaEnvName;
@@ -108,6 +119,7 @@ namespace PointCloudEngine.Pipeline
             int dbscanMinPoints = 4;
             bool enablePca = true;
             bool runSegmentClassification = false;
+            ClassificationMode classificationMode = ClassificationMode.Integration;
             bool parallelizePca = false;
             bool writeFiltered = true;
             bool writeNormals = true;
@@ -363,6 +375,10 @@ namespace PointCloudEngine.Pipeline
                     case "--run-segment-classification":
                         runSegmentClassification = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
+                    case "--classification-mode":
+                        classificationMode = ParseClassificationMode(ReadNext(args, ref i, arg));
+                        runSegmentClassification = true;
+                        break;
                     case "--randla-endpoint":
                     case "--bimnet-endpoint":
                         bimNetEndpoint = ParseAbsoluteUri(ReadNext(args, ref i, arg), arg);
@@ -573,6 +589,7 @@ namespace PointCloudEngine.Pipeline
                     EnablePcaFeatureExtraction = enablePca,
                     ParallelizePca = parallelizePca,
                     RunSegmentClassification = runSegmentClassification,
+                    ClassificationMode = classificationMode,
                     TierBThresholdsPath = tierBThresholdsPath,
                     PreflightArtifactPath = string.IsNullOrWhiteSpace(preflightArtifactPath)
                         ? null
@@ -1296,6 +1313,34 @@ namespace PointCloudEngine.Pipeline
             throw new ArgumentException($"Unknown registration mode: {value}");
         }
 
+        private static ClassificationMode ParseClassificationMode(string value)
+        {
+            if (value.Equals("integration", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("fusion", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("integrated", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClassificationMode.Integration;
+            }
+
+            if (value.Equals("geometry", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("geometrical", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("geo", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("tier-b", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("tierb", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClassificationMode.Geometry;
+            }
+
+            if (value.Equals("model", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("randla", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("learned", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClassificationMode.Model;
+            }
+
+            throw new ArgumentException($"Unknown classification mode: {value}");
+        }
+
         private static string ReadNext(string[] args, ref int index, string optionName)
         {
             if (index + 1 >= args.Length)
@@ -1670,6 +1715,8 @@ namespace PointCloudEngine.Pipeline
 
         /// <summary>When true, run the deterministic Tier-B classifier after PCA.</summary>
         public bool RunSegmentClassification { get; init; }
+
+        public ClassificationMode ClassificationMode { get; init; } = ClassificationMode.Integration;
     }
 
     public sealed class PreflightConfig
