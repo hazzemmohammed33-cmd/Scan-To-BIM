@@ -15,7 +15,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 5. `DbscanNoiseRemovalStage` remains optional.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
-8. `SegmentClassificationStage` exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, applies deterministic geometry plausibility gates, and falls back to Tier-B per segment when learned evidence is unavailable, weak, invalid, or geometrically implausible.
+8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, applies deterministic geometry plausibility gates, and falls back to Tier-B per segment when learned evidence is unavailable, weak, invalid, or geometrically implausible. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
 
 ## Learned-Model Boundary
 
@@ -154,9 +154,14 @@ learned vote is missing or below threshold. Window evidence includes accepted
 mean-confidence gates while falling slightly below the final winning-vote
 threshold; isolated geometry-only windows are routed to `Clutter` when learned
 window anchors exist. Non-window wall/finish/clutter/review fragments are not
-promoted to `Window` by proximity alone; window expansion must come from direct
-RandLA `Window` evidence on the same segment or from a geometric `Window`
-fragment near RandLA window evidence.
+promoted to `Window` by proximity alone. Occluded-window completion is allowed
+only for wall-like or review-oriented fragments when nearby RandLA window
+evidence anchors the instance and deterministic geometry finds a touching
+vertical opening-boundary continuation in the same plausible window band. Such
+fragments are labeled with `fusion_outcome =
+randla_window_anchor_geometry_completion` and `geometry_plausibility_status =
+plausible_window_anchor_completion`, making completion distinct from direct
+RandLA window authority.
 Final segment records now keep:
 
 - `source`
@@ -176,6 +181,12 @@ Final segment records now keep:
 
 The active learned-model settings live in `config/pipeline_runtime.yaml` and
 optional local overrides in `config/pipeline_runtime.local.yaml`.
+
+Classification runs are selected with `--classification-mode`:
+
+- `integration`: learned RandLA evidence plus deterministic geometric fusion/fallback; this is the default when `--run-segment-classification` is used without an explicit mode.
+- `geometry` / `geo` / `geometrical`: deterministic region-growing segmentation plus Tier-B geometric rule classification only; RandLA health checks and auto-launch are skipped.
+- `model` / `randla` / `learned`: pipeline-mediated 006-compatible RandLA-only inspection mode. It still runs the current C# read/reduce/preflight/segmentation stages to create the reduced-scene bundle, then sends that bundle to the RandLA worker. It requires compatible learned evidence and writes `*_model_semantic_labels.xyz` for point-level model visualization, plus the normal classification CSV and segment-colored XYZ using model-only segment votes. The validation workflow uses `http://127.0.0.1:8002/predict_randla` to avoid stale workers on `8000`.
 
 Key settings:
 
@@ -209,10 +220,33 @@ When classification runs, the pipeline writes:
 - `*_scene_bundle/`
 - `*_preflight.json`
 
+Model-only runs also write:
+
+- `*_model_semantic_labels.xyz`
+
 `*_semantic_labels.xyz` is the primary reviewer-facing semantic artifact for
 this reduced-scene fusion path. Full-room projection is optional diagnostic or
 presentation output only; if projection blurs labels across surfaces, review the
 reduced-scene semantic output and JSON/CSV provenance first.
+
+For side-by-side room batches, use `execution/run_classification_modes.ps1`.
+Given an input root containing S3DIS-style room folders, it writes:
+
+```text
+<OutputRoot>/<Area>/<Room>/integration run/
+<OutputRoot>/<Area>/<Room>/model run/
+<OutputRoot>/<Area>/<Room>/geometrical run/
+```
+
+Each mode folder receives the pipeline artifacts for that mode, and the script
+renames the primary viewable XYZ to `<area>-<room>-<mode>Mode.xyz` when the
+run succeeds, for example `area1-conference2-integrationMode.xyz`. The source
+semantic-label XYZ is moved rather than copied so the mode folder does not keep
+both `*_semantic_labels.xyz` and a second primary view file.
+For real executions, the script stops existing TCP listeners/connections on the
+configured learned endpoint port before the first learned mode. This keeps the
+`8002` model-only validation workflow from accidentally reusing a stale worker;
+`-KeepExistingRandLaWorker` is the explicit opt-out.
 
 The CSV now includes learned provenance, fusion outcome, geometry plausibility,
 fallback reason, and checkpoint identity so another developer can trace whether

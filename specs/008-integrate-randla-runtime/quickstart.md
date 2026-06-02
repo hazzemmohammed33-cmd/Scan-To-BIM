@@ -85,7 +85,57 @@ Implementation tasks must ensure the emitted run summaries show voxel `0.02`, co
 
 The dry-run output must generate pasteable PowerShell commands with per-room output folders and corrected learned-runtime defaults.
 
-## 7. Build And Tests
+## 7. Three-Mode Room/Area Runs
+
+The pipeline now supports explicit classification modes:
+
+- `--classification-mode integration`: RandLA evidence plus geometric fusion/fallback.
+- `--classification-mode geometry`: deterministic geometric segmentation and Tier-B classification only; RandLA is not health-checked or launched.
+- `--classification-mode model`: pipeline-mediated 006-compatible RandLA-only inspection; writes `*_model_semantic_labels.xyz`. Use the isolated `8002` endpoint for this workflow unless intentionally comparing against a worker already bound to another port.
+
+Single-room examples:
+
+```powershell
+dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\conferenceRoom_2\conferenceRoom_2.txt" 0.02 --input-format txt --output-dir ".\.tmp\mode_runs\Area_1\conferenceRoom_2\integration run" --classification-mode integration --python-exe python --scan-quality-thresholds ".\config\scan_quality_thresholds_evaluation.yaml" --randla-endpoint "http://127.0.0.1:8002/predict_randla"
+```
+
+```powershell
+dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\conferenceRoom_2\conferenceRoom_2.txt" 0.02 --input-format txt --output-dir ".\.tmp\mode_runs\Area_1\conferenceRoom_2\model run" --classification-mode model --python-exe python --scan-quality-thresholds ".\config\scan_quality_thresholds_evaluation.yaml" --randla-endpoint "http://127.0.0.1:8002/predict_randla"
+```
+
+```powershell
+dotnet run --project .\PipelineRunner\PipelineRunner.csproj -- "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1\conferenceRoom_2\conferenceRoom_2.txt" 0.02 --input-format txt --output-dir ".\.tmp\mode_runs\Area_1\conferenceRoom_2\geometrical run" --classification-mode geometry --python-exe python --scan-quality-thresholds ".\config\scan_quality_thresholds_evaluation.yaml"
+```
+
+Batch all detected rooms under an input root:
+
+```powershell
+.\execution\run_classification_modes.ps1 -InputRoot "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1" -OutputRoot ".\.tmp\mode_runs"
+```
+
+By default this uses `http://127.0.0.1:8002/predict_randla` for the learned modes, matching the 006-compatible model-only validation workflow. Before a real run, the script stops existing TCP listeners/connections on that endpoint port so stale workers are not reused. The first learned `PipelineRunner` mode then starts or validates the correct RandLA worker on the configured port.
+
+Only reuse a running worker intentionally:
+
+```powershell
+.\execution\run_classification_modes.ps1 -InputRoot "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1" -OutputRoot ".\.tmp\mode_runs" -KeepExistingRandLaWorker
+```
+
+Dry-run first:
+
+```powershell
+.\execution\run_classification_modes.ps1 -InputRoot "D:\ITI\pco data\test data\Stanford3dDataset_v1.2_Aligned_Version\Stanford3dDataset_v1.2_Aligned_Version\Area_1" -OutputRoot ".\.tmp\mode_runs" -DryRun
+```
+
+The batch output layout is:
+
+```text
+<OutputRoot>/<Area>/<Room>/integration run/area1-conference2-integrationMode.xyz
+<OutputRoot>/<Area>/<Room>/model run/area1-conference2-modelMode.xyz
+<OutputRoot>/<Area>/<Room>/geometrical run/area1-conference2-geometryMode.xyz
+```
+
+## 8. Build And Tests
 
 ```powershell
 dotnet build .\PipelineRunner\PipelineRunner.csproj
