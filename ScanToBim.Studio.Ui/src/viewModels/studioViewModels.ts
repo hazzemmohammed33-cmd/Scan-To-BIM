@@ -12,11 +12,11 @@ import { studioDataProvider } from '../services/studioServices.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 
 export function roomLabel(room: RoomScan | undefined) {
-  return room?.name ?? 'Room 101'
+  return room?.name ?? 'hallway_1'
 }
 
 export function validXyzFile(file: File | undefined): file is File {
-  return Boolean(file?.name.toLowerCase().endsWith('.xyz'))
+  return Boolean(file?.name.toLowerCase().match(/\.(xyz|txt)$/))
 }
 
 export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
@@ -76,6 +76,8 @@ export function useInspectorViewModel(roomId: string) {
     }
 
     if (source.hasRawUpload(roomId) || room?.status === 'uploaded' || room?.status === 'processing') {
+      // Uploaded scans intentionally clear demo fallback artifacts until backend artifacts exist.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFallbackArtifacts([])
       return
     }
@@ -89,18 +91,19 @@ export function useInspectorViewModel(roomId: string) {
 export function useViewerViewModel(mode: ViewerMode, workspace = false) {
   const params = useParams()
   const navigate = useNavigate()
-  const { rooms, uploadRaw, addActivity } = useStudioState()
-  const roomId = params.roomId ?? 'room-101'
+  const { folders, rooms, uploadRaw, addActivity } = useStudioState()
+  const roomId = params.roomId ?? rooms[0]?.id ?? 'hallway-1'
   const room = rooms.find((entry) => entry.id === roomId)
+  const folder = folders.find((entry) => entry.id === room?.folderId)
   const pointCloud = usePointCloudViewModel(roomId, mode)
 
   const acceptUpload = (file: File | undefined) => {
     if (!validXyzFile(file)) {
-      addActivity('Only .xyz files can be previewed locally in v1', 'warning')
+      addActivity('Only .xyz or .txt files can be previewed locally in v1', 'warning')
       return
     }
-    uploadRaw(roomId, file)
-    navigate(`/viewer/raw/${roomId}`)
+    const nextRoomId = uploadRaw(roomId, file, room?.folderId)
+    navigate(`/viewer/raw/${nextRoomId}`)
   }
 
   const dropFile = (event: DragEvent) => {
@@ -119,9 +122,13 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
     mode,
     ...pointCloud,
     title: workspace ? 'Multi-Room Workspace' : roomLabel(room),
-    subtitle: workspace ? 'North Tower / Level 01' : `${mode.toUpperCase()} POINT CLOUD PREVIEW`,
+    subtitle: workspace
+      ? `North Tower / Level 01${folder ? ` / ${folder.name}` : ''}`
+      : `${mode.toUpperCase()} POINT CLOUD PREVIEW`,
     headingEyebrow: workspace ? 'PROJECT WORKSPACE' : 'POINT CLOUD VIEWER',
-    headingTitle: workspace ? 'Multi-Room Workspace' : `${roomLabel(room)} / ${mode} preview`,
+    headingTitle: workspace
+      ? `North Tower / Level 01${folder ? ` / ${folder.name}` : ''} / ${roomLabel(room)}`
+      : `${folder ? `${folder.name} / ` : ''}${roomLabel(room)} / ${mode} preview`,
     acceptUpload,
     dropFile,
     startProcess,
@@ -130,16 +137,18 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
 
 export function useImportViewModel() {
   const navigate = useNavigate()
-  const { rooms, uploadRaw, addActivity } = useStudioState()
-  const [roomId, setRoomId] = useState('room-102')
+  const { folders, uploadRaw, addActivity } = useStudioState()
+  const [folderId, setFolderId] = useState(folders[0]?.id ?? 'existing-conditions')
+  const [importedRoomId, setImportedRoomId] = useState('')
   const [fileName, setFileName] = useState('')
 
   const acceptFile = (file: File | undefined) => {
     if (!validXyzFile(file)) {
-      addActivity('E57 and LAS/LAZ require a future backend adapter; select an XYZ file now', 'warning')
+      addActivity('E57 and LAS/LAZ require a future backend adapter; select an XYZ or TXT file now', 'warning')
       return
     }
-    uploadRaw(roomId, file)
+    const nextRoomId = uploadRaw('__new__', file, folderId)
+    setImportedRoomId(nextRoomId)
     setFileName(file.name)
   }
 
@@ -148,9 +157,22 @@ export function useImportViewModel() {
     acceptFile(event.dataTransfer.files[0])
   }
 
-  const previewRawScan = () => navigate(`/viewer/raw/${roomId}`)
+  const previewRawScan = () => {
+    if (importedRoomId) {
+      navigate(`/viewer/raw/${importedRoomId}`)
+    }
+  }
 
-  return { rooms, roomId, setRoomId, fileName, acceptFile, dropFile, previewRawScan }
+  return {
+    folders,
+    folderId,
+    setFolderId,
+    fileName,
+    acceptFile,
+    dropFile,
+    previewRawScan,
+    previewDisabled: !importedRoomId,
+  }
 }
 
 export function useProcessingViewModel() {
@@ -190,7 +212,7 @@ export function useProcessingViewModel() {
 
 export function useReviewViewModel() {
   const { rooms, addActivity } = useStudioState()
-  const roomId = 'room-104'
+  const roomId = rooms.find((room) => room.status === 'review')?.id ?? rooms[0]?.id ?? 'hallway-1'
   const room = rooms.find((entry) => entry.id === roomId)
   const pointCloud = usePointCloudViewModel(roomId, 'classified')
 

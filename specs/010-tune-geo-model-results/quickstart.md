@@ -23,6 +23,13 @@ Expected result after implementation:
 - occluded window uncertainty defaults to review unless strong non-color boundary evidence supports completion
 - final provenance explains source policy, fallback, or review
 
+Expected focused provenance:
+
+- geometry-only door rejected by model wall: `fusion_outcome = learned_door_rejects_geometry_door`
+- geometry-only window rejected by model wall: `fusion_outcome = learned_window_rejects_geometry_window`
+- weak occluded window continuation: `fusion_outcome = occluded_window_span_review_required`, `fallback_reason = occluded_window_span_uncertain`
+- strong boundary-supported occluded window continuation: `fusion_outcome = randla_window_anchor_geometry_completion`
+
 ## Build Validation
 
 ```powershell
@@ -55,6 +62,8 @@ Expected evidence outcomes:
 - EC-009: geometry-only false window does not override model wall.
 - EC-002: blind-covered window span is either strongly supported completion or review with occlusion reason.
 
+If this optional smoke cannot run, record `not run: local data/worker unavailable` in the implementation summary instead of blocking the focused test/build validation.
+
 ## Source-of-Truth Check
 
 Before accepting any threshold or loosened-gate change, verify:
@@ -69,6 +78,14 @@ Confirm code/config/docs agree on:
 - default values
 - config/CLI precedence, if affected
 - artifact impact and validation evidence
+
+For any validated model-favoring loosened gate, record the exact evidence:
+
+- affected class labels
+- previous gate value and proposed effective gate value
+- focused test names that justify the loosened path
+- optional smoke artifact path, or `not run: local data/worker unavailable`
+- expected final artifact impact, including source, fusion outcome, fallback reason, and evidence summary
 
 ## Git Hygiene
 

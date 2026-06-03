@@ -314,21 +314,14 @@ namespace PointCloudEngine.Pipeline.Stages
                         RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
                     if (plausibility.IsPlausible)
                     {
-                        bool agreesWithGeometry = tierB.Label == vote.WinningLabel.Value;
-                        bool windowOverridesWallLikeGeometry =
-                            vote.WinningLabel.Value == SegmentLabel.Window &&
-                            IsWallLikeGeometry(tierB.Label);
+                        string fusionOutcome = BuildAcceptedRandLaFusionOutcome(vote.WinningLabel.Value, tierB.Label);
                         results.Add(new SegmentClassification
                         {
                             SegmentIndex = feature.SegmentIndex,
                             Label = vote.WinningLabel.Value,
                             Confidence = vote.MeanConfidence,
                             Source = "randla",
-                            FusionOutcome = windowOverridesWallLikeGeometry
-                                ? "learned_window_overrides_geometry_wall"
-                                : agreesWithGeometry
-                                ? "learned_and_geometry_agree"
-                                : "learned_accepted_after_geometry_check",
+                            FusionOutcome = fusionOutcome,
                             LearnedEvidenceStatus = vote.Status,
                             LearnedCoverageRatio = vote.CoverageRatio,
                             LearnedWinningVoteRatio = vote.WinningVoteRatio,
@@ -341,7 +334,7 @@ namespace PointCloudEngine.Pipeline.Stages
                             RandLaLabelSpace = prediction?.LabelSpace,
                             CheckpointArea = prediction?.CheckpointArea,
                             CheckpointSnapshot = prediction?.CheckpointSnapshot,
-                            EvidenceSummary = $"accepted randla vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
+                            EvidenceSummary = BuildAcceptedRandLaEvidenceSummary(vote, tierB.Label, fusionOutcome)
                         });
                         continue;
                     }
@@ -537,6 +530,37 @@ namespace PointCloudEngine.Pipeline.Stages
                     continue;
                 }
 
+                if (prediction != null &&
+                    votesBySegment != null &&
+                    randLaWindowEvidenceAnchors.Count > 0 &&
+                    IsWindowCompletionCandidateLabel(tierB.Label) &&
+                    IsNearRandLaWindowEvidence(feature, randLaWindowEvidenceAnchors, thresholds))
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.ReviewRequired,
+                        Confidence = Math.Min(Math.Max(tierB.Confidence, 0.50f), 0.58f),
+                        Source = "fusion",
+                        FusionOutcome = "occluded_window_span_review_required",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = "occluded_window_boundary_insufficient",
+                        FallbackReason = "occluded_window_span_uncertain",
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = "occluded window review: nearby learned window evidence exists, but strong non-color boundary support is insufficient for completion"
+                    });
+                    continue;
+                }
+
                 results.Add(new SegmentClassification
                 {
                     SegmentIndex = tierB.SegmentIndex,
@@ -571,6 +595,45 @@ namespace PointCloudEngine.Pipeline.Stages
             label == SegmentLabel.WallCandidate ||
             label == SegmentLabel.FinishSurface ||
             label == SegmentLabel.FinishSurfaceCandidate;
+
+        private static string BuildAcceptedRandLaFusionOutcome(SegmentLabel learnedLabel, SegmentLabel geometryLabel)
+        {
+            if (learnedLabel == geometryLabel)
+            {
+                return "learned_and_geometry_agree";
+            }
+
+            if (learnedLabel == SegmentLabel.Window && IsWallLikeGeometry(geometryLabel))
+            {
+                return "learned_window_overrides_geometry_wall";
+            }
+
+            if (learnedLabel == SegmentLabel.Wall && geometryLabel == SegmentLabel.Door)
+            {
+                return "learned_door_rejects_geometry_door";
+            }
+
+            if (learnedLabel == SegmentLabel.Wall && geometryLabel == SegmentLabel.Window)
+            {
+                return "learned_window_rejects_geometry_window";
+            }
+
+            return "learned_accepted_after_geometry_check";
+        }
+
+        private static string BuildAcceptedRandLaEvidenceSummary(
+            RandLaSegmentVote vote,
+            SegmentLabel geometryLabel,
+            string fusionOutcome)
+        {
+            string voteSummary = $"coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}";
+            return fusionOutcome switch
+            {
+                "learned_door_rejects_geometry_door" => $"geometry door rejected by accepted randla {vote.WinningLabel}: {voteSummary}",
+                "learned_window_rejects_geometry_window" => $"geometry window rejected by accepted randla {vote.WinningLabel}: {voteSummary}",
+                _ => $"accepted randla vote over geometry {geometryLabel}: {voteSummary}"
+            };
+        }
 
         private static bool IsWindowCompletionCandidateLabel(SegmentLabel label) =>
             IsWallLikeGeometry(label) ||

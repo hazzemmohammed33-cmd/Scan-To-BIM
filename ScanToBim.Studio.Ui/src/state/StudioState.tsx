@@ -9,18 +9,20 @@ import {
   type PropsWithChildren,
 } from 'react'
 import { pipelineApiClient, toKnownArtifactKind } from '../api/pipelineApi.ts'
-import { demoRooms } from '../data/studioProvider.ts'
-import type { PipelineArtifact, PipelineJob, RoomScan } from '../domain/models.ts'
+import { demoFolders, demoRooms } from '../data/studioProvider.ts'
+import type { PipelineArtifact, PipelineJob, RoomScan, ScanFolder } from '../domain/models.ts'
 import { LocalDemoPointCloudSource } from '../pointcloud/previewSources.ts'
 
 interface ActivityEntry {
   id: number
   message: string
   level: 'info' | 'success' | 'warning'
+  createdAt: string
 }
 
 interface StudioState {
   rooms: RoomScan[]
+  folders: ScanFolder[]
   source: LocalDemoPointCloudSource
   revision: number
   artifactRevision: number
@@ -29,7 +31,11 @@ interface StudioState {
   backendStatus: 'checking' | 'connected' | 'offline'
   backendEndpoint: string
   activity: ActivityEntry[]
-  uploadRaw: (roomId: string, file: File) => void
+  checkBackendStatus: () => void
+  addFolder: () => string
+  renameFolder: (folderId: string, name: string) => void
+  toggleFolder: (folderId: string) => void
+  uploadRaw: (roomId: string, file: File, folderId?: string) => string
   beginProcessing: (roomId: string) => void
   completeProcessing: (roomId: string) => void
   addActivity: (message: string, level?: ActivityEntry['level']) => void
@@ -69,16 +75,50 @@ function explainBackendFailure(message: string) {
   return message
 }
 
+function createActivityEntry(id: number, message: string, level: ActivityEntry['level']): ActivityEntry {
+  return {
+    id,
+    message,
+    level,
+    createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  }
+}
+
+function fileStem(fileName: string) {
+  return fileName.replace(/\.(xyz|txt)$/i, '')
+}
+
+function slugify(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'scan'
+}
+
+function uniqueRoomId(baseName: string, rooms: RoomScan[]) {
+  const base = slugify(baseName)
+  let candidate = base
+  let index = 2
+  const existing = new Set(rooms.map((room) => room.id))
+  while (existing.has(candidate)) {
+    candidate = `${base}-${index}`
+    index += 1
+  }
+  return candidate
+}
+
 export function StudioStateProvider({ children }: PropsWithChildren) {
   const [rooms, setRooms] = useState<RoomScan[]>(() => structuredClone(demoRooms))
+  const [folders, setFolders] = useState<ScanFolder[]>(() => structuredClone(demoFolders))
   const [revision, setRevision] = useState(0)
   const [artifactRevision, setArtifactRevision] = useState(0)
   const [pipelineJobs, setPipelineJobs] = useState<Record<string, PipelineJob>>({})
   const [artifactsByRoom, setArtifactsByRoom] = useState<Record<string, PipelineArtifact[]>>({})
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
   const [activity, setActivity] = useState<ActivityEntry[]>([
-    { id: 1, message: 'Local XYZ preview source ready', level: 'success' },
-    { id: 2, message: `Pipeline API target: ${pipelineApiClient.endpoint}`, level: 'info' },
+    createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
+    createActivityEntry(2, `Pipeline API target: ${pipelineApiClient.endpoint}`, 'info'),
   ])
   const nextActivityId = useRef(3)
   const activeProcessing = useRef(new Set<string>())
@@ -90,7 +130,32 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   }, [rooms])
 
   const addActivity = useCallback((message: string, level: ActivityEntry['level'] = 'info') => {
-    setActivity((entries) => [{ id: nextActivityId.current++, message, level }, ...entries].slice(0, 4))
+    setActivity((entries) => [
+      createActivityEntry(nextActivityId.current++, message, level),
+      ...entries,
+    ].slice(0, 4))
+  }, [])
+
+  const addFolder = useCallback(() => {
+    const id = `folder-${Date.now()}`
+    setFolders((entries) => [...entries, { id, name: 'New Folder', expanded: true }])
+    addActivity('Folder added to scan tree', 'success')
+    return id
+  }, [addActivity])
+
+  const renameFolder = useCallback((folderId: string, name: string) => {
+    const trimmedName = name.trim() || 'Untitled Folder'
+    setFolders((entries) =>
+      entries.map((folder) => (folder.id === folderId ? { ...folder, name: trimmedName } : folder)),
+    )
+  }, [])
+
+  const toggleFolder = useCallback((folderId: string) => {
+    setFolders((entries) =>
+      entries.map((folder) =>
+        folder.id === folderId ? { ...folder, expanded: !folder.expanded } : folder,
+      ),
+    )
   }, [])
 
   const updatePipelineJob = useCallback((roomId: string, patch: Partial<PipelineJob>) => {
@@ -107,10 +172,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
-  useEffect(() => {
+  const checkBackendStatus = useCallback(() => {
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 1200)
 
+    setBackendStatus('checking')
     void pipelineApiClient
       .healthReady(controller.signal)
       .then((ready) => {
@@ -134,18 +200,55 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     }
   }, [addActivity])
 
-  const uploadRaw = useCallback((roomId: string, file: File) => {
-    source.attachRawUpload(roomId, file)
+  useEffect(() => {
+    // Initial backend probe synchronizes UI state with the external API service.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    const cleanup = checkBackendStatus()
+    return () => {
+      cleanup()
+    }
+  }, [checkBackendStatus])
+
+  const uploadRaw = useCallback((roomId: string, file: File, folderId?: string) => {
+    const scanName = fileStem(file.name)
+    const existingRoom = roomsRef.current.find((room) => room.id === roomId)
+    const targetRoomId = existingRoom ? roomId : uniqueRoomId(scanName, roomsRef.current)
     setRooms((entries) =>
-      entries.map((room) =>
-        room.id === roomId
-          ? { ...room, source: file.name, status: 'uploaded', points: null, confidence: null }
-          : room,
-      ),
+      existingRoom
+        ? entries.map((room) =>
+            room.id === roomId
+              ? {
+                  ...room,
+                  name: scanName,
+                  source: file.name,
+                  folderId: folderId ?? room.folderId,
+                  status: 'uploaded',
+                  points: null,
+                  confidence: null,
+                }
+              : room,
+          )
+        : (() => {
+            return [
+              ...entries,
+              {
+                id: targetRoomId,
+                name: scanName,
+                floor: 'Level 01',
+                folderId: folderId ?? folders[0]?.id ?? 'existing-conditions',
+                status: 'uploaded',
+                source: file.name,
+                points: null,
+                confidence: null,
+              },
+            ]
+          })(),
     )
+    source.attachRawUpload(targetRoomId, file)
     setRevision((value) => value + 1)
-    addActivity(`${file.name} assigned to ${roomId}; backend upload will occur on processing`, 'success')
-  }, [addActivity, source])
+    addActivity(`${file.name} assigned to ${targetRoomId}; backend upload will occur on processing`, 'success')
+    return targetRoomId
+  }, [addActivity, folders, source])
 
   const beginProcessing = useCallback((roomId: string) => {
     if (activeProcessing.current.has(roomId)) {
@@ -278,6 +381,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     <StudioContext.Provider
       value={{
         rooms,
+        folders,
         source,
         revision,
         artifactRevision,
@@ -286,6 +390,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         backendStatus,
         backendEndpoint: pipelineApiClient.endpoint,
         activity,
+        checkBackendStatus,
+        addFolder,
+        renameFolder,
+        toggleFolder,
         uploadRaw,
         beginProcessing,
         completeProcessing,

@@ -13,7 +13,8 @@ Define expectations for sequential room execution so batch validation does not d
 - `ClassificationMode`: single-mode runners may choose `integration`, `geometry`, or `model`
 - RandLA endpoint, coverage, vote, confidence, timeout, and related settings
 - `DryRun`: prints commands without running rooms
-- failure policy such as continue or stop on failure
+- failure policy such as skip the failed room, continue within the failed room, or stop on failure
+- `Force`: rerun modes even when existing mode artifacts are present
 
 ## Command Generation
 
@@ -49,6 +50,10 @@ For an input root containing S3DIS-style room folders, output must be isolated a
 ```
 
 Each successful mode folder must contain one primary viewable XYZ artifact named `<area>-<room>-<mode>Mode.xyz`, such as `area1-conference2-integrationMode.xyz`. The source semantic-label XYZ is moved into that name rather than copied, so the mode folder does not keep both `*_semantic_labels.xyz` and a duplicate primary view file.
+
+On rerun, the script must skip a mode when its mode folder already contains a non-empty primary view XYZ or legacy semantic XYZ output. Passing `-Force` intentionally regenerates those existing artifacts.
+
+By default, a failed mode is treated as a room-level failure: the script records the failed mode, marks unattempted modes in that room as skipped, and continues with the next room. `-ContinueOnError` attempts the remaining modes in the same room after a mode failure. `-StopOnError` stops the whole batch after the first failed mode.
 
 ## Summary Output
 

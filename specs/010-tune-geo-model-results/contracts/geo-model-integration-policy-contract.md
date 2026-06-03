@@ -70,10 +70,11 @@ evidence_summary
 
 Expected new or revised outcomes should distinguish:
 
-- model/class-policy override
-- geometry-only false positive rejected
-- floor preserved from either source
-- review-first occluded window
+- model/class-policy override: `learned_accepted_after_geometry_check`
+- geometry-only false door rejected: `learned_door_rejects_geometry_door`
+- geometry-only false window rejected: `learned_window_rejects_geometry_window`
+- floor preserved from either source through existing accepted learned evidence or `geometry_fallback`
+- review-first occluded window: `occluded_window_span_review_required`
 - validated model-favoring loosened gate, if introduced
 
 ## Review-First Occluded Window Behavior
@@ -86,6 +87,16 @@ A partially occluded window span may be completed only when all are true:
 4. The final provenance names the boundary evidence.
 
 If those conditions are not met, final output must use `ReviewRequired` with an occlusion-related reason instead of inventing a confident full window.
+
+Expected review-first fields:
+
+```text
+label: ReviewRequired
+source: fusion
+fusion_outcome: occluded_window_span_review_required
+geometry_plausibility_status: occluded_window_boundary_insufficient
+fallback_reason: occluded_window_span_uncertain
+```
 
 ## Validation Requirements
 

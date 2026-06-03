@@ -108,7 +108,7 @@ export class PipelineApiClient {
     form.append('RunSegmentClassification', String(options.runSegmentClassification ?? true))
     form.append('WriteFeatureCsv', String(options.writeFeatureCsv ?? true))
     form.append('AreaName', options.areaName ?? 'Area')
-    form.append('RoomName', options.roomName ?? file.name.replace(/\.xyz$/i, ''))
+    form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt)$/i, ''))
 
     const response = await fetch(`${this.baseUrl}/v1/jobs/upload`, {
       method: 'POST',

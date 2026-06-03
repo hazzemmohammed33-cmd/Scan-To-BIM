@@ -39,7 +39,7 @@ function ViewInspector({
   mode: ViewerMode
   cloud: XyzPointCloud | null
 }) {
-  const { artifacts } = useInspectorViewModel(room?.id ?? 'room-101')
+  const { artifacts } = useInspectorViewModel(room?.id ?? 'hallway-1')
 
   return (
     <div className="inspector">
@@ -119,11 +119,11 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
         <div className="heading-actions">
           {mode === 'raw' && (
             <label className="secondary-action">
-              <Upload size={14} /> Load XYZ
+              <Upload size={14} /> Load XYZ / TXT
               <input
                 hidden
                 type="file"
-                accept=".xyz"
+                accept=".xyz,.txt"
                 onChange={(event) => acceptUpload(event.target.files?.[0])}
               />
             </label>
@@ -142,7 +142,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
         onDrop={mode === 'raw' ? dropFile : undefined}
       >
         <PointCloudViewer cloud={cloud} mode={mode} loading={loading} />
-        {mode === 'raw' && <span className="drop-hint">DROP LOCAL .XYZ TO REPLACE RAW PREVIEW</span>}
+        {mode === 'raw' && <span className="drop-hint">DROP LOCAL .XYZ / .TXT TO REPLACE RAW PREVIEW</span>}
         {error && <p className="inline-error">{error}</p>}
       </div>
     </StudioShell>
@@ -150,23 +150,22 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
 }
 
 export function ImportPage() {
-  const { rooms, roomId, setRoomId, fileName, acceptFile, dropFile, previewRawScan } =
+  const { folders, folderId, setFolderId, fileName, acceptFile, dropFile, previewRawScan, previewDisabled } =
     useImportViewModel()
 
   return (
     <StudioShell
       title="Import Scan"
       subtitle="ADD LOCAL SOURCE DATA"
-      activeRoomId={roomId}
       inspector={
         <div className="inspector">
           <p className="panel-label">IMPORT SETTINGS</p>
           <label className="field">
-            Assign to room
-            <select value={roomId} onChange={(event) => setRoomId(event.target.value)}>
-              {rooms.map((room) => (
-                <option value={room.id} key={room.id}>
-                  {room.name}
+            Assign to folder
+            <select value={folderId} onChange={(event) => setFolderId(event.target.value)}>
+              {folders.map((folder) => (
+                <option value={folder.id} key={folder.id}>
+                  {folder.name}
                 </option>
               ))}
             </select>
@@ -181,7 +180,7 @@ export function ImportPage() {
             <input defaultChecked type="checkbox" /> Preserve input coordinates
           </label>
           <p className="format-note">
-            Local XYZ preview starts immediately. Backend upload occurs when processing starts and the API
+            Local XYZ / TXT preview starts immediately. Backend upload occurs when processing starts and the API
             is reachable.
           </p>
         </div>
@@ -196,13 +195,14 @@ export function ImportPage() {
       <section className="import-panel" onDragOver={(event) => event.preventDefault()} onDrop={dropFile}>
         <Upload size={32} />
         <h2>Drop point cloud source</h2>
-        <p>XYZ preview is active in this standalone build.</p>
+        <p>XYZ / TXT preview is active in this standalone build.</p>
         <label className="primary-action">
-          <FileInput size={14} /> Browse XYZ
-          <input hidden type="file" accept=".xyz" onChange={(event) => acceptFile(event.target.files?.[0])} />
+          <FileInput size={14} /> Browse XYZ / TXT
+          <input hidden type="file" accept=".xyz,.txt" onChange={(event) => acceptFile(event.target.files?.[0])} />
         </label>
         <div className="format-row">
           <strong>XYZ</strong>
+          <strong>TXT</strong>
           <span>E57 / backend pending</span>
           <span>LAS / LAZ / backend pending</span>
         </div>
@@ -210,12 +210,13 @@ export function ImportPage() {
       <section className="source-summary">
         <p className="panel-label">FILE SUMMARY</p>
         <div>
-          <span>{fileName || 'room.xyz demo source'}</span>
+          <span>{fileName || 'Select an XYZ / TXT source'}</span>
           <span>{fileName ? 'Ready for local preview' : '12,000 points / demo asset'}</span>
           <button
             className="primary-action"
             type="button"
             onClick={previewRawScan}
+            disabled={previewDisabled}
           >
             Preview Raw Scan <ArrowRight size={14} />
           </button>

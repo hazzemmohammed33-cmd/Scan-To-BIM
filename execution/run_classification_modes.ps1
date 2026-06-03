@@ -14,7 +14,9 @@ param(
     [float]$VoxelSize = 0.02,
     [switch]$KeepExistingRandLaWorker,
     [switch]$DryRun,
-    [switch]$ContinueOnError
+    [switch]$ContinueOnError,
+    [switch]$Force,
+    [switch]$StopOnError
 )
 
 Set-StrictMode -Version Latest
@@ -90,6 +92,34 @@ function Get-ModeArtifactName {
     $areaPart = Convert-ArtifactNamePart -Value $AreaName
     $roomPart = Convert-ArtifactNamePart -Value $RoomName
     return "${areaPart}-${roomPart}-${Mode}Mode.xyz"
+}
+
+function Get-ExistingModeArtifact {
+    param(
+        [System.IO.FileInfo]$RoomFile,
+        [string]$AreaName,
+        [string]$RoomName,
+        [string]$Mode,
+        [string]$ModeFolder
+    )
+
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($RoomFile.Name)
+    $candidates = @(
+        (Join-Path $ModeFolder (Get-ModeArtifactName -AreaName $AreaName -RoomName $RoomName -Mode $Mode)),
+        (Join-Path $ModeFolder "${baseName}_semantic_labels.xyz"),
+        (Join-Path $ModeFolder "${baseName}_model_semantic_labels.xyz"),
+        (Join-Path $ModeFolder "${baseName}_segmented.xyz"),
+        (Join-Path $ModeFolder "view.xyz")
+    )
+
+    foreach ($candidate in $candidates) {
+        $item = Get-Item -LiteralPath $candidate -ErrorAction SilentlyContinue
+        if ($null -ne $item -and $item.Length -gt 0) {
+            return $item.FullName
+        }
+    }
+
+    return $null
 }
 
 function Invoke-ModeRun {
@@ -266,6 +296,8 @@ Write-Host "Input root: $resolvedInputRoot"
 Write-Host "Output root: $resolvedOutputRoot"
 Write-Host "Rooms: $($rooms.Count)"
 Write-Host "Dry run: $($DryRun.IsPresent)"
+Write-Host "Force rerun existing artifacts: $($Force.IsPresent)"
+Write-Host "Stop on first error: $($StopOnError.IsPresent)"
 Write-Host "RandLA endpoint: $RandLaEndpoint"
 
 if (-not $DryRun -and -not $KeepExistingRandLaWorker) {
@@ -283,21 +315,39 @@ $modes = @(
     @{ Name = "geometry"; Folder = "geometrical run" }
 )
 
-$stopRequested = $false
 foreach ($room in $rooms) {
-    if ($stopRequested) {
-        break
-    }
-
     $areaName = Get-AreaName -RoomFile $room -Root $resolvedInputRoot
     $roomName = $room.Directory.Name
     $roomRoot = Join-Path (Join-Path $resolvedOutputRoot $areaName) $roomName
+    $roomFailed = $false
 
     foreach ($mode in $modes) {
         $modeFolder = Join-Path $roomRoot $mode.Folder
         New-Item -ItemType Directory -Force -Path $modeFolder | Out-Null
 
+        $existingArtifact = Get-ExistingModeArtifact -RoomFile $room -AreaName $areaName -RoomName $roomName -Mode $mode.Name -ModeFolder $modeFolder
+        if (-not $Force -and -not [string]::IsNullOrWhiteSpace($existingArtifact)) {
+            Write-Host "Skipping $($mode.Name) for ${roomName}: existing artifact $existingArtifact"
+            $summary.Add([PSCustomObject]@{
+                area = $areaName
+                room = $roomName
+                mode = $mode.Name
+                output_dir = $modeFolder
+                view_xyz = $existingArtifact
+                exit_code = 0
+                status = "skipped_existing_artifact"
+            })
+            continue
+        }
+
         $result = Invoke-ModeRun -RoomFile $room -AreaName $areaName -RoomName $roomName -Mode $mode.Name -ModeFolder $modeFolder -Endpoint $RandLaEndpoint
+        $status = if ($DryRun) {
+            "dry_run"
+        } elseif ($result.ExitCode -eq 0) {
+            "completed"
+        } else {
+            "failed"
+        }
         $summary.Add([PSCustomObject]@{
             area = $areaName
             room = $roomName
@@ -305,11 +355,46 @@ foreach ($room in $rooms) {
             output_dir = $modeFolder
             view_xyz = $result.ViewPath
             exit_code = $result.ExitCode
+            status = $status
         })
 
-        if ($result.ExitCode -ne 0 -and -not $ContinueOnError) {
-            $stopRequested = $true
-            break
+        if ($result.ExitCode -ne 0) {
+            $roomFailed = $true
+            if ($StopOnError) {
+                Write-Warning "Stopping after $($mode.Name) failed for ${roomName} because -StopOnError was supplied."
+                break
+            }
+
+            if (-not $ContinueOnError) {
+                Write-Warning "Skipping remaining modes for ${roomName}; continuing with the next room. Use -ContinueOnError to try remaining modes in the same room."
+                break
+            }
+        }
+    }
+
+    if ($roomFailed -and $StopOnError) {
+        break
+    }
+
+    if ($roomFailed) {
+        foreach ($remainingMode in $modes) {
+            $remainingModeFolder = Join-Path $roomRoot $remainingMode.Folder
+            $alreadyRecorded = @($summary | Where-Object {
+                $_.area -eq $areaName -and $_.room -eq $roomName -and $_.mode -eq $remainingMode.Name
+            }).Count -gt 0
+            if ($alreadyRecorded) {
+                continue
+            }
+
+            $summary.Add([PSCustomObject]@{
+                area = $areaName
+                room = $roomName
+                mode = $remainingMode.Name
+                output_dir = $remainingModeFolder
+                view_xyz = Join-Path $remainingModeFolder (Get-ModeArtifactName -AreaName $areaName -RoomName $roomName -Mode $remainingMode.Name)
+                exit_code = $null
+                status = "skipped_after_room_failure"
+            })
         }
     }
 }

@@ -35,10 +35,17 @@ export interface RoomScan {
   id: string
   name: string
   floor: string
+  folderId: string
   status: RoomStatus
   source: string
   points: number | null
   confidence: number | null
+}
+
+export interface ScanFolder {
+  id: string
+  name: string
+  expanded: boolean
 }
 
 export interface PipelineArtifact {

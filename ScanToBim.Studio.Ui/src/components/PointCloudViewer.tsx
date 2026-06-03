@@ -1,6 +1,6 @@
 import { Canvas, extend, type ThreeElement, useFrame, useThree } from '@react-three/fiber'
 import { Eye, EyeOff, Focus, Minus, Plus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { ViewerMode, XyzPointCloud } from '../domain/models.ts'
@@ -20,19 +20,26 @@ interface PointCloudViewerProps {
 }
 
 const isometricDirection: [number, number, number] = [1.35, -1.55, 0.92]
+const viewDirections = {
+  home: isometricDirection,
+  top: [0, 0, 1.8],
+  front: [0, -1.8, 0.35],
+  right: [1.8, 0, 0.35],
+  back: [0, 1.8, 0.35],
+} satisfies Record<string, [number, number, number]>
 
 function Scene({
   cloud,
-  opacity,
   pointSize,
   visible,
   resetToken,
+  viewDirection,
 }: {
   cloud: XyzPointCloud
-  opacity: number
   pointSize: number
   visible: boolean
   resetToken: number
+  viewDirection: [number, number, number]
 }) {
   const { camera, gl, invalidate, size } = useThree()
   const controls = useRef<OrbitControls | null>(null)
@@ -67,16 +74,16 @@ function Scene({
     const framingMargin = perspectiveCamera.aspect < 1 ? 0.92 : 0.86
     const fitDistance = (radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2)) * framingMargin
     const target = geometry.boundingSphere?.center ?? new THREE.Vector3(0, 0, 0)
-    const viewDirection = new THREE.Vector3(...isometricDirection).normalize()
+    const cameraDirection = new THREE.Vector3(...viewDirection).normalize()
     camera.up.set(0, 0, 1)
-    camera.position.copy(target.clone().add(viewDirection.multiplyScalar(fitDistance)))
+    camera.position.copy(target.clone().add(cameraDirection.multiplyScalar(fitDistance)))
     camera.near = Math.max(radius / 1000, 0.001)
     camera.far = Math.max(radius * 100, 1000)
     camera.updateProjectionMatrix()
     controls.current?.target.copy(target)
     controls.current?.update()
     invalidate()
-  }, [camera, geometry, invalidate, resetToken, size.height, size.width])
+  }, [camera, geometry, invalidate, resetToken, size.height, size.width, viewDirection])
 
   useEffect(() => {
     const instance = controls.current
@@ -100,8 +107,6 @@ function Scene({
       <points geometry={geometry} visible={visible}>
         <pointsMaterial
           vertexColors
-          transparent={opacity < 1}
-          opacity={opacity}
           size={pointSize}
           sizeAttenuation={false}
         />
@@ -116,11 +121,78 @@ function Scene({
   )
 }
 
+function ViewGizmo({
+  onSelectView,
+}: {
+  onSelectView: (direction: [number, number, number]) => void
+}) {
+  const dragStart = useRef<{ x: number; y: number } | null>(null)
+
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    dragStart.current = { x: event.clientX, y: event.clientY }
+  }
+
+  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragStart.current) {
+      return
+    }
+
+    const deltaX = event.clientX - dragStart.current.x
+    const deltaY = event.clientY - dragStart.current.y
+    dragStart.current = null
+
+    if (Math.abs(deltaY) > Math.abs(deltaX) && deltaY < -12) {
+      onSelectView(viewDirections.top)
+      return
+    }
+
+    if (deltaX > 12) {
+      onSelectView(viewDirections.right)
+      return
+    }
+
+    if (deltaX < -12) {
+      onSelectView(viewDirections.back)
+      return
+    }
+
+    onSelectView(viewDirections.front)
+  }
+
+  return (
+    <div
+      className="view-gizmo"
+      role="group"
+      aria-label="Viewport orientation control"
+      onPointerDown={startDrag}
+      onPointerUp={finishDrag}
+    >
+      <button type="button" className="gizmo-face gizmo-top" onClick={() => onSelectView(viewDirections.top)}>
+        TOP
+      </button>
+      <button type="button" className="gizmo-face gizmo-front" onClick={() => onSelectView(viewDirections.front)}>
+        FRONT
+      </button>
+      <button type="button" className="gizmo-face gizmo-right" onClick={() => onSelectView(viewDirections.right)}>
+        R
+      </button>
+      <button type="button" className="gizmo-home" title="Isometric view" onClick={() => onSelectView(viewDirections.home)}>
+        HOME
+      </button>
+      <span className="gizmo-ring" />
+      <span className="gizmo-cardinal north">N</span>
+      <span className="gizmo-cardinal east">E</span>
+      <span className="gizmo-cardinal south">S</span>
+      <span className="gizmo-cardinal west">W</span>
+    </div>
+  )
+}
+
 export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudViewerProps) {
   const [pointSize, setPointSize] = useState(2)
-  const [opacity, setOpacity] = useState(1)
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
+  const [viewDirection, setViewDirection] = useState<[number, number, number]>(isometricDirection)
 
   return (
     <section className="viewer" aria-label={`${mode} point cloud viewer`}>
@@ -144,22 +216,17 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
             />
             <Plus size={13} />
           </label>
-          <label title="Opacity">
-            OPACITY
-            <input
-              aria-label="Opacity"
-              type="range"
-              min="0.15"
-              max="1"
-              step="0.05"
-              value={opacity}
-              onChange={(event) => setOpacity(Number(event.target.value))}
-            />
-          </label>
           <button type="button" title="Toggle points layer" onClick={() => setVisible((value) => !value)}>
             {visible ? <Eye size={15} /> : <EyeOff size={15} />}
           </button>
-          <button type="button" title="Reset view" onClick={() => setResetToken((value) => value + 1)}>
+          <button
+            type="button"
+            title="Reset view"
+            onClick={() => {
+              setViewDirection(isometricDirection)
+              setResetToken((value) => value + 1)
+            }}
+          >
             <Focus size={15} />
           </button>
         </div>
@@ -174,13 +241,19 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
             <color attach="background" args={['#0a0f0f']} />
             <Scene
               cloud={cloud}
-              opacity={opacity}
               pointSize={pointSize}
               visible={visible}
               resetToken={resetToken}
+              viewDirection={viewDirection}
             />
           </Canvas>
         )}
+        <ViewGizmo
+          onSelectView={(direction) => {
+            setViewDirection(direction)
+            setResetToken((value) => value + 1)
+          }}
+        />
         {loading && <div className="viewer-message">LOADING XYZ PREVIEW</div>}
         {!loading && !cloud && <div className="viewer-message">NO XYZ PREVIEW AVAILABLE</div>}
       </div>

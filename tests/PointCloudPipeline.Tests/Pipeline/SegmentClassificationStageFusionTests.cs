@@ -132,9 +132,9 @@ public sealed class SegmentClassificationStageFusionTests
             prediction,
             votes);
 
-        Assert.Equal(SegmentLabel.FinishSurfaceCandidate, results[1].Label);
-        Assert.Equal("tier_b", results[1].Source);
-        Assert.Equal("geometry_fallback", results[1].FusionOutcome);
+        Assert.Equal(SegmentLabel.ReviewRequired, results[1].Label);
+        Assert.Equal("fusion", results[1].Source);
+        Assert.Equal("occluded_window_span_review_required", results[1].FusionOutcome);
     }
 
     [Fact]
@@ -192,9 +192,9 @@ public sealed class SegmentClassificationStageFusionTests
             prediction,
             votes);
 
-        Assert.Equal(SegmentLabel.FinishSurfaceCandidate, results[1].Label);
-        Assert.Equal("tier_b", results[1].Source);
-        Assert.Equal("geometry_fallback", results[1].FusionOutcome);
+        Assert.Equal(SegmentLabel.ReviewRequired, results[1].Label);
+        Assert.Equal("fusion", results[1].Source);
+        Assert.Equal("occluded_window_span_review_required", results[1].FusionOutcome);
     }
 
     [Theory]
@@ -230,6 +230,193 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal("fusion", results[0].Source);
         Assert.Equal("geometry_structural_without_learned_support", results[0].FusionOutcome);
         Assert.Equal("geometry-only beam/column is not supported by accepted RandLA evidence", results[0].FallbackReason);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RejectsGeometryOnlyDoorWhenRandLaWallAccepted()
+    {
+        SegmentFeatures feature = WallFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Door));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Wall, rawClassId: 2, rawClassName: "wall")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Wall, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_door_rejects_geometry_door", results[0].FusionOutcome);
+        Assert.Contains("geometry door rejected", results[0].EvidenceSummary);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PreservesAcceptedRandLaDoorWhenGeometryMisses()
+    {
+        SegmentFeatures feature = DoorFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Wall));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedDoorVote(0)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Door, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PreservesAcceptedRandLaBeamWhenGeometryMisses()
+    {
+        SegmentFeatures feature = BeamFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.FinishSurface));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Beam, rawClassId: 3, rawClassName: "beam")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Beam, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PreservesAcceptedRandLaFloorWhenGeometryMisses()
+    {
+        SegmentFeatures feature = FloorFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Clutter));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Floor, rawClassId: 1, rawClassName: "floor")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Floor, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PreservesGeometryFloorWhenRandLaUnavailable()
+    {
+        SegmentFeatures feature = FloorFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Floor));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            UnavailableVote(0)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Floor, results[0].Label);
+        Assert.Equal("tier_b", results[0].Source);
+        Assert.Equal("geometry_fallback", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RejectsGeometryWindowWhenRandLaWallAccepted()
+    {
+        SegmentFeatures feature = WallFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Window));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Wall, rawClassId: 2, rawClassName: "wall")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Wall, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_window_rejects_geometry_window", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RoutesWeakOccludedWindowContinuationToReview()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures weakContinuation = ThinWindowFrameFeature(1, xOffset: 0.04f, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, weakContinuation);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(weakContinuation, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.ReviewRequired, results[1].Label);
+        Assert.Equal("fusion", results[1].Source);
+        Assert.Equal("occluded_window_span_review_required", results[1].FusionOutcome);
+        Assert.Equal("occluded_window_span_uncertain", results[1].FallbackReason);
     }
 
     private static IReadOnlyList<SegmentClassification> BuildFinal(
@@ -367,6 +554,29 @@ public sealed class SegmentClassificationStageFusionTests
         Accepted = true
     };
 
+    private static RandLaSegmentVote AcceptedVote(
+        int segmentIndex,
+        SegmentLabel label,
+        int rawClassId,
+        string rawClassName) => new()
+    {
+        SegmentIndex = segmentIndex,
+        SegmentPointCount = 100,
+        MatchedPredictionCount = 100,
+        MappedPredictionCount = 100,
+        CoverageRatio = 1.0f,
+        WinningRawClassId = rawClassId,
+        WinningRawClassName = rawClassName,
+        WinningLabel = label,
+        WinningVoteRatio = 0.94f,
+        MeanConfidence = 0.93f,
+        LabelSpace = "s3dis13",
+        CheckpointArea = "Area_1",
+        CheckpointSnapshot = "snap-26001",
+        Status = "accepted",
+        Accepted = true
+    };
+
     private static SegmentFeatures WindowFeature(int segmentIndex, float xOffset) => new()
     {
         SegmentIndex = segmentIndex,
@@ -480,5 +690,82 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 0.35f,
         SizeY = 2.0f,
         SizeZ = 2.4f
+    };
+
+    private static SegmentFeatures WallFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.78f,
+        Verticality = 0.82f,
+        NormalZ = 0.0f,
+        AreaM2 = 2.4f,
+        MinX = 0.0f,
+        MaxX = 0.10f,
+        MinY = 0.0f,
+        MaxY = 2.0f,
+        MinZ = 0.0f,
+        MaxZ = 2.4f,
+        SizeX = 0.10f,
+        SizeY = 2.0f,
+        SizeZ = 2.4f
+    };
+
+    private static SegmentFeatures DoorFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.70f,
+        Verticality = 0.85f,
+        NormalZ = 0.0f,
+        AreaM2 = 1.9f,
+        MinX = 0.0f,
+        MaxX = 0.08f,
+        MinY = 0.0f,
+        MaxY = 0.9f,
+        MinZ = 0.0f,
+        MaxZ = 2.1f,
+        SizeX = 0.08f,
+        SizeY = 0.9f,
+        SizeZ = 2.1f
+    };
+
+    private static SegmentFeatures BeamFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.65f,
+        Linearity = 0.72f,
+        Verticality = 0.25f,
+        NormalZ = 0.2f,
+        AreaM2 = 1.2f,
+        MinX = 0.0f,
+        MaxX = 0.35f,
+        MinY = 0.0f,
+        MaxY = 2.8f,
+        MinZ = 2.2f,
+        MaxZ = 2.6f,
+        SizeX = 0.35f,
+        SizeY = 2.8f,
+        SizeZ = 0.4f
+    };
+
+    private static SegmentFeatures FloorFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.82f,
+        Verticality = 0.05f,
+        NormalZ = 0.95f,
+        AreaM2 = 4.0f,
+        MinX = 0.0f,
+        MaxX = 2.0f,
+        MinY = 0.0f,
+        MaxY = 2.0f,
+        MinZ = 0.0f,
+        MaxZ = 0.08f,
+        SizeX = 2.0f,
+        SizeY = 2.0f,
+        SizeZ = 0.08f
     };
 }

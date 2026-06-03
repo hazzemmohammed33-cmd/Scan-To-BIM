@@ -165,8 +165,12 @@ geometric segment boundaries instead of raw RandLA point bleed. In integrated
 RandLA runs, geometry-only `Beam` or `Column` labels are routed to
 `ReviewRequired` unless accepted RandLA evidence supports the same structural
 label, preventing inaccurate rule-only structural detections from becoming final
-output. Raw RandLA
-`board` evidence is handled as a special review path: when it is confident and
+output. Accepted RandLA wall evidence also rejects geometry-only door or window
+false positives for the same segment; those outcomes are recorded as
+`learned_door_rejects_geometry_door` and
+`learned_window_rejects_geometry_window` so reviewers can distinguish false
+opening rejection from ordinary learned/geometry agreement. Raw RandLA `board`
+evidence is handled as a special review path: when it is confident and
 the segment is a plausible wall-mounted rectangle, geometry records a
 `board_completed_for_review` outcome with deterministic extents while keeping
 the final label reviewable. Window fusion gives accepted RandLA `window`
@@ -187,7 +191,12 @@ vertical opening-boundary continuation in the same plausible window band. Such
 fragments are labeled with `fusion_outcome =
 randla_window_anchor_geometry_completion` and `geometry_plausibility_status =
 plausible_window_anchor_completion`, making completion distinct from direct
-RandLA window authority.
+RandLA window authority. When a nearby wall-like or review-oriented fragment
+does not have enough non-color boundary support for completion, final fusion
+uses review-first output instead of quiet Tier-B fallback:
+`fusion_outcome = occluded_window_span_review_required`,
+`geometry_plausibility_status = occluded_window_boundary_insufficient`, and
+`fallback_reason = occluded_window_span_uncertain`.
 Final segment records now keep:
 
 - `source`
@@ -273,6 +282,14 @@ For real executions, the script stops existing TCP listeners/connections on the
 configured learned endpoint port before the first learned mode. This keeps the
 `8002` model-only validation workflow from accidentally reusing a stale worker;
 `-KeepExistingRandLaWorker` is the explicit opt-out.
+Batch failures are scoped to the current room by default: a failed mode records
+`status: "failed"` in `classification_modes_summary.json`, skips any remaining
+modes for that room, records them as `skipped_after_room_failure`, and continues
+with the next room. `-ContinueOnError` tries the remaining modes in the same room
+after a mode failure, while `-StopOnError` restores fail-fast behavior for the
+whole batch. Reruns skip any mode folder that already has a non-empty primary
+review artifact or legacy semantic XYZ output; pass `-Force` to regenerate
+existing mode artifacts.
 
 The CSV now includes learned provenance, fusion outcome, geometry plausibility,
 fallback reason, and checkpoint identity so another developer can trace whether
