@@ -18,7 +18,7 @@ dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --f
 Expected result after implementation:
 
 - geometry-only door false positives do not become final doors
-- model doors, beams, walls, and windows survive geometry disagreement when their segment-level votes pass configured coverage, vote, and confidence thresholds
+- model doors, beams, columns, walls, and windows survive geometry disagreement when their segment-level non-clutter votes pass configured coverage, vote, and confidence thresholds
 - integration-mode XYZ keeps geometry segment boundaries and colors each segment from the final classification; point-level model labels remain model-mode inspection only
 - region growing separates clearly horizontal and vertical surfaces by default so beam/soffit bands are not absorbed into wall segments before fusion
 - floors from either source are preserved
@@ -29,7 +29,7 @@ Expected focused provenance:
 
 - geometry-only door rejected by model wall: `fusion_outcome = learned_door_rejects_geometry_door`
 - geometry-only window rejected by model wall: `fusion_outcome = learned_window_rejects_geometry_window`
-- model door/beam priority: `fusion_outcome = learned_door_priority_override` or `learned_beam_priority_override`
+- model door/beam/column priority: `fusion_outcome = learned_door_priority_override`, `learned_beam_priority_override`, or `learned_column_priority_override`
 - model floor preservation: `fusion_outcome = learned_floor_priority_preserved`
 - strong boundary-supported occluded window continuation: `fusion_outcome = randla_window_anchor_geometry_completion`
 - weak/no-boundary occluded window continuation: `fusion_outcome = occluded_window_span_review_required`, `fallback_reason = occluded_window_span_uncertain`
@@ -91,7 +91,7 @@ evidence_summary
 
 Expected beam evidence behavior:
 
-- Accepted model beam is shown as model/RandLA-supported priority, with `fusion_outcome = learned_beam_priority_override`.
+- Accepted model beam or column is shown as model/RandLA-supported priority, with `fusion_outcome = learned_beam_priority_override` or `learned_column_priority_override`.
 - Geometry-only structural beam/column fallback is shown as review/fallback, not as an accepted model beam.
 - Below-threshold learned beam evidence is shown as below threshold with coverage/vote/confidence details.
 
@@ -142,7 +142,7 @@ If this optional smoke cannot run, record `not run: local data/worker unavailabl
 Before accepting the change, verify code/config/docs agree that priority model labels use the configured segment vote gates while retaining audit metadata:
 
 ```powershell
-rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence" PointCloudEngine config specs plans
+rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|learned_column_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence" PointCloudEngine config specs plans
 ```
 
 Confirm code/config/docs agree on:

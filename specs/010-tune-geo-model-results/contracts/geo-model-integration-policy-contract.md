@@ -18,7 +18,7 @@ Final fusion consumes:
 
 ## Acceptance Gate Policy
 
-1. Model labels for `Door`, `Beam`, `Wall`, and `Window` are authoritative over geometry only when the segment-level RandLA vote passes configured coverage, vote, and confidence thresholds.
+1. Model labels for `Door`, `Beam`, `Column`, `Wall`, and `Window` are authoritative over geometry only when the segment-level RandLA vote passes configured coverage, vote, and confidence thresholds.
 2. Runtime acceptance and geometry-plausibility statuses must remain in final provenance for audit; geometry plausibility must not create point-level integrated boundaries.
 3. Geometry-only false `Door` labels must be rejected when the model does not identify the same segment as `Door`.
 4. Room names and evidence-case IDs must not be used as runtime decision keys.
@@ -32,10 +32,11 @@ Final fusion consumes:
 - Geometry-only `Door` labels must be rejected when model evidence does not identify the same segment as `Door`.
 - Model-detected doors must survive geometry misses or disagreements when the segment-level model vote is accepted.
 
-### Beam
+### Beam / Column
 
-- Model-detected beams are authoritative when the segment-level model vote is accepted.
-- Geometry-only beams remain review-oriented unless model evidence supports the structural label.
+- Model-detected beams and columns are authoritative when the segment-level model vote is accepted.
+- Geometry-only beams and columns remain review-oriented unless model evidence supports the structural label.
+- Accepted model `Clutter` votes do not get structural override authority.
 
 ### Floor
 
@@ -135,7 +136,7 @@ Focused tests must cover:
 
 - geometry-only false doors rejected
 - model doors preserved when geometry misses
-- model beams preserved when geometry misses or truncates
+- model beams and columns preserved when geometry misses or truncates
 - floor preserved from either source
 - model wall overriding geometry review
 - geometry-only false window rejected over model wall

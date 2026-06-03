@@ -12,8 +12,8 @@ public sealed class PipelineConfigTests
         var config = new RandLaInferenceConfig();
 
         Assert.Equal(0.50f, config.MinimumCoverageRatio);
-        Assert.Equal(0.70f, config.MinimumWinningVoteRatio);
-        Assert.Equal(0.70f, config.MinimumMeanConfidence);
+        Assert.Equal(0.55f, config.MinimumWinningVoteRatio);
+        Assert.Equal(0.60f, config.MinimumMeanConfidence);
         Assert.Equal(180, config.RequestTimeoutSeconds);
     }
 
@@ -35,15 +35,15 @@ public sealed class PipelineConfigTests
         using var workspace = TestWorkspace.WithRuntimeConfig("""
             classification:
               randla_min_coverage_ratio: 0.50
-              randla_min_winning_vote_ratio: 0.70
-              randla_min_mean_confidence: 0.70
+              randla_min_winning_vote_ratio: 0.55
+              randla_min_mean_confidence: 0.60
             """);
 
         PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
 
         Assert.Equal(0.50f, config.RandLa.MinimumCoverageRatio);
-        Assert.Equal(0.70f, config.RandLa.MinimumWinningVoteRatio);
-        Assert.Equal(0.70f, config.RandLa.MinimumMeanConfidence);
+        Assert.Equal(0.55f, config.RandLa.MinimumWinningVoteRatio);
+        Assert.Equal(0.60f, config.RandLa.MinimumMeanConfidence);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class PipelineConfigTests
         using var workspace = TestWorkspace.WithRuntimeConfig("""
             classification:
               tier_a_confidence_threshold: 0.35
-              randla_min_mean_confidence: 0.70
+              randla_min_mean_confidence: 0.60
             """);
 
         PipelineConfig config = PipelineConfig.FromArgs(
@@ -166,7 +166,7 @@ public sealed class PipelineConfigTests
             workspace.RoomPath);
 
         Assert.Equal(0.25f, config.TierAConfidenceThreshold);
-        Assert.Equal(0.70f, config.RandLa.MinimumMeanConfidence);
+        Assert.Equal(0.60f, config.RandLa.MinimumMeanConfidence);
     }
 
     [Theory]

@@ -44,9 +44,9 @@
 
 ## Phase 3: User Story 1 - Prefer Reliable Model Classifications In Conflicts (Priority: P1) MVP
 
-**Goal**: Accepted model/learned decisions override conflicting geometry for doors, beams, walls, and windows as global class policy.
+**Goal**: Accepted non-clutter model/learned decisions override conflicting geometry for doors, beams, columns, walls, and windows as global class policy.
 
-**Independent Test**: Focused fusion tests show model-supported doors, beams, walls, and windows survive geometry misses, false positives, or review demotion while geometry-only false doors/windows are rejected.
+**Independent Test**: Focused fusion tests show model-supported doors, beams, columns, walls, and windows survive geometry misses, false positives, or review demotion while geometry-only false doors/windows are rejected.
 
 ### Tests for User Story 1
 
@@ -183,7 +183,7 @@ Task: "Add occluded-window completion-first and review-fallback regression cover
 
 ### Validation Gates
 
-1. Model labels for doors, beams, walls, and windows relabel whole geo segments only after the configured coverage, vote, and confidence gates pass.
+1. Non-clutter model labels for doors, beams, columns, walls, and windows relabel whole geo segments only after the configured coverage, vote, and confidence gates pass.
 2. Acceptance and geometry-plausibility status remain documented, regression-tested artifact metadata.
 3. Evidence cases are regression anchors, not room-specific runtime rules.
 4. Review-required output includes an actionable reason.

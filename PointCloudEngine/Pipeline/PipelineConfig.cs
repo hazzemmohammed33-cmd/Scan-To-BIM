@@ -173,8 +173,8 @@ namespace PointCloudEngine.Pipeline
             int randLaRequestTimeoutSeconds = 180;
             int randLaMaxPointsPerPass = 120000;
             float randLaMinCoverageRatio = 0.50f;
-            float randLaMinWinningVoteRatio = 0.70f;
-            float randLaMinMeanConfidence = 0.70f;
+            float randLaMinWinningVoteRatio = 0.55f;
+            float randLaMinMeanConfidence = 0.60f;
 
             ApplyRuntimeOptions(
                 TryLoadRuntimeOptions(),
@@ -1821,8 +1821,8 @@ namespace PointCloudEngine.Pipeline
         public int RequestTimeoutSeconds { get; init; } = 180;
         public int MaxPointsPerPass { get; init; } = 120000;
         public float MinimumCoverageRatio { get; init; } = 0.50f;
-        public float MinimumWinningVoteRatio { get; init; } = 0.70f;
-        public float MinimumMeanConfidence { get; init; } = 0.70f;
+        public float MinimumWinningVoteRatio { get; init; } = 0.55f;
+        public float MinimumMeanConfidence { get; init; } = 0.60f;
     }
 
     public sealed class SidecarConfig

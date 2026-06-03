@@ -10,7 +10,7 @@ public sealed class AreaRunnerCommandTests
         string source = File.ReadAllText(FindRepositoryFile("execution", "run_area_integration.ps1"));
 
         Assert.Contains("[double]$VoxelSize = 0.02", source);
-        Assert.Contains("[double]$RandLaMinVote = 0.70", source);
+        Assert.Contains("[double]$RandLaMinVote = 0.55", source);
         Assert.Contains("[string]$RandLaEndpoint = \"http://127.0.0.1:8000/predict_randla\"", source);
         Assert.Contains("[int]$RandLaRequestTimeoutSeconds = 180", source);
         Assert.Contains("--input-format", source);

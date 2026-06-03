@@ -25,8 +25,8 @@ classification:
   randla_request_timeout_seconds: 180
   randla_max_points_per_pass: 120000
   randla_min_coverage_ratio: 0.50
-  randla_min_winning_vote_ratio: 0.70
-  randla_min_mean_confidence: 0.70
+  randla_min_winning_vote_ratio: 0.55
+  randla_min_mean_confidence: 0.60
   dense_bimnet_enabled: false
   dense_bimnet_endpoint: http://localhost:8000/predict_bimnet_dense
   dense_bimnet_voxel_size_m: 0.02

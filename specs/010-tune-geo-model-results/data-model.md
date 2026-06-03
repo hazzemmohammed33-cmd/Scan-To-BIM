@@ -19,7 +19,7 @@ Represents a label proposed by one source before final integration.
 
 ## Learned/Model Evidence
 
-Represents model evidence that may override or preserve final labels. For `Door`, `Beam`, `Wall`, and `Window`, the winning model label is authoritative only when the segment-level runtime acceptance gate passes.
+Represents model evidence that may override or preserve final labels. For `Door`, `Beam`, `Column`, `Wall`, and `Window`, the winning non-clutter model label is authoritative only when the segment-level runtime acceptance gate passes.
 
 **Fields**
 
@@ -35,7 +35,7 @@ Represents model evidence that may override or preserve final labels. For `Door`
 **Validation Rules**
 
 - Existing runtime acceptance gates define whether learned/model evidence may relabel a geo segment.
-- For `Door`, `Beam`, `Wall`, and `Window`, accepted model labels may override geometry labels for the same geo segment.
+- For `Door`, `Beam`, `Column`, `Wall`, and `Window`, accepted non-clutter model labels may override geometry labels for the same geo segment.
 - Geometry plausibility failures must be recorded in final provenance when an accepted model-priority label is retained.
 
 ## Conflict Resolution Policy
@@ -126,7 +126,7 @@ Represents UI-readable diagnostics derived from final classification artifacts.
 **Validation Rules**
 
 - The summary must be derived from `segment_classifications.csv` or JSON fields, not from RGB values in the XYZ preview.
-- Beam summaries must distinguish accepted model beam priority (`learned_beam_priority_override`) from geometry-only structural review (`geometry_structural_without_learned_support`) and below-threshold learned evidence.
+- Beam and column summaries must distinguish accepted model structural priority (`learned_beam_priority_override` or `learned_column_priority_override`) from geometry-only structural review (`geometry_structural_without_learned_support`) and below-threshold learned evidence.
 - Missing classification artifact must produce an unavailable diagnostic state, not demo/fallback evidence.
 
 ## Preflight Diagnostic

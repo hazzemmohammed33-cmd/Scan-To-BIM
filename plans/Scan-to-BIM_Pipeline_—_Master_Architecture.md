@@ -15,7 +15,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 5. `DbscanNoiseRemovalStage` remains optional.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map. It enforces a default orientation boundary so clearly horizontal surfaces are not grown into clearly vertical surfaces.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
-8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to existing geometry segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` may relabel whole geometry segments only when the segment vote passes configured RandLA coverage, vote, and confidence thresholds. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
+8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to existing geometry segments, and applies deterministic fusion policy. Non-clutter model labels for `Door`, `Beam`, `Column`, `Wall`, and `Window` may relabel whole geometry segments only when the segment vote passes configured RandLA coverage, vote, and confidence thresholds. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
 9. `BimExportStage` creates the v1 IFC handoff artifacts when export mode includes IFC. It maps high-confidence structural classifications to coarse axis-aligned IFC4 solids and writes both `*_bim_handoff.json` and `*_building.ifc`. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold.
 
 ## Learned-Model Boundary
@@ -183,8 +183,8 @@ including segments with no matching learned predictions.
 The current 008 RandLA runtime migration defaults are:
 
 - coverage ratio: `0.50`
-- winning vote ratio: `0.70`
-- mean confidence: `0.70`
+- winning vote ratio: `0.55`
+- mean confidence: `0.60`
 - RandLA request timeout: `180s`
 
 The runtime worker must return one schema-compatible prediction for every
@@ -209,7 +209,7 @@ are aggregated back to geo segments. The split can be disabled with
 `--segment-orientation-boundary false`, or tuned with
 `--segment-horizontal-normal-z-min` and `--segment-vertical-normal-z-max`.
 
-For priority model labels (`Door`, `Beam`, `Wall`, and `Window`), the configured
+For priority model labels (`Door`, `Beam`, `Column`, `Wall`, and `Window`), the configured
 coverage, vote, and confidence thresholds decide whether the model label can
 relabel the whole geometry segment. Geometry plausibility remains audit metadata
 for accepted priority labels. Rejected or missing learned evidence falls back to
@@ -219,10 +219,11 @@ first-class project labels: raw `window` maps to `Window`, and raw `door` maps
 to `Door`. Furniture and board raw classes remain preserved in learned evidence
 columns and observation summaries, while their final project labels stay
 `Clutter` or review-oriented until downstream BIM handoff owns those categories.
-Beam labels from RandLA are authoritative over geometry even when geometry
-misses, truncates, relabels, or fails plausibility for the segment; final extents
-remain the existing geometric segment boundaries instead of raw RandLA point
-bleed. Geometry-only `Beam` or `Column` labels are routed to `ReviewRequired`
+Beam and column labels from RandLA are authoritative over geometry even when
+geometry misses, truncates, relabels, or fails plausibility for the segment;
+final extents remain the existing geometric segment boundaries instead of raw
+RandLA point bleed. Accepted RandLA `Clutter` votes do not get priority override
+authority. Geometry-only `Beam` or `Column` labels are routed to `ReviewRequired`
 unless RandLA evidence supports the same structural label, preventing inaccurate
 rule-only structural detections from becoming final output. RandLA wall evidence
 also rejects geometry-only door or window false positives for the same segment;

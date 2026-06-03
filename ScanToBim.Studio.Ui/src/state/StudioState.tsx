@@ -453,8 +453,8 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
           scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
           randLaEndpoint: 'http://localhost:8000/predict_randla',
           randLaMinCoverage: 0.5,
-          randLaMinVote: 0.7,
-          randLaMinConfidence: 0.7,
+          randLaMinVote: 0.55,
+          randLaMinConfidence: 0.6,
           areaName: folder?.name.trim() || room?.floor || 'Area',
           roomName: room?.name ?? roomId,
         })

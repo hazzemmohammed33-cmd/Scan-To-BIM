@@ -369,6 +369,58 @@ public sealed class SegmentClassificationStageFusionTests
     }
 
     [Fact]
+    public void BuildFinalClassifications_PreservesAcceptedRandLaColumnWhenGeometryMisses()
+    {
+        SegmentFeatures feature = ColumnFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.FinishSurface));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Column, rawClassId: 4, rawClassName: "column")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Column, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_column_priority_override", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RandLaClutterDoesNotOverrideGeometryWall()
+    {
+        SegmentFeatures feature = WallFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Wall));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Clutter, rawClassId: 12, rawClassName: "clutter")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Wall, results[0].Label);
+        Assert.Equal("tier_b", results[0].Source);
+        Assert.Equal("geometry_fallback", results[0].FusionOutcome);
+    }
+
+    [Fact]
     public void BuildFinalClassifications_PreservesAcceptedRandLaFloorWhenGeometryMisses()
     {
         SegmentFeatures feature = FloorFeature(0);
@@ -883,6 +935,26 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 0.35f,
         SizeY = 2.8f,
         SizeZ = 0.4f
+    };
+
+    private static SegmentFeatures ColumnFeature(int segmentIndex) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 100,
+        Planarity = 0.68f,
+        Linearity = 0.55f,
+        Verticality = 0.82f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.9f,
+        MinX = 0.0f,
+        MaxX = 0.35f,
+        MinY = 0.0f,
+        MaxY = 0.40f,
+        MinZ = 0.0f,
+        MaxZ = 2.7f,
+        SizeX = 0.35f,
+        SizeY = 0.40f,
+        SizeZ = 2.7f
     };
 
     private static SegmentFeatures FloorFeature(int segmentIndex) => new()

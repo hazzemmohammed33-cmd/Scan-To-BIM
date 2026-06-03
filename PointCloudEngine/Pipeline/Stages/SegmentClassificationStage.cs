@@ -286,7 +286,7 @@ namespace PointCloudEngine.Pipeline.Stages
                         continue;
                     }
 
-                    if (vote.Accepted)
+                    if (vote.Accepted && vote.WinningLabel.Value != SegmentLabel.Clutter)
                     {
                         RandLaGeometryPlausibilityResult plausibility =
                             RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
@@ -610,13 +610,15 @@ namespace PointCloudEngine.Pipeline.Stages
         private static bool IsModelPriorityLabel(SegmentLabel label) =>
             label == SegmentLabel.Door ||
             label == SegmentLabel.Beam ||
+            label == SegmentLabel.Column ||
             label == SegmentLabel.Wall ||
             label == SegmentLabel.Window ||
             label == SegmentLabel.Floor;
 
         private static bool IsGeometryDoorOrWindowRejectedByModel(SegmentLabel geometryLabel, SegmentLabel learnedLabel) =>
-            (geometryLabel == SegmentLabel.Door && learnedLabel != SegmentLabel.Door) ||
-            (geometryLabel == SegmentLabel.Window && learnedLabel != SegmentLabel.Window);
+            learnedLabel != SegmentLabel.Clutter &&
+            ((geometryLabel == SegmentLabel.Door && learnedLabel != SegmentLabel.Door) ||
+             (geometryLabel == SegmentLabel.Window && learnedLabel != SegmentLabel.Window));
 
         private static SegmentClassification BuildModelPriorityClassification(
             SegmentFeatures feature,
@@ -679,6 +681,7 @@ namespace PointCloudEngine.Pipeline.Stages
             {
                 SegmentLabel.Door => "learned_door_priority_override",
                 SegmentLabel.Beam => "learned_beam_priority_override",
+                SegmentLabel.Column => "learned_column_priority_override",
                 SegmentLabel.Wall => "learned_wall_priority_override",
                 SegmentLabel.Window => "learned_window_priority_override",
                 SegmentLabel.Floor => "learned_floor_priority_preserved",

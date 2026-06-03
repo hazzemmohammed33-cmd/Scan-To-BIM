@@ -59,8 +59,8 @@ describe('PipelineApiClient', () => {
       scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
       randLaEndpoint: 'http://localhost:8000/predict_randla',
       randLaMinCoverage: 0.5,
-      randLaMinVote: 0.7,
-      randLaMinConfidence: 0.7,
+      randLaMinVote: 0.55,
+      randLaMinConfidence: 0.6,
     })
 
     const [, init] = fetchSpy.mock.calls[0]
@@ -70,8 +70,8 @@ describe('PipelineApiClient', () => {
     expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds.yaml')
     expect(body.get('RandLaEndpoint')).toBe('http://localhost:8000/predict_randla')
     expect(body.get('RandLaMinCoverage')).toBe('0.5')
-    expect(body.get('RandLaMinVote')).toBe('0.7')
-    expect(body.get('RandLaMinConfidence')).toBe('0.7')
+    expect(body.get('RandLaMinVote')).toBe('0.55')
+    expect(body.get('RandLaMinConfidence')).toBe('0.6')
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:5055/v1/jobs/upload',
       expect.objectContaining({ method: 'POST', headers: { 'X-Api-Key': 'test-key' } }),

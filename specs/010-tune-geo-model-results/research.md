@@ -2,7 +2,7 @@
 
 ## Decision: Model Priority Uses Runtime Acceptance Gates
 
-**Rationale**: The updated clarification requires geo segmenter boundaries to define integrated shapes. Model labels may override geometry for `Door`, `Beam`, `Wall`, and `Window` only when the segment-level `RandLaSegmentVote` passes configured coverage, winning vote ratio, and mean confidence thresholds.
+**Rationale**: The updated clarification requires geo segmenter boundaries to define integrated shapes. Model labels may override geometry for `Door`, `Beam`, `Column`, `Wall`, and `Window` only when the segment-level non-clutter `RandLaSegmentVote` passes configured coverage, winning vote ratio, and mean confidence thresholds.
 
 **Alternatives considered**:
 
@@ -11,7 +11,7 @@
 
 ## Decision: Use Segment-Level Priority Override Provenance
 
-**Rationale**: The implementation should use explicit priority outcomes for accepted model `Door`, `Beam`, `Wall`, and `Window` segment labels while retaining acceptance status, threshold values, and geometry plausibility in the artifact.
+**Rationale**: The implementation should use explicit priority outcomes for accepted non-clutter model `Door`, `Beam`, `Column`, `Wall`, and `Window` segment labels while retaining acceptance status, threshold values, and geometry plausibility in the artifact.
 
 **Required validation evidence**: Record affected class labels, focused test names, optional smoke artifact path or `not run: local data/worker unavailable`, and expected final artifact impact including source, fusion outcome, fallback reason, acceptance status, geometry plausibility status, and evidence summary.
 
@@ -75,7 +75,7 @@
 
 **Decision**: Priority model overrides must use the existing runtime acceptance gates. Integrated artifacts must render final labels over geo segment boundaries rather than point-level RandLA priority colors.
 
-**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. The integration run must use those thresholds to decide whether model labels relabel whole geo segments, while avoiding model point-level boundaries in the fused visual artifact.
+**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.55f`, and `MinimumMeanConfidence = 0.60f`. The integration run uses those model-favoring thresholds to decide whether non-clutter model labels relabel whole geo segments, while avoiding model point-level boundaries in the fused visual artifact.
 
 **Alternatives considered**: An unconditional model-priority bypass was rejected because it created blotchy integrated shapes and contradicted the geo-boundary rule.
 

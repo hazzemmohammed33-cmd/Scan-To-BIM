@@ -44,8 +44,8 @@ public sealed class ApiCreateJobRequestTests
             classification:
               randla_endpoint: http://localhost:8000/predict_randla
               randla_min_coverage_ratio: 0.50
-              randla_min_winning_vote_ratio: 0.70
-              randla_min_mean_confidence: 0.70
+              randla_min_winning_vote_ratio: 0.55
+              randla_min_mean_confidence: 0.60
             """);
 
         var request = new CreateJobRequest

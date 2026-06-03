@@ -30,8 +30,8 @@ Integrated-mode option fields:
 ScanQualityThresholdsPath=config/scan_quality_thresholds.yaml
 RandLaEndpoint=http://localhost:8000/predict_randla
 RandLaMinCoverage=0.50
-RandLaMinVote=0.70
-RandLaMinConfidence=0.70
+RandLaMinVote=0.55
+RandLaMinConfidence=0.60
 ```
 
 The exact defaults must be reconciled with runtime source of truth before implementation lands. If the backend runtime config changes, Studio defaults must change with it or stop sending explicit values and rely on a tested backend defaults endpoint.
@@ -101,9 +101,10 @@ palette_g
 palette_b
 ```
 
-Beam diagnostics must distinguish:
+Beam/column diagnostics must distinguish:
 
 - `label=Beam`, `source=randla`, `fusion_outcome=learned_beam_priority_override`
+- `label=Column`, `source=randla`, `fusion_outcome=learned_column_priority_override`
 - `fusion_outcome=geometry_structural_without_learned_support`
 - `fusion_outcome=below_learned_threshold`
 - `learned_evidence_status=below_threshold`
