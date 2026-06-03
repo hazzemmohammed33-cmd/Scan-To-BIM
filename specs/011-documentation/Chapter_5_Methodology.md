@@ -28,7 +28,9 @@ review of scan-to-BIM workflows, point-cloud processing strategies, deterministi
 geometric methods, semantic segmentation models, weakly supervised alternatives,
 and HVAC/MEP-oriented research. This review did not serve only as a formal
 background section; it acted as a working knowledge base that directly informed
-design choices throughout the project.
+design choices throughout the project <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014;
+Wang and Kim, 2019; Martens and Blankenbach, 2023; Hu et al., 2020;
+Zbirovský and Nežerka, 2025)</span>.
 
 The literature review was organized around functional questions rather than only
 around paper summaries. The team investigated questions such as:
@@ -74,7 +76,8 @@ they were interpretable and training-free. Some learned methods were attractive
 because they offered stronger semantic context. Some HVAC-oriented ideas were
 valuable conceptually but too difficult to validate fully within the project
 window. The final architecture is therefore the outcome of comparative selection
-rather than single-method commitment.
+rather than single-method commitment <span style="color:#4F81BD">(Martens and Blankenbach, 2023; Hu et al.,
+2020; Zbirovský and Nežerka, 2025)</span>.
 
 ## 5.4 Engineering Methodology
 
@@ -123,7 +126,8 @@ engineering and better validation.
 Another major methodological principle was the decision to prioritize a
 deterministic geometric backbone and then integrate learned semantics in a
 bounded way. This principle did not emerge from ideology alone; it emerged from
-the comparative review and from practical engineering constraints.
+the comparative review and from practical engineering constraints <span style="color:#4F81BD">(Hu et al.,
+2020; Martens and Blankenbach, 2023; Zbirovský and Nežerka, 2025)</span>.
 
 The team recognized that a fully model-driven workflow would be difficult to
 control, validate, and explain under the available conditions. At the same time,
@@ -216,7 +220,8 @@ In practice, scope control meant preferring a stronger delivered core over a
 broader but weaker collection of claims. The project therefore concentrated on
 what could be made coherent, namely preprocessing, segmentation, semantic
 reasoning, learned-evidence fusion, and traceable outputs, while being more
-cautious about claiming completed HVAC and downstream BIM-production behavior.
+cautious about claiming completed HVAC and downstream BIM-production behavior
+<span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang et al., 2021; Chen and Luo, 2026)</span>.
 
 This methodological discipline is a major reason the final report can remain
 honest without sounding incomplete. The project’s scope was refined in a way
@@ -235,7 +240,8 @@ not only what was built, but also why it was built and how it changed. This
 matters because the final value of the project lies partly in the clarity of its
 engineering journey. Without documentation, the sequence of semantic shifts from
 BIM-Net-oriented exploration to geometric strengthening to RandLA scene-level
-integration would be much harder to interpret.
+integration would be much harder to interpret <span style="color:#4F81BD">(Hu et al., 2020; Chen and Luo,
+2026)</span>.
 
 In this sense, documentation served as both memory and structure. It preserved
 the reasoning needed to understand the current branch and made it possible to
@@ -254,3 +260,15 @@ used an iterative and evidence-based methodology that allowed the project to
 evolve while remaining coherent. The final result is therefore not just a set of
 code modules, but the outcome of a structured process that connected research,
 engineering, validation, and documentation into one continuous workflow.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Khalsa, S.J.S., Pritchard, C.J. and Veenendaal, B. (2022) *A Review of Options for Storage and Access of Point Cloud Data in the Cloud*.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Wang, Q. and Kim, M.K. (2019) 'Applications of 3D point cloud data in the construction industry: A fifteen-year review from 2004 to 2018', *Advanced Engineering Informatics*, 39, pp. 306-319. doi: 10.1016/j.aei.2019.02.007.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

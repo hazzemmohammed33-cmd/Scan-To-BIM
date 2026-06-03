@@ -40,6 +40,7 @@ as wall strips, clutter fragments, or structural ambiguities. Third, it would
 need benchmarkable validation data or carefully curated representative test
 scenes to support more confident claims. Fourth, it would need downstream
 artifact or export logic that treats HVAC as more than a semantic placeholder.
+<span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang et al., 2021; Chen and Luo, 2026)</span>.
 
 This future-work direction is especially important because it directly connects
 to the original identity of the project. A future version that completes this
@@ -63,7 +64,7 @@ Revit-centered, or a hybrid workflow. Placement, transformation, unit handling,
 and provenance-to-object mapping would need to become more explicit and
 consistent. Finally, repeated import validation in the target BIM environment
 would be necessary to ensure that generated outputs behave reliably outside the
-pipeline itself.
+pipeline itself <span style="color:#4F81BD">(Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
 
 This is one of the most practically valuable future directions because it would
 translate the current platform from an interpretation engine into a stronger BIM
@@ -114,7 +115,8 @@ literature phase could be revisited under stricter conditions: not as purely
 theoretical candidates, but as experimentally bounded modules evaluated against
 the same artifact and plausibility framework used for RandLA. This would allow
 the project to evolve its semantic layer while preserving its strong emphasis on
-controlled integration and reviewability.
+controlled integration and reviewability <span style="color:#4F81BD">(Hu et al., 2020; Noichl and Collins,
+2024; Chen and Luo, 2026)</span>.
 
 A third direction concerns better category specialization. For example, future
 work could investigate whether some categories should remain largely geometric,
@@ -276,3 +278,12 @@ review flows, and tighter export feedback. For BIM handoff, future work should
 focus on expanding beyond the current v1 export subset toward broader category
 coverage, richer geometry reconstruction, stronger downstream import validation,
 and deeper Revit-native authoring integration where appropriate.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Noichl, F. and Collins, F.C. (2024) 'Enhancing point cloud semantic segmentation in the data-scarce domain of industrial plants through synthetic data', *Computer-Aided Civil and Infrastructure Engineering*.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

@@ -8,7 +8,8 @@ this work comes from the growing reliance on digital building information across
 design, construction, renovation, operation, and facility-management workflows.
 As buildings become more dependent on structured digital representations, the
 ability to transform real-world scanned environments into usable BIM-oriented
-information becomes increasingly valuable.
+information becomes increasingly valuable <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014;
+Wang and Kim, 2019; Chen and Luo, 2026)</span>.
 
 However, while point-cloud acquisition technologies have become more available,
 the interpretation gap between raw scans and structured building models remains
@@ -16,7 +17,7 @@ significant. This creates both a business need and a technical opportunity. The
 current project is positioned within that gap. It aims to reduce the manual and
 interpretive effort required to move from dense indoor scan data toward
 meaningful semantic understanding and, eventually, more structured BIM-ready
-workflows.
+workflows <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Wang and Kim, 2019)</span>.
 
 This chapter explains why the project matters beyond code implementation. It
 discusses the industry need behind scan-to-BIM automation, the originality and
@@ -40,7 +41,8 @@ Construction teams may need updated spatial records. Facility-management systems
 benefit from structured as-built understanding. Architects and engineers may
 need reliable geometry and semantic context before downstream modeling is
 possible. In all of these scenarios, the bottleneck is not scanning itself, but
-the interpretation and conversion of scan data into structured knowledge.
+the interpretation and conversion of scan data into structured knowledge <span style="color:#4F81BD">(Volk,
+Stengel and Schultmann, 2014; Wang and Kim, 2019)</span>.
 
 Therefore, the business problem is not merely "how to process a point cloud."
 It is how to reduce the cost, time, and uncertainty associated with turning
@@ -55,7 +57,8 @@ If scan-to-BIM were already straightforward, there would be less value in
 building a platform around it. The challenge comes from the fact that real-world
 indoor point clouds contain noise, uneven density, clutter, occlusion, missing
 surfaces, mixed materials, and ambiguous geometry. These issues make it hard to
-extract high-confidence building semantics directly from the raw data.
+extract high-confidence building semantics directly from the raw data <span style="color:#4F81BD">(Volk,
+Stengel and Schultmann, 2014; Wang and Kim, 2019; Chen and Luo, 2026)</span>.
 
 In addition, the problem is multi-layered. It requires more than object
 detection or segmentation alone. A useful scan-to-BIM workflow must coordinate
@@ -68,7 +71,8 @@ architectural surfaces into HVAC or MEP-oriented elements. Service elements can
 be more fragmented, less consistently visible, more dataset-dependent, and more
 confusable with non-target clutter or structural geometry. This is one reason
 the project’s original broader ambition eventually had to be narrowed toward a
-stronger architectural-semantic core.
+stronger architectural-semantic core <span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang
+et al., 2021; Chen and Luo, 2026)</span>.
 
 ## 2.4 Practical Value of a Platform Approach
 
@@ -86,7 +90,8 @@ when final BIM generation is not fully automated. Different target classes or
 downstream export paths can be added over time without discarding the core
 pipeline. This makes the project valuable not only as a prototype for one
 technical experiment, but as a structured foundation for future scan-to-BIM
-development.
+development <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Zbirovsky and Nezerka, 2025;
+Chen and Luo, 2026)</span>.
 
 This is especially important when discussing the project’s current scope. Even
 if the final branch is not yet a fully finished industrial BIM authoring
@@ -116,7 +121,9 @@ in the design of a hybrid workflow that:
 This combination gives the project a distinctive identity. It shows not only
 technical ambition, but also process maturity. The project stands out because it
 tries to solve the interpretation problem in a controlled, transparent, and
-extensible way rather than as a one-shot model demonstration.
+extensible way rather than as a one-shot model demonstration <span style="color:#4F81BD">(Hu et al., 2020;
+Martens and Blankenbach, 2023; Zbirovsky and Nezerka, 2025; Chen and Luo,
+2026)</span>.
 
 ## 2.6 Complexity of the Business Domain
 
@@ -159,7 +166,8 @@ semantic context unused. This is why the project’s hybrid direction is
 particularly relevant. It allows the workflow to benefit from learned semantic
 evidence where appropriate while preserving a stable geometric backbone and
 fallback path. From a practical perspective, this reduces dependence on
-idealized model conditions and supports more resilient execution.
+idealized model conditions and supports more resilient execution <span style="color:#4F81BD">(Hu et al.,
+2020; Martens and Blankenbach, 2023; Zbirovsky and Nezerka, 2025)</span>.
 
 This balance between determinism and learned evidence is not only technically
 interesting; it is also business-relevant. It reflects how real systems often
@@ -181,7 +189,8 @@ improvement, stronger HVAC support, richer validation, and more complete BIM
 handoff. A workflow that already has stable preprocessing, segmentation,
 feature extraction, semantic reasoning, and provenance tracking is much closer
 to industrial usefulness than one that begins from isolated classification
-experiments without infrastructure.
+experiments without infrastructure <span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang et
+al., 2021; Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
 
 This long-term value is one of the strongest arguments for the project’s
 relevance. Even where the current branch remains a prototype, it is a prototype
@@ -216,7 +225,8 @@ pipeline cannot segment and interpret the scene well, later BIM modeling is
 unlikely to be stable or trustworthy. Therefore, the current project’s focus on
 processing, segmentation, semantic reasoning, and artifact generation remains
 highly relevant. It solves a real bottleneck even before complete BIM export is
-fully mature.
+fully mature <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Wang and Kim, 2019; Chen and
+Luo, 2026)</span>.
 
 This is why the final scope should not be presented as a reduced or weaker
 version of the project. It should be presented as the strongest coherent core of
@@ -238,3 +248,14 @@ Even within its refined final scope, the project remains meaningful and
 valuable. It provides a strong platform foundation for scan-to-BIM processing
 while preserving a realistic path toward future HVAC, BIM, and product-level
 expansion.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Wang, Q. and Kim, M.K. (2019) 'Applications of 3D point cloud data in the construction industry: A fifteen-year review from 2004 to 2018', *Advanced Engineering Informatics*, 39, pp. 306-319. doi: 10.1016/j.aei.2019.02.007.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

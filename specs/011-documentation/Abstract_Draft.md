@@ -13,7 +13,7 @@ filtering, region-growing segmentation, and segment-level feature extraction.
 Semantic interpretation is then performed through a hybrid strategy that
 combines explicit rule-based geometric reasoning with scene-level learned
 predictions from RandLA-Net (Random Sampling and Local Feature Aggregation for
-large-scale point clouds), which is a deep learning model for semantic
+large-scale point clouds; Hu et al., 2020), which is a deep learning model for semantic
 segmentation of large-scale point clouds. Rather than replacing geometric reasoning with a
 black-box model, the workflow aggregates learned predictions back to segments
 and evaluates them through confidence checks, geometric consistency, fallback
@@ -37,3 +37,4 @@ refinement and downstream integration.
 Scan-to-BIM, point cloud segmentation, semantic classification, indoor point
 clouds, building information modeling, IFC export, rule-based geometric
 reasoning, hybrid semantic segmentation, RandLA-Net, BIMNet
+

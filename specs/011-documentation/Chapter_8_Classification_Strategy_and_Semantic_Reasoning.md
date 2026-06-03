@@ -12,6 +12,11 @@ This design makes the project both stronger technically and easier to defend in
 documentation, because semantic outputs can be traced back to explicit evidence
 rather than treated as unexplained model predictions.
 
+This hybrid position is well supported by the literature that shaped the final
+branch, especially work on deterministic indoor reconstruction pipelines and
+efficient scene-level point-cloud semantics <span style="color:#4F81BD">(Hu et al., 2020; Martens and
+Blankenbach, 2023; Zbirovský and Nežerka, 2025)</span>.
+
 In practical terms, the classification stage is responsible for answering the
 question: what does each segmented region most plausibly represent? However, the
 project does not treat this as a naive label-assignment problem. It recognizes
@@ -35,6 +40,11 @@ position, and contextual evidence to assign semantic labels. It is one of the
 most important architectural decisions in the project because it ensures that
 the pipeline remains meaningful and executable even when learned inference is
 unavailable, weak, or intentionally disabled.
+
+This deterministic-first posture is consistent with geometry-led indoor
+reconstruction literature, where segmentation, structural context, and
+interpretable thresholds remain central to reliable reviewable outputs <span style="color:#4F81BD">(Ruan and
+Liu, 2022; Martens and Blankenbach, 2023; Zbirovský and Nežerka, 2025)</span>.
 
 The deterministic path is not merely an emergency fallback. It is an active
 semantic interpretation layer in its own right. It uses scan-derived Z-bands,
@@ -131,6 +141,7 @@ appear as partial, occluded, mixed-material, or color-distinct fragments
 embedded in larger wall or finish structures. As a result, they are easy to miss
 with purely geometric rules and easy to misclassify when learned predictions
 bleed across neighboring surfaces.
+<span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Chen and Luo, 2026)</span>.
 
 The final pipeline addresses this by combining geometry, contextual reasoning,
 and, where available, learned evidence. Door- and window-like regions are not
@@ -169,7 +180,8 @@ delivery subsystem in the final pipeline. In the current report, the strongest
 position is to describe HVAC candidate logic as evidence of broader scope and
 future extension readiness, while acknowledging that the project’s most mature
 implemented semantic results are in architectural classification and reviewable
-surface interpretation rather than in a completed MEP reconstruction path.
+surface interpretation rather than in a completed MEP reconstruction path
+<span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang et al., 2021; Chen and Luo, 2026)</span>.
 
 ## 8.8 Learned RandLA Evidence Path
 
@@ -191,6 +203,10 @@ strengths of point-cloud semantic models. Architectural semantics often depend
 on room-scale spatial context, not only on isolated local geometry. By using
 scene-level predictions and then aggregating them onto segments, the project
 avoids one of the major weaknesses of earlier segment-only learned paths.
+
+This makes the final learned path more faithful to the original strengths of
+RandLA-Net, which was designed for large-scale point-wise semantic segmentation
+rather than isolated block-by-block decisions <span style="color:#4F81BD">(Hu et al., 2020)</span>.
 
 ## 8.9 Segment-Level Learned Evidence Aggregation
 
@@ -272,7 +288,7 @@ This behavior is essential for both engineering quality and project credibility.
 It means the pipeline can still produce meaningful outputs even when the learned
 experiment is not active. It also allows the documentation to make a stronger
 claim: the system is resilient by design, not only successful under ideal model
-conditions.
+conditions <span style="color:#4F81BD">(Hu et al., 2020; Chen and Luo, 2026)</span>.
 
 Fallback handling also contributes to reproducibility. Because fallback reasons
 are recorded in reviewer-facing artifacts, future developers and examiners can
@@ -336,3 +352,13 @@ deterministic cascade or a purely learned black box. It is also especially well
 suited to the final project narrative because it demonstrates technical
 depth, engineering caution, and a clear awareness of what the system can and
 cannot safely claim.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Ruan, M. and Liu, Q. (2022) 'Automatic region-growing system for the segmentation of large point clouds', *Automation in Construction*, 138, 104250. doi: 10.1016/j.autcon.2022.104250.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

@@ -38,7 +38,8 @@ point-cloud ingestion, density reduction, scan-quality preflight, normal
 estimation, optional noise filtering, region-growing segmentation, PCA feature
 extraction, and rule-based semantic reasoning. This backbone gives the system a
 stable identity even in the absence of learned inference, and it is one of the
-key reasons the project remains technically defensible despite scope changes.
+key reasons the project remains technically defensible despite scope changes
+<span style="color:#4F81BD">(Ruan and Liu, 2022; Martens and Blankenbach, 2023; Chen and Luo, 2026)</span>.
 
 A third major result is the semantic-layer architecture itself. The final
 project did not stop at segmentation and feature extraction; it developed a more
@@ -130,7 +131,8 @@ vote dominance, confidence, label-space compatibility, and geometry
 plausibility, and it preserves degraded-mode reasoning where learned evidence is
 rejected. This significantly increases the credibility of the learned
 integration result because it shows the team treated inference quality as a
-validation problem, not just as a runtime convenience.
+validation problem, not just as a runtime convenience <span style="color:#4F81BD">(Hu et al., 2020; Chen
+and Luo, 2026)</span>.
 
 ## 11.6 Results of Artifact and Provenance Design
 
@@ -300,3 +302,12 @@ BIM productionization, but it should absolutely be counted as a delivered
 result. Together, these additions strengthen the final project by showing that
 the work progressed beyond backend semantics into both application interaction
 and downstream BIM artifact publication.
+<span style="color:#4F81BD">(Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Ruan, M. and Liu, Q. (2022) 'Automatic region-growing system for the segmentation of large point clouds', *Automation in Construction*, 138, 104250. doi: 10.1016/j.autcon.2022.104250.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

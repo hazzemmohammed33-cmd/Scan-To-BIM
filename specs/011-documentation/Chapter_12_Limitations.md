@@ -53,6 +53,7 @@ HVAC is better described as a researched and partially prepared extension path
 than as a finished subsystem. While some HVAC-like candidate reasoning exists,
 the project does not yet justify strong claims of completed automated pipe/duct
 recognition, robust MEP semantic disambiguation, or production-ready MEP export.
+<span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015; Wang et al., 2021; Chen and Luo, 2026)</span>.
 
 This limitation is significant because HVAC was part of the project’s original
 ambition and remains central to the broader scan-to-BIM vision. At the same
@@ -241,3 +242,12 @@ export path now exists and produces `bim_handoff.json` and `building.ifc`.
 However, this does not remove the core limitation discussed in this chapter:
 the current export is still an early handoff layer rather than a fully mature,
 richly reconstructed, broad-coverage BIM authoring solution.
+<span style="color:#4F81BD">(Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

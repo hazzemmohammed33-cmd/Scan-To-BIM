@@ -25,7 +25,8 @@ while the learned path contributes optional scene-level evidence that is fused
 back into the existing segment structure. This design allows the system to
 benefit from learned semantic information without surrendering control of the
 workflow to a model that may be unavailable, weakly aligned, or difficult to
-interpret.
+interpret <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Wang and Kim, 2019; Hu et al.,
+2020; Zbirovský and Nežerka, 2025)</span>.
 
 The architecture therefore reflects three key project priorities. First, it
 prioritizes deterministic ownership of the point-cloud pipeline. Second, it
@@ -190,6 +191,15 @@ processing. When semantic processing is enabled, a scan-quality preflight stage
 is inserted before deeper interpretation begins. This stage functions as a
 quality gate and supports more disciplined learned-path usage.
 
+In the active branch, this ingestion layer is intentionally conservative about
+input representation. The deterministic reader currently accepts XYZ-style ASCII
+point clouds, including `.xyz` and `.txt`, while treating `.e57` as a preferred
+exchange format that is recognized but not yet wired for direct deterministic
+reading. This architectural choice aligns with literature that distinguishes
+between transparent lightweight point formats and richer exchange formats that
+preserve more metadata and interoperability context <span style="color:#4F81BD">(Khalsa, Pritchard and
+Veenendaal, 2022)</span>.
+
 After preprocessing, the system computes normals and optionally applies DBSCAN
 noise filtering. These stages transform the raw cloud from a simple set of
 coordinates into a representation that supports geometry-aware reasoning.
@@ -333,3 +343,13 @@ This architectural balance is one of the project’s main strengths. It explains
 how the system was able to evolve across multiple experimental branches without
 losing coherence, and it provides the structural foundation for the final
 implemented pipeline described in the next chapter.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Khalsa, S.J.S., Pritchard, C.J. and Veenendaal, B. (2022) *A Review of Options for Storage and Access of Point Cloud Data in the Cloud*.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
+- Wang, Q. and Kim, M.K. (2019) 'Applications of 3D point cloud data in the construction industry: A fifteen-year review from 2004 to 2018', *Advanced Engineering Informatics*, 39, pp. 306-319. doi: 10.1016/j.aei.2019.02.007.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

@@ -31,7 +31,7 @@ far easier because each stage has a defined place in the overall sequence.
 The runner also produces execution summaries and artifact outputs that support
 review. This is a practical implementation strength because point-cloud systems
 are difficult to trust when they provide only a final label result with no
-intermediate evidence.
+intermediate evidence <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Chen and Luo, 2026)</span>.
 
 ## 9.3 Stage-Oriented Design in the Engine
 
@@ -70,7 +70,8 @@ reduces dependence on opaque end-to-end behavior.
 The PCA feature layer is especially important in this design. It gives the
 classifier access to shape evidence such as orientation, elongation,
 compactness, and planarity-like behavior at the segment level. This creates a
-practical bridge between raw geometry and semantic categories.
+practical bridge between raw geometry and semantic categories <span style="color:#4F81BD">(Ruan and Liu,
+2022; Martens and Blankenbach, 2023; Szutor and Zichar, 2023)</span>.
 
 ## 9.5 Rule-Based Semantic Engine
 
@@ -83,7 +84,8 @@ The value of this implementation is not only that it assigns classes. Its
 stronger value is that it does so through explicit criteria that can be revised,
 inspected, and justified. This is especially important in a graduation project
 context because it demonstrates understanding of the problem rather than mere
-reuse of a model output.
+reuse of a model output <span style="color:#4F81BD">(Martens and Blankenbach, 2023; Zbirovsky and Nezerka,
+2025; Chen and Luo, 2026)</span>.
 
 The rule-based path is also where the system handles difficult semantic cases
 more carefully. Categories such as windows, doors, finish surfaces, and
@@ -114,7 +116,8 @@ Implementation-wise, this brings several strengths:
 - provenance can record which decisions were reinforced, changed, or deferred
 
 This makes the learned boundary practical and reviewable, which is a better fit
-for the project scope than an uncontrolled black-box dependency.
+for the project scope than an uncontrolled black-box dependency <span style="color:#4F81BD">(Hu et al.,
+2020; Chen and Luo, 2026)</span>.
 
 ## 9.7 Artifact and Provenance Outputs
 
@@ -181,7 +184,8 @@ This is particularly important for two future directions:
 
 The current branch should therefore be understood as a strong implemented
 foundation that can support broader future work, not as an isolated prototype
-that would need to be rebuilt from scratch.
+that would need to be rebuilt from scratch <span style="color:#4F81BD">(Dimitrov and Golparvar-Fard, 2015;
+Wang et al., 2021; Zbirovsky and Nezerka, 2025)</span>.
 
 ## 9.11 Summary
 
@@ -212,4 +216,16 @@ handoff metadata generation, and an IFC STEP writer that produces
 `building.ifc`. This should be described as a delivered implementation result,
 while also noting that the current export remains an initial, confidence-gated,
 geometry-approximate v1 path rather than a fully mature BIM reconstruction
-solution.
+solution <span style="color:#4F81BD">(Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Dimitrov, A. and Golparvar-Fard, M. (2015) 'Segmentation of building point cloud models including detailed architectural/structural features and MEP systems', *Automation in Construction*, 51, pp. 32-45. doi: 10.1016/j.autcon.2014.12.015.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Ruan, M. and Liu, Q. (2022) 'Automatic region-growing system for the segmentation of large point clouds', *Automation in Construction*, 138, 104250. doi: 10.1016/j.autcon.2022.104250.
+- Szutor, P. and Zichar, M. (2023) 'Fast Radius Outlier Filter Variant for Large Point Clouds', *Data*, 8(10), 149. doi: 10.3390/data8100149.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
+- Wang, B., Yin, C., Luo, H., Cheng, J.C.P. and Wang, Q. (2021) 'Fully automated generation of parametric BIM for MEP scenes based on terrestrial laser scanning data', *Automation in Construction*, 125, 103615. doi: 10.1016/j.autcon.2021.103615.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

@@ -30,6 +30,11 @@ by later stages. Second, it demonstrates that the project’s main contribution 
 not isolated classification logic, but a complete processing chain that moves
 from raw scan input to reviewable semantic outputs.
 
+This staged view is consistent with workflow-oriented scan-to-BIM literature,
+which repeatedly frames the problem as a chained process rather than a single
+prediction step <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Wang and Kim, 2019;
+Zbirovský and Nežerka, 2025)</span>.
+
 ## 7.2 Stage 1: Point-Cloud Ingestion
 
 The first stage of the active pipeline is point-cloud ingestion. At this stage,
@@ -38,6 +43,14 @@ representation suitable for later processing. The current workflow is primarily
 oriented around XYZ-style point-cloud input, which is consistent with the
 project’s practical constraints and with the architectural decisions documented
 earlier in the report.
+
+In implementation terms, the active reader accepts `.xyz` and `.txt` ASCII
+point files, while `.e57` is recognized as an intended exchange format but
+remains a planned direct-reader extension rather than a completed deterministic
+input path. This choice aligns with literature that distinguishes between
+simple transparent text-based point formats and richer but more complex
+exchange formats such as LAS/LAZ and E57 <span style="color:#4F81BD">(Khalsa, Pritchard and Veenendaal,
+2022)</span>.
 
 This ingestion stage is more important than it may appear. It defines the
 foundation for the entire workflow by establishing the raw point set, metadata,
@@ -70,6 +83,11 @@ cosmetic optimization. By reducing redundant spatial density early, the pipeline
 creates a more manageable cloud for normal estimation, segmentation, and learned
 scene export. The reduced cloud becomes one of the central data forms used by
 subsequent stages.
+
+This reflects the same practical tradeoff emphasized by recent deterministic
+indoor pipelines, where voxel or hybrid representations are used to preserve
+structure while reducing computational cost <span style="color:#4F81BD">(Martens and Blankenbach, 2023;
+Zbirovský and Nežerka, 2025)</span>.
 
 This stage also connects directly to the overall philosophy of the project.
 Rather than treating point-count maximization as inherently beneficial, the
@@ -132,6 +150,7 @@ structures from sparse outliers without requiring a fixed number of clusters.
 Within the context of this project, the goal is not generic clustering for its
 own sake, but targeted cleanup of point sets that would otherwise create small
 false fragments or destabilize geometric reasoning.
+<span style="color:#4F81BD">(Szutor and Zichar, 2023)</span>.
 
 The optional nature of this stage is also a sign of architectural caution. The
 team recognized that not every point cloud benefits equally from the same level
@@ -147,6 +166,10 @@ so far, especially point positions and estimated normals, to group points into
 coherent segments that represent local surface structures. These segments become
 the primary units of later deterministic classification and learned-evidence
 aggregation.
+
+This role of segmentation as the bridge between raw geometry and higher-level
+reasoning is strongly aligned with region-growing literature for large point
+clouds <span style="color:#4F81BD">(Ruan and Liu, 2022)</span>.
 
 This stage is especially important because it defines the structural backbone of
 the final project. The project does not classify each point independently in the
@@ -206,6 +229,10 @@ predictions for the reduced cloud. These predictions are then reattached to the
 already existing segment assignments. In this way, the learned model contributes
 scene-aware semantic evidence without replacing the segment structure that the
 geometric pipeline already established.
+
+This scene-level-to-segment-level pattern is consistent with the strengths of
+RandLA-Net, which was designed for efficient large-scale point-wise semantic
+segmentation rather than isolated per-segment prediction <span style="color:#4F81BD">(Hu et al., 2020)</span>.
 
 The classification stage then evaluates whether learned evidence should be
 accepted. Coverage, vote ratio, confidence, class mapping, and geometry
@@ -308,3 +335,16 @@ publishes `bim_handoff.json` metadata and a `building.ifc` artifact for
 selected high-confidence architectural categories. It should be described as a
 real delivered BIM handoff baseline, while still being presented honestly as an
 initial v1 export layer rather than a fully mature BIM authoring solution.
+<span style="color:#4F81BD">(Zbirovsky and Nezerka, 2025; Chen and Luo, 2026)</span>.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Khalsa, S.J.S., Pritchard, C.J. and Veenendaal, B. (2022) *A Review of Options for Storage and Access of Point Cloud Data in the Cloud*.
+- Martens, J. and Blankenbach, J. (2023) 'VOX2BIM+ - A Fast and Robust Approach for Automated Indoor Point Cloud Segmentation and Building Model Generation', *PFG - Journal of Photogrammetry, Remote Sensing and Geoinformation Science*, 91(4), pp. 273-294. doi: 10.1007/s41064-023-00243-1.
+- Ruan, M. and Liu, Q. (2022) 'Automatic region-growing system for the segmentation of large point clouds', *Automation in Construction*, 138, 104250. doi: 10.1016/j.autcon.2022.104250.
+- Szutor, P. and Zichar, M. (2023) 'Fast Radius Outlier Filter Variant for Large Point Clouds', *Data*, 8(10), 149. doi: 10.3390/data8100149.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
+- Wang, Q. and Kim, M.K. (2019) 'Applications of 3D point cloud data in the construction industry: A fifteen-year review from 2004 to 2018', *Advanced Engineering Informatics*, 39, pp. 306-319. doi: 10.1016/j.aei.2019.02.007.
+- Zbirovsky, S. and Nezerka, V. (2025) 'Open-source automatic pipeline for efficient conversion of large-scale point clouds to IFC format', *Automation in Construction*, 177, 106303. doi: 10.1016/j.autcon.2025.106303.

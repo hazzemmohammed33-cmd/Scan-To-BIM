@@ -19,7 +19,8 @@ vs geometric comparison, runtime checks, and explicit documentation of known
 limitations. This approach fits the nature of the project more closely than a
 purely synthetic test harness would, because the system ultimately operates on
 complex spatial data where visual and structural correctness matter as much as
-boolean pass/fail conditions.
+boolean pass/fail conditions <span style="color:#4F81BD">(Volk, Stengel and Schultmann, 2014; Chen and
+Luo, 2026)</span>.
 
 The goal of this chapter is therefore to document how confidence in the current
 pipeline was built, what kinds of evidence support its current claims, and where
@@ -192,7 +193,7 @@ inference must fit the geometric pipeline rather than sit beside it as an
 independent opaque subsystem. In documentation terms, this also gives the report
 a better technical story: the project did not merely "run RandLA"; it validated
 whether learned evidence could be meaningfully used inside the current
-architectural interpretation process.
+architectural interpretation process <span style="color:#4F81BD">(Hu et al., 2020; Chen and Luo, 2026)</span>.
 
 ## 10.9 Fallback and Degraded-Mode Validation
 
@@ -311,3 +312,9 @@ conditions. Larger-scale benchmarking, HVAC completion, and final downstream BIM
 productionization remain areas for future strengthening, but the current
 validation story already supports the project’s most important implemented
 contributions in a credible and well-documented way.
+
+## Chapter References
+
+- Chen, Y. and Luo, X. (2026) *Indoor scan-to-BIM workflows: Progress, challenges, and future directions*. *Automation in Construction*.
+- Hu, Q., Yang, B., Xie, L., Rosa, S., Guo, Y., Wang, Z., Trigoni, N. and Markham, A. (2020) 'RandLA-Net: Efficient semantic segmentation of large-scale point clouds', *Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)*, pp. 11108-11117.
+- Volk, R., Stengel, J. and Schultmann, F. (2014) 'Building Information Modeling (BIM) for existing buildings - Literature review and future needs', *Automation in Construction*, 38, pp. 109-127.
