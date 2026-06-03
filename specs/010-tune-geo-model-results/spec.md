@@ -9,7 +9,7 @@
 
 ### Session 2026-06-03
 
-- Q: What should define an accepted high-confidence model result for model-over-geometry overrides? -> A: Model labels always override geometry for doors, beams, walls, and windows, regardless of confidence.
+- Q: What should define an accepted model-over-geometry override? -> A: Geometry segment boundaries always define integrated shapes; model labels may relabel whole geo segments only when the segment RandLA vote passes `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence`.
 - Q: How should the blind-covered window case be resolved when neither classifier sees the full span? -> A: Completion-first; infer the full window span whenever indentation suggests a boundary.
 - Q: Should source-preference fixes be global policy or limited to the listed evidence cases? -> A: Apply global class policy for affected labels; EC-001 through EC-009 are regression anchors.
 
@@ -17,16 +17,16 @@
 
 ### User Story 1 - Prefer Reliable Model Classifications In Conflicts (Priority: P1)
 
-As a pipeline reviewer, I need the integrated classification to trust model results over conflicting geometric classifications for doors, beams, walls, and windows as global class policy, so repeated geometry-only false positives do not degrade the final output.
+As a pipeline reviewer, I need the integrated classification to trust threshold-accepted model results over conflicting geometric classifications for doors, beams, walls, and windows as global class policy, while keeping geometry segment boundaries as the integrated shapes, so repeated geometry-only false positives do not degrade the final output.
 
 **Why this priority**: The most frequent observed failures are integration choices that preserve geometry classifier mistakes even when the model classifier has the more plausible result.
 
-**Independent Test**: Can be tested by rerunning the listed Area 1 evidence cases as regression anchors and verifying that integrated labels match the model where the model provides a door, beam, wall, or window decision and the geometry classifier conflicts, regardless of confidence or geometry-plausibility status.
+**Independent Test**: Can be tested by rerunning the listed Area 1 evidence cases as regression anchors and verifying that integrated labels match the model where the model provides a threshold-accepted door, beam, wall, or window segment vote and the geometry classifier conflicts, while integrated XYZ boundaries remain geometry-segment-bounded.
 
 **Acceptance Scenarios**:
 
 1. **Given** a wall segment that the geometry classifier labels as a door and the model classifier does not label as a door, **When** the integrated result is produced, **Then** the segment is not classified as a door.
-2. **Given** a beam span that the model classifier detects and the geometry classifier misses or truncates, **When** the integrated result is produced, **Then** the full model-detected beam span is retained.
+2. **Given** a beam geo segment whose threshold-accepted model vote is beam and whose geometry label misses or truncates the class, **When** the integrated result is produced, **Then** the geo segment is labeled beam without using model point-level boundaries.
 3. **Given** a wall that the model classifier labels as wall and the geometry classifier labels as review required, **When** the integrated result is produced, **Then** the integrated label is wall.
 4. **Given** a geometry-only window candidate where the model identifies the same region as wall, **When** the integrated result is produced, **Then** the region remains wall rather than becoming a false window.
 
@@ -80,12 +80,12 @@ As the implementation planner, I need later tasks to start with the least risky 
 ### Edge Cases
 
 - Geometry classifier labels a wall segment as door while the model classifier labels the same region as wall or non-door.
-- Model classifier detects only part of an element because the scan is sparse; integration must not over-extend unless evidence supports completion or review.
+- Model classifier detects only part of an element because the scan is sparse; integration must not use blotchy model point boundaries or over-extend beyond geometry segment boundaries unless a separate completion artifact records reviewable inferred geometry.
 - Geometry classifier marks a valid model wall as review required.
 - Geometry classifier emits a false window over a model wall.
 - Model classifier and geometry classifier both miss a partially occluded window span.
 - Floor appears in only one source and would otherwise become clutter in integration.
-- Source confidence is below the existing runtime acceptance gate; integrated output still follows model labels for doors, beams, walls, and windows while preserving confidence and rejection metadata for audit.
+- Source coverage, vote ratio, or confidence is below the existing runtime acceptance gate; integrated output keeps geometry-segment fallback behavior and preserves rejection metadata for audit.
 
 ## Requirements *(mandatory)*
 
@@ -93,15 +93,16 @@ As the implementation planner, I need later tasks to start with the least risky 
 
 - **FR-001**: The integrated classifier MUST retain source-level evidence sufficient to determine whether a final label came from the model classifier, the geometry classifier, both, or review fallback.
 - **FR-002**: As global class policy, the integrated classifier MUST reject geometry-only door labels when the model classifier does not identify the same segment as a door.
-- **FR-003**: As global class policy, the integrated classifier MUST preserve model-detected door labels when geometry misses or disagrees, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
-- **FR-004**: As global class policy, the integrated classifier MUST treat model beam detections as authoritative over geometry classification, including when geometry misses, truncates, or relabels the beam, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
+- **FR-003**: As global class policy, the integrated classifier MUST preserve model-detected door labels when geometry misses or disagrees only when the whole geo segment has a threshold-accepted RandLA door vote.
+- **FR-004**: As global class policy, the integrated classifier MUST treat model beam detections as authoritative over geometry classification, including when geometry misses, truncates, or relabels the beam, only when the whole geo segment has a threshold-accepted RandLA beam vote.
 - **FR-005**: As global class policy, the integrated classifier MUST classify a region as floor when either source identifies it as floor, unless a stronger configured exclusion rule marks the region invalid.
-- **FR-006**: As global class policy, the integrated classifier MUST prefer a model wall label over a geometry review-required label for the same segment, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
-- **FR-007**: As global class policy, the integrated classifier MUST prefer model window labels over geometry disagreement and MUST reject geometry-only window labels when the model identifies the same region as wall, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
+- **FR-006**: As global class policy, the integrated classifier MUST prefer a model wall label over a geometry review-required label for the same geo segment only when the whole segment has a threshold-accepted RandLA wall vote.
+- **FR-007**: As global class policy, the integrated classifier MUST prefer model window labels over geometry disagreement and MUST reject geometry-only window labels when the model identifies the same geo segment as wall, only when the whole segment has a threshold-accepted RandLA vote for the final model label.
 - **FR-008**: For partially occluded windows, the integrated classifier MUST evaluate non-color boundary evidence before relying on color-based window rejection.
 - **FR-009**: For partially occluded windows, the integrated output MUST attempt completion first whenever indentation or non-color boundary evidence suggests a wider span; if no boundary evidence exists, it MUST mark the uncertain span for review with an occlusion-related reason.
 - **FR-010**: Review-required output MUST be reserved for unresolved conflicts where the model does not provide a door, beam, wall, or window label and MUST NOT override model decisions for those labels.
-- **FR-013**: Model-priority behavior for doors, beams, walls, and windows MUST bypass runtime acceptance and geometry-plausibility vetoes while preserving those statuses in final provenance for audit.
+- **FR-013**: Integrated semantic XYZ artifacts MUST be colored from final classifications over geometry segment point sets; point-level RandLA labels MUST remain limited to model-mode inspection artifacts and MUST NOT create blotchy integrated boundaries.
+- **FR-015**: Model-priority behavior for doors, beams, walls, and windows MUST use the existing runtime acceptance gate defined by `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence`; geometry plausibility may be retained as audit metadata but MUST NOT create point-level integrated shapes.
 - **FR-014**: The listed evidence cases MUST be used as regression anchors for validating the global policy, not as room-specific special cases.
 - **FR-011**: Regression validation MUST cover the evidence cases listed in this specification before implementation is considered complete.
 - **FR-012**: Later task generation MUST order implementation from least risky repeated conflict-resolution changes first, then preservation fixes, then exploratory occluded-window span completion.
@@ -152,7 +153,8 @@ Image grids are interpreted from bottom right clockwise: real scan, model classi
 ## Assumptions
 
 - The current branch `010-tune-geo-model-results` is the active feature branch for this specification.
-- Model labels are authoritative over geometry for doors, beams, walls, and windows regardless of confidence or geometry plausibility, with confidence and rejection metadata retained for audit.
+- Model labels are authoritative over geometry for doors, beams, walls, and windows only after the segment-level RandLA vote passes configured coverage, vote, and confidence thresholds, with confidence and rejection metadata retained for audit.
+- Integrated visual/output boundaries come from geometry segmentation; model point-level boundaries are for model-mode inspection only.
 - The model classifier is treated as more reliable than the geometry classifier for doors, beams, walls, and window-vs-wall decisions described in the evidence cases.
 - Geometry classification remains useful for floors and for non-color structural cues around partially occluded windows.
 - Additional user notes may extend this feature later, but the first validation slice is bounded to EC-001 through EC-009 while the source-preference behavior applies globally to the affected classes.

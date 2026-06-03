@@ -15,7 +15,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 5. `DbscanNoiseRemovalStage` remains optional.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
-8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` override geometry regardless of confidence, runtime acceptance status, or geometry plausibility; those statuses remain artifact metadata for audit. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
+8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to existing geometry segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` may relabel whole geometry segments only when the segment vote passes configured RandLA coverage, vote, and confidence thresholds. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
 9. `BimExportStage` creates the v1 IFC handoff artifacts when export mode includes IFC. It maps high-confidence structural classifications to coarse axis-aligned IFC4 solids and writes both `*_bim_handoff.json` and `*_building.ifc`. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold.
 
 ## Learned-Model Boundary
@@ -177,10 +177,11 @@ Learned evidence records still compute the configured threshold status:
 - raw RandLA class maps into the project vocabulary
 - deterministic geometry plausibility for the learned label
 
-For priority model labels (`Door`, `Beam`, `Wall`, and `Window`), these
-threshold and plausibility fields are audit metadata only and do not veto the
-model label. Rejected or missing learned evidence for non-priority labels falls
-back to `RuleBasedSegmentClassifier`.
+For priority model labels (`Door`, `Beam`, `Wall`, and `Window`), the configured
+coverage, vote, and confidence thresholds decide whether the model label can
+relabel the whole geometry segment. Geometry plausibility remains audit metadata
+for accepted priority labels. Rejected or missing learned evidence falls back to
+`RuleBasedSegmentClassifier`.
 For the active S3DIS 13-class RandLA label space, architectural openings are
 first-class project labels: raw `window` maps to `Window`, and raw `door` maps
 to `Door`. Furniture and board raw classes remain preserved in learned evidence
@@ -241,14 +242,10 @@ Final segment records now keep:
 - `checkpoint_snapshot`
 - `evidence_summary`
 
-The integrated `*_semantic_labels.xyz` inspection artifact applies the same
-priority policy at point level for visual QA: RandLA point labels for `Door`,
-`Beam`, `Wall`, `Window`, and `Floor` override the segment color even when those
-points sit inside a larger segment with a different fused segment label. This
-keeps integration-mode Rhino views aligned with model-mode priority evidence
-while the CSV remains the segment-level provenance contract. The artifact remains
-segment-bounded: reduced points with no segment assignment are omitted rather
-than displayed as `Unknown`.
+The integrated `*_semantic_labels.xyz` inspection artifact is geometry-segment
+bounded: it colors the points from each geometry segment with that segment's
+final fused label. Point-level RandLA colors are reserved for model-mode
+inspection artifacts and must not create blotchy integrated boundaries.
 
 ## Runtime Configuration
 
@@ -319,10 +316,8 @@ door candidate into a vertical rectangular extent in its dominant wall plane and
 may snap the bottom edge to the detected floor plane when the gap is small.
 `*_door_completion.xyz` contains synthetic purple filled-rectangle points for
 Rhino inspection and downstream door-candidate handoff. The batch mode runner
-appends those filled rectangle points into the integration
-`<area>-<room>-integrationMode.xyz` preview so the default Rhino comparison view
-shows completed door panels without modifying the underlying semantic CSV or
-raw/reduced scan points.
+keeps those filled rectangle points as a separate artifact and does not append
+them into the primary integration `<area>-<room>-integrationMode.xyz` preview.
 
 For side-by-side room batches, use `execution/run_classification_modes.ps1`.
 Given an input root containing S3DIS-style room folders, it writes:
@@ -338,9 +333,8 @@ renames the primary viewable XYZ to `<area>-<room>-<mode>Mode.xyz` when the
 run succeeds, for example `area1-conference2-integrationMode.xyz`. The source
 semantic-label XYZ is moved rather than copied so the mode folder does not keep
 both `*_semantic_labels.xyz` and a second primary view file.
-For integration mode, the runner appends `*_door_completion.xyz` filled
-rectangle points to the primary view once, guarded by an overlay marker comment,
-so repeated skipped runs do not duplicate the synthetic door panels.
+Door completion previews remain separate from the primary integration view so
+the integrated semantic artifact shows only geometry-segment-bounded points.
 For real executions, the script stops existing TCP listeners/connections on the
 configured learned endpoint port before the first learned mode. This keeps the
 `8002` model-only validation workflow from accidentally reusing a stale worker;

@@ -18,8 +18,8 @@ dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --f
 Expected result after implementation:
 
 - geometry-only door false positives do not become final doors
-- model doors, beams, walls, and windows survive geometry disagreement regardless of confidence or geometry plausibility
-- integration-mode XYZ visually preserves point-level model doors/beams/walls/windows/floors even when they lie inside a larger segment with a different segment-level label
+- model doors, beams, walls, and windows survive geometry disagreement when their segment-level votes pass configured coverage, vote, and confidence thresholds
+- integration-mode XYZ keeps geometry segment boundaries and colors each segment from the final classification; point-level model labels remain model-mode inspection only
 - floors from either source are preserved
 - occluded windows attempt completion first when indentation or non-color boundary evidence suggests a wider span
 - final provenance explains source policy, fallback, or review
@@ -60,7 +60,7 @@ Expected evidence outcomes:
 
 - EC-001, EC-003, EC-007: geometry-only door false positives are absent from integration.
 - EC-001, EC-005, EC-008: model doors/beams are retained in integration.
-- Door rectification: successful integration runs with final `Door` labels write `*_door_completion.json` and `*_door_completion.xyz`; the batch runner appends the synthetic purple filled rectangles into `*-integrationMode.xyz` for Rhino inspection without changing raw/reduced scan points or semantic CSV labels.
+- Door rectification: successful integration runs with final `Door` labels write `*_door_completion.json` and `*_door_completion.xyz` as separate review/BIM aids; the batch runner does not append synthetic rectangle points into `*-integrationMode.xyz`.
 - EC-004: floor remains floor in integration.
 - EC-006: model wall is not demoted to review.
 - EC-009: geometry-only false window does not override model wall.
@@ -70,7 +70,7 @@ If this optional smoke cannot run, record `not run: local data/worker unavailabl
 
 ## Priority Policy Check
 
-Before accepting the change, verify code/config/docs agree that priority model labels bypass acceptance/plausibility vetoes while retaining audit metadata:
+Before accepting the change, verify code/config/docs agree that priority model labels use the configured segment vote gates while retaining audit metadata:
 
 ```powershell
 rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence" PointCloudEngine config specs plans
@@ -79,7 +79,8 @@ rg -n "priority_override|learned_door_priority_override|learned_beam_priority_ov
 Confirm code/config/docs agree on:
 
 - final fusion is the runtime owner
-- acceptance/default values are retained as metadata but do not veto `Door`, `Beam`, `Wall`, or `Window`
+- coverage, vote, and confidence defaults control whether model `Door`, `Beam`, `Wall`, or `Window` labels can relabel geo segments
+- integration semantic XYZ uses geo segment boundaries, not point-level RandLA priority coloring
 - artifact impact includes source, fusion outcome, fallback reason, evidence status, geometry plausibility status, and evidence summary
 - optional smoke artifact path is recorded, or `not run: local data/worker unavailable`
 

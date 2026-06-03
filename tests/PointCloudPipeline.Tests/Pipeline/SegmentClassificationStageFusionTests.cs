@@ -103,7 +103,7 @@ public sealed class SegmentClassificationStageFusionTests
 
         Assert.Equal(SegmentLabel.Window, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_priority_agreement", results[0].FusionOutcome);
+        Assert.Equal("randla_window_authority", results[0].FusionOutcome);
         Assert.Equal(SegmentLabel.Clutter, results[1].Label);
         Assert.Equal("geometry_window_without_learned_neighbor", results[1].FusionOutcome);
     }
@@ -286,7 +286,7 @@ public sealed class SegmentClassificationStageFusionTests
     }
 
     [Fact]
-    public void BuildFinalClassifications_ModelDoorBypassesLowConfidenceAndGeometryPlausibility()
+    public void BuildFinalClassifications_ModelDoorBelowThresholdDoesNotRelabelGeoSegment()
     {
         SegmentFeatures feature = DoorImplausibleWindowFeature(0, 0.0f);
         var context = Context(feature);
@@ -306,17 +306,16 @@ public sealed class SegmentClassificationStageFusionTests
             votes);
 
         Assert.Single(results);
-        Assert.Equal(SegmentLabel.Door, results[0].Label);
-        Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_door_priority_override", results[0].FusionOutcome);
+        Assert.Equal(SegmentLabel.Wall, results[0].Label);
+        Assert.Equal("tier_b", results[0].Source);
+        Assert.Equal("below_learned_threshold", results[0].FusionOutcome);
         Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
         Assert.Equal("implausible_geometry", results[0].GeometryPlausibilityStatus);
-        Assert.Contains("model priority overrides acceptance gate", results[0].FallbackReason);
-        Assert.Contains("model priority bypasses geometry plausibility", results[0].FallbackReason);
+        Assert.Contains("winning vote ratio 0.35 below 0.70", results[0].FallbackReason);
     }
 
     [Fact]
-    public void BuildFinalClassifications_ModelBeamBypassesLowConfidenceAndGeometryPlausibility()
+    public void BuildFinalClassifications_ModelBeamBelowThresholdDoesNotRelabelGeoSegment()
     {
         SegmentFeatures feature = WallFeature(0);
         var context = Context(feature);
@@ -336,9 +335,9 @@ public sealed class SegmentClassificationStageFusionTests
             votes);
 
         Assert.Single(results);
-        Assert.Equal(SegmentLabel.Beam, results[0].Label);
-        Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_beam_priority_override", results[0].FusionOutcome);
+        Assert.Equal(SegmentLabel.FinishSurface, results[0].Label);
+        Assert.Equal("tier_b", results[0].Source);
+        Assert.Equal("below_learned_threshold", results[0].FusionOutcome);
         Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
         Assert.Equal("implausible_geometry", results[0].GeometryPlausibilityStatus);
     }
@@ -446,6 +445,33 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal("fusion", results[0].Source);
         Assert.Equal("geometry_door_without_model_support", results[0].FusionOutcome);
         Assert.Equal("geometry door is unsupported by model door evidence", results[0].FallbackReason);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RoutesGeometryDoorWithBelowThresholdModelDoorToReview()
+    {
+        SegmentFeatures feature = DoorFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Door));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            BelowThresholdVote(0, SegmentLabel.Door, rawClassId: 6, rawClassName: "door")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.ReviewRequired, results[0].Label);
+        Assert.Equal("fusion", results[0].Source);
+        Assert.Equal("geometry_door_without_model_support", results[0].FusionOutcome);
+        Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
     }
 
     [Fact]

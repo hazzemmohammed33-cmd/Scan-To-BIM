@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using PointCloudEngine.Features;
-using PointCloudEngine.Models;
 
 namespace PointCloudEngine.Classification
 {
@@ -50,22 +49,9 @@ namespace PointCloudEngine.Classification
         private const float MinDoorHeightM = 1.20f;
         private const float MaxDoorThicknessM = 0.55f;
         private const float MaxFloorSnapM = 0.35f;
-        private const float ModelDoorClusterGapM = 0.42f;
-        private const int MinPointsForDoorClusterSplit = 20;
-
         public static DoorCompletionArtifact CompleteDoors(
             IReadOnlyList<SegmentFeatures> features,
             IReadOnlyList<SegmentClassification> classifications)
-        {
-            return CompleteDoors(features, classifications, null, null, null);
-        }
-
-        public static DoorCompletionArtifact CompleteDoors(
-            IReadOnlyList<SegmentFeatures> features,
-            IReadOnlyList<SegmentClassification> classifications,
-            PointCloud? reducedCloud,
-            IReadOnlyList<int>? pointToSegmentAssignments,
-            RandLaScenePrediction? prediction)
         {
             if (features == null)
                 throw new ArgumentNullException(nameof(features));
@@ -73,55 +59,12 @@ namespace PointCloudEngine.Classification
                 throw new ArgumentNullException(nameof(classifications));
 
             Dictionary<int, SegmentFeatures> featuresBySegment = features.ToDictionary(f => f.SegmentIndex);
-            Dictionary<int, SegmentClassification> classificationsBySegment =
-                classifications.ToDictionary(c => c.SegmentIndex);
             float? floorZ = EstimateFloorZ(featuresBySegment, classifications);
             var candidates = new List<DoorCompletionCandidate>();
-            var completedSegments = new HashSet<int>();
-
-            if (reducedCloud != null &&
-                pointToSegmentAssignments != null &&
-                prediction != null &&
-                pointToSegmentAssignments.Count == reducedCloud.Count &&
-                prediction.Validate(reducedCloud.Count).IsValid)
-            {
-                foreach (KeyValuePair<int, List<Point3D>> group in GroupModelDoorPointsBySegment(
-                             reducedCloud,
-                             pointToSegmentAssignments,
-                             prediction))
-                {
-                    classificationsBySegment.TryGetValue(group.Key, out SegmentClassification? sourceClassification);
-                    SegmentClassification modelPointClassification = new SegmentClassification
-                    {
-                        SegmentIndex = group.Key,
-                        Label = SegmentLabel.Door,
-                        Confidence = sourceClassification?.Confidence ?? 1f,
-                        Source = "randla_point_priority",
-                        FusionOutcome = sourceClassification?.FusionOutcome ?? "point_level_door_priority",
-                    };
-
-                    IReadOnlyList<List<Point3D>> clusters = SplitDoorPointClusters(group.Value);
-                    for (int clusterIndex = 0; clusterIndex < clusters.Count; clusterIndex++)
-                    {
-                        SegmentFeatures pointFeature = FeatureFromPoints(group.Key, clusters[clusterIndex]);
-                        if (TryCompleteDoor(
-                                pointFeature,
-                                modelPointClassification,
-                                floorZ,
-                                clusterIndex,
-                                out DoorCompletionCandidate candidate))
-                        {
-                            candidates.Add(candidate);
-                            completedSegments.Add(group.Key);
-                        }
-                    }
-                }
-            }
 
             foreach (SegmentClassification classification in classifications.OrderBy(c => c.SegmentIndex))
             {
                 if (classification.Label != SegmentLabel.Door ||
-                    completedSegments.Contains(classification.SegmentIndex) ||
                     !featuresBySegment.TryGetValue(classification.SegmentIndex, out SegmentFeatures? feature))
                 {
                     continue;
@@ -136,70 +79,6 @@ namespace PointCloudEngine.Classification
             return new DoorCompletionArtifact
             {
                 Candidates = candidates
-            };
-        }
-
-        private static IReadOnlyDictionary<int, List<Point3D>> GroupModelDoorPointsBySegment(
-            PointCloud reducedCloud,
-            IReadOnlyList<int> pointToSegmentAssignments,
-            RandLaScenePrediction prediction)
-        {
-            var bySegment = new Dictionary<int, List<Point3D>>();
-            foreach (RandLaPointPrediction pointPrediction in prediction.Predictions)
-            {
-                if (pointPrediction.PointIndex < 0 ||
-                    pointPrediction.PointIndex >= reducedCloud.Count ||
-                    !RandLaLabelMapper.TryMap(prediction.LabelSpace, pointPrediction.ClassId, out SegmentLabel label) ||
-                    label != SegmentLabel.Door)
-                {
-                    continue;
-                }
-
-                int segmentIndex = pointToSegmentAssignments[pointPrediction.PointIndex];
-                if (segmentIndex < 0)
-                {
-                    continue;
-                }
-
-                if (!bySegment.TryGetValue(segmentIndex, out List<Point3D>? points))
-                {
-                    points = new List<Point3D>();
-                    bySegment[segmentIndex] = points;
-                }
-
-                points.Add(reducedCloud.Points[pointPrediction.PointIndex]);
-            }
-
-            return bySegment;
-        }
-
-        private static SegmentFeatures FeatureFromPoints(int segmentIndex, IReadOnlyList<Point3D> points)
-        {
-            float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
-            float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
-            foreach (Point3D point in points)
-            {
-                if (point.X < minX) minX = point.X;
-                if (point.Y < minY) minY = point.Y;
-                if (point.Z < minZ) minZ = point.Z;
-                if (point.X > maxX) maxX = point.X;
-                if (point.Y > maxY) maxY = point.Y;
-                if (point.Z > maxZ) maxZ = point.Z;
-            }
-
-            return new SegmentFeatures
-            {
-                SegmentIndex = segmentIndex,
-                PointCount = points.Count,
-                MinX = minX,
-                MinY = minY,
-                MinZ = minZ,
-                MaxX = maxX,
-                MaxY = maxY,
-                MaxZ = maxZ,
-                SizeX = maxX - minX,
-                SizeY = maxY - minY,
-                SizeZ = maxZ - minZ
             };
         }
 
@@ -271,49 +150,6 @@ namespace PointCloudEngine.Classification
                 ReviewStatus = "completed_for_review"
             };
             return true;
-        }
-
-        private static IReadOnlyList<List<Point3D>> SplitDoorPointClusters(IReadOnlyList<Point3D> points)
-        {
-            if (points.Count == 0)
-            {
-                return Array.Empty<List<Point3D>>();
-            }
-
-            if (points.Count < MinPointsForDoorClusterSplit)
-            {
-                return new[] { points.ToList() };
-            }
-
-            float minX = points.Min(p => p.X);
-            float maxX = points.Max(p => p.X);
-            float minY = points.Min(p => p.Y);
-            float maxY = points.Max(p => p.Y);
-            bool xIsWidth = (maxX - minX) >= (maxY - minY);
-
-            List<Point3D> sorted = points
-                .OrderBy(p => xIsWidth ? p.X : p.Y)
-                .ToList();
-            var clusters = new List<List<Point3D>>();
-            var current = new List<Point3D> { sorted[0] };
-            float previous = xIsWidth ? sorted[0].X : sorted[0].Y;
-
-            for (int i = 1; i < sorted.Count; i++)
-            {
-                Point3D point = sorted[i];
-                float coordinate = xIsWidth ? point.X : point.Y;
-                if (coordinate - previous > ModelDoorClusterGapM)
-                {
-                    clusters.Add(current);
-                    current = new List<Point3D>();
-                }
-
-                current.Add(point);
-                previous = coordinate;
-            }
-
-            clusters.Add(current);
-            return clusters;
         }
 
         private static RectangularExtent ToExtent(SegmentFeatures feature) => new()

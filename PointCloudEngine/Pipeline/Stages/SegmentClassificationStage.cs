@@ -274,8 +274,9 @@ namespace PointCloudEngine.Pipeline.Stages
                         continue;
                     }
 
-                    if (IsModelPriorityLabel(vote.WinningLabel.Value) ||
-                        IsGeometryDoorOrWindowRejectedByModel(tierB.Label, vote.WinningLabel.Value))
+                    if (vote.Accepted &&
+                        (IsModelPriorityLabel(vote.WinningLabel.Value) ||
+                         IsGeometryDoorOrWindowRejectedByModel(tierB.Label, vote.WinningLabel.Value)))
                     {
                         results.Add(BuildModelPriorityClassification(
                             feature,
@@ -343,7 +344,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (prediction != null &&
                     votesBySegment != null &&
                     tierB.Label == SegmentLabel.Door &&
-                    fallbackVote?.WinningLabel != SegmentLabel.Door)
+                    (fallbackVote?.Accepted != true || fallbackVote.WinningLabel != SegmentLabel.Door))
                 {
                     results.Add(new SegmentClassification
                     {
@@ -690,16 +691,9 @@ namespace PointCloudEngine.Pipeline.Stages
             RandLaGeometryPlausibilityResult plausibility)
         {
             var reasons = new List<string>();
-            if (!vote.Accepted)
-            {
-                reasons.Add(string.IsNullOrWhiteSpace(vote.RejectionReason)
-                    ? "model priority overrides acceptance gate"
-                    : $"model priority overrides acceptance gate: {vote.RejectionReason}");
-            }
-
             if (!plausibility.IsPlausible)
             {
-                reasons.Add($"model priority bypasses geometry plausibility: {plausibility.Reason}");
+                reasons.Add($"accepted model segment label retained; geometry plausibility audit: {plausibility.Reason}");
             }
 
             return reasons.Count == 0
@@ -720,7 +714,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 _ => "model label retained"
             };
 
-            return $"model priority override: {decision}; outcome={fusionOutcome}; geometry_label={geometryLabel}; status={vote.Status}; accepted={vote.Accepted}; coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}; geometry_plausibility={plausibility.Status}";
+            return $"accepted model segment vote: {decision}; outcome={fusionOutcome}; geometry_label={geometryLabel}; status={vote.Status}; accepted={vote.Accepted}; coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}; geometry_plausibility={plausibility.Status}";
         }
 
         private static string BuildAcceptedRandLaFusionOutcome(SegmentLabel learnedLabel, SegmentLabel geometryLabel)
@@ -1158,22 +1152,7 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             string xyzPath = context.ResolveArtifactPath("semantic_labels.xyz");
-            if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Integration &&
-                context.ReducedCloud != null &&
-                context.ReducedPointSegmentAssignments != null &&
-                context.RandLaPrediction != null)
-            {
-                SemanticFieldArtifactWriter.WriteIntegratedModelPriorityColoredXyz(
-                    xyzPath,
-                    context.ReducedCloud,
-                    context.ReducedPointSegmentAssignments,
-                    classifications,
-                    context.RandLaPrediction);
-            }
-            else
-            {
-                SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
-            }
+            SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
 
             context.Logger.Info($"  Saved semantic labels: {xyzPath}");
 
@@ -1181,10 +1160,7 @@ namespace PointCloudEngine.Pipeline.Stages
             {
                 DoorCompletionArtifact doorCompletion = DoorCompletion.CompleteDoors(
                     context.SegmentFeatures,
-                    classifications,
-                    context.ReducedCloud,
-                    context.ReducedPointSegmentAssignments,
-                    context.RandLaPrediction);
+                    classifications);
                 string doorCompletionPath = context.DoorCompletionPath
                     ?? context.ResolveArtifactPath(ArtifactSchemas.DoorCompletionSuffix);
                 DoorCompletionArtifactWriter.WriteJson(doorCompletionPath, doorCompletion);

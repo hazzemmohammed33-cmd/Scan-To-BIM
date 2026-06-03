@@ -1,24 +1,24 @@
 # Research: Tune Geo-Model Integration Results
 
-## Decision: Model Priority Bypasses Runtime Acceptance Gates
+## Decision: Model Priority Uses Runtime Acceptance Gates
 
-**Rationale**: The updated clarification requires model labels to override geometry for `Door`, `Beam`, `Wall`, and `Window` regardless of confidence. The current learned vote path still records coverage, winning vote ratio, mean confidence, mapped label, and acceptance status in `RandLaSegmentVote`; final fusion must preserve those fields for audit, but must not let them veto priority model labels.
+**Rationale**: The updated clarification requires geo segmenter boundaries to define integrated shapes. Model labels may override geometry for `Door`, `Beam`, `Wall`, and `Window` only when the segment-level `RandLaSegmentVote` passes configured coverage, winning vote ratio, and mean confidence thresholds.
 
 **Alternatives considered**:
 
-- Keep gates as vetoes: rejected because hallway 5 showed accepted model doors still blocked by geometry plausibility.
-- Add new per-class thresholds: rejected because the clarified policy is model authority, not threshold tuning.
+- Bypass gates entirely: rejected because it allowed low-confidence point-level model labels to create blotchy integrated shapes.
+- Add new per-class thresholds: rejected because the existing `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence` flags are the runtime source of truth.
 
-## Decision: Use Explicit Priority Override Provenance Instead Of A Loosened Gate
+## Decision: Use Segment-Level Priority Override Provenance
 
-**Rationale**: A loosened numeric gate is weaker than the clarified rule. The implementation should use explicit priority outcomes for model `Door`, `Beam`, `Wall`, and `Window` labels while retaining the original acceptance status and rejection reason in the artifact.
+**Rationale**: The implementation should use explicit priority outcomes for accepted model `Door`, `Beam`, `Wall`, and `Window` segment labels while retaining acceptance status, threshold values, and geometry plausibility in the artifact.
 
 **Required validation evidence**: Record affected class labels, focused test names, optional smoke artifact path or `not run: local data/worker unavailable`, and expected final artifact impact including source, fusion outcome, fallback reason, acceptance status, geometry plausibility status, and evidence summary.
 
 **Alternatives considered**:
 
-- Hard-code a lower confidence threshold in the spec: rejected because confidence no longer controls priority labels.
-- Route all blocked cases to review: rejected because the feature goal is to recover model labels even when geometry disagrees.
+- Hard-code a lower confidence threshold in the spec: rejected because CLI/config thresholds already own this decision.
+- Route all blocked cases to review: rejected because accepted model labels should recover useful semantic classes when geometry disagrees.
 
 ## Decision: Apply Global Class Policy, Not Room-Specific Fixes
 
@@ -73,8 +73,8 @@
 
 ## Runtime Source-of-Truth Check: 2026-06-03
 
-**Decision**: A priority model gate bypass is required for the focused implementation. Existing runtime acceptance gates remain artifact metadata, not the active veto for priority labels.
+**Decision**: Priority model overrides must use the existing runtime acceptance gates. Integrated artifacts must render final labels over geo segment boundaries rather than point-level RandLA priority colors.
 
-**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. The hallway 5 artifact showed priority model labels can be present while integration still falls back because the old plausibility path vetoed them. Final fusion must now bypass acceptance/plausibility vetoes for `Door`, `Beam`, `Wall`, and `Window` labels and record the bypass in provenance.
+**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. The integration run must use those thresholds to decide whether model labels relabel whole geo segments, while avoiding model point-level boundaries in the fused visual artifact.
 
-**Alternatives considered**: A model-favoring loosened numeric gate was rejected because it would still leave threshold debate in a path that now has a class-authority policy.
+**Alternatives considered**: An unconditional model-priority bypass was rejected because it created blotchy integrated shapes and contradicted the geo-boundary rule.

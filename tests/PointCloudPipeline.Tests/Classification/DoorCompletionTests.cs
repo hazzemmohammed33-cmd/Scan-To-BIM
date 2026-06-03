@@ -1,7 +1,5 @@
-using System.Linq;
 using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
-using PointCloudEngine.Models;
 using Xunit;
 
 namespace PointCloudPipeline.Tests.Classification;
@@ -43,82 +41,6 @@ public sealed class DoorCompletionTests
             new[] { Classification(smallPatch, SegmentLabel.Door) });
 
         Assert.Empty(artifact.Candidates);
-    }
-
-    [Fact]
-    public void CompleteDoors_UsesModelDoorPointsInsideWallSegment()
-    {
-        SegmentFeatures wall = Feature(9, SegmentLabel.Wall, minX: 0f, maxX: 2f, minY: 0f, maxY: 0.12f, minZ: 0f, maxZ: 2.5f);
-        var cloud = new PointCloud(new List<Point3D>
-        {
-            new(0.20f, 0.04f, 0.05f),
-            new(0.95f, 0.05f, 0.05f),
-            new(0.95f, 0.05f, 2.05f),
-            new(0.20f, 0.04f, 2.05f)
-        });
-        int[] assignments = { 9, 9, 9, 9 };
-        var prediction = new RandLaScenePrediction
-        {
-            LabelSpace = "s3dis13",
-            PointCount = 4,
-            CheckpointArea = "Area_1",
-            CheckpointSnapshot = "snap-26001",
-            Predictions = new[]
-            {
-                new RandLaPointPrediction { PointIndex = 0, ClassId = 6, Confidence = 0.8f },
-                new RandLaPointPrediction { PointIndex = 1, ClassId = 6, Confidence = 0.8f },
-                new RandLaPointPrediction { PointIndex = 2, ClassId = 6, Confidence = 0.8f },
-                new RandLaPointPrediction { PointIndex = 3, ClassId = 6, Confidence = 0.8f }
-            }
-        };
-
-        DoorCompletionArtifact artifact = DoorCompletion.CompleteDoors(
-            new[] { wall },
-            new[] { Classification(wall, SegmentLabel.Wall, source: "randla", fusionOutcome: "learned_wall_priority_override") },
-            cloud,
-            assignments,
-            prediction);
-
-        DoorCompletionCandidate candidate = Assert.Single(artifact.Candidates);
-        Assert.Equal(9, candidate.SegmentIndex);
-        Assert.Equal("randla_point_priority", candidate.Source);
-        Assert.Equal("learned_wall_priority_override", candidate.FusionOutcome);
-        Assert.Equal(0.20f, candidate.CompletedExtent.MinX, precision: 3);
-        Assert.Equal(0.95f, candidate.CompletedExtent.MaxX, precision: 3);
-    }
-
-    [Fact]
-    public void CompleteDoors_SplitsSeparatedModelDoorPointClustersInOneWallSegment()
-    {
-        SegmentFeatures wall = Feature(9, SegmentLabel.Wall, minX: 0f, maxX: 4f, minY: 0f, maxY: 0.12f, minZ: 0f, maxZ: 2.5f);
-        List<Point3D> points = DoorGrid(0.20f, 0.90f)
-            .Concat(DoorGrid(2.20f, 2.95f))
-            .ToList();
-        var cloud = new PointCloud(points);
-        int[] assignments = Enumerable.Repeat(9, points.Count).ToArray();
-        var prediction = new RandLaScenePrediction
-        {
-            LabelSpace = "s3dis13",
-            PointCount = points.Count,
-            CheckpointArea = "Area_1",
-            CheckpointSnapshot = "snap-26001",
-            Predictions = Enumerable.Range(0, points.Count)
-                .Select(i => new RandLaPointPrediction { PointIndex = i, ClassId = 6, Confidence = 0.8f })
-                .ToArray()
-        };
-
-        DoorCompletionArtifact artifact = DoorCompletion.CompleteDoors(
-            new[] { wall },
-            new[] { Classification(wall, SegmentLabel.Wall, source: "randla", fusionOutcome: "learned_wall_priority_override") },
-            cloud,
-            assignments,
-            prediction);
-
-        Assert.Equal(2, artifact.Candidates.Count);
-        Assert.All(artifact.Candidates, candidate => Assert.Equal("randla_point_priority", candidate.Source));
-        Assert.Contains(artifact.Candidates, candidate => candidate.PointClusterIndex == 0);
-        Assert.Contains(artifact.Candidates, candidate => candidate.PointClusterIndex == 1);
-        Assert.DoesNotContain(artifact.Candidates, candidate => candidate.WidthM > 1.2f);
     }
 
     [Fact]
@@ -175,16 +97,4 @@ public sealed class DoorCompletionTests
         };
     }
 
-    private static IEnumerable<Point3D> DoorGrid(float minX, float maxX)
-    {
-        for (int xi = 0; xi <= 4; xi++)
-        {
-            float x = minX + (maxX - minX) * xi / 4f;
-            for (int zi = 0; zi <= 5; zi++)
-            {
-                float z = 0.05f + 2.0f * zi / 5f;
-                yield return new Point3D(x, 0.05f, z);
-            }
-        }
-    }
 }

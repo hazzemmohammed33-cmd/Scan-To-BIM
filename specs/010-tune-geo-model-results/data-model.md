@@ -19,7 +19,7 @@ Represents a label proposed by one source before final integration.
 
 ## Learned/Model Evidence
 
-Represents model evidence that may override or preserve final labels. For `Door`, `Beam`, `Wall`, and `Window`, the winning model label is authoritative even when the runtime acceptance gate marks the vote below threshold.
+Represents model evidence that may override or preserve final labels. For `Door`, `Beam`, `Wall`, and `Window`, the winning model label is authoritative only when the segment-level runtime acceptance gate passes.
 
 **Fields**
 
@@ -34,9 +34,9 @@ Represents model evidence that may override or preserve final labels. For `Door`
 
 **Validation Rules**
 
-- Existing runtime acceptance gates are retained as audit metadata.
-- For `Door`, `Beam`, `Wall`, and `Window`, acceptance-gate and geometry-plausibility failures must not veto the model label.
-- Geometry plausibility failures must be recorded in final provenance when bypassed by model-priority behavior.
+- Existing runtime acceptance gates define whether learned/model evidence may relabel a geo segment.
+- For `Door`, `Beam`, `Wall`, and `Window`, accepted model labels may override geometry labels for the same geo segment.
+- Geometry plausibility failures must be recorded in final provenance when an accepted model-priority label is retained.
 
 ## Conflict Resolution Policy
 
@@ -46,14 +46,14 @@ Represents the ordered global class rules used by final fusion.
 
 - `affected_label`: Door, Beam, Floor, Wall, or Window.
 - `preferred_source`: Learned/model, geometry, either source, or review.
-- `acceptance_gate`: Audit field for learned evidence; not a veto for priority model labels.
+- `acceptance_gate`: Source-of-truth threshold check for learned evidence.
 - `fallback_behavior`: Final behavior when preferred evidence is unavailable or below gate.
 - `provenance_outcome`: Final `FusionOutcome` value.
 
 **Validation Rules**
 
 - Policies are global for the affected labels and must not depend on room names or evidence-case IDs.
-- Door, beam, wall, and window model authority applies regardless of confidence, acceptance status, or geometry plausibility.
+- Door, beam, wall, and window model authority applies only to threshold-accepted segment votes.
 - Floor preservation accepts either source unless an explicit invalidation rule applies.
 - Occluded window behavior is completion-first when indentation or non-color boundary evidence suggests a wider span; otherwise it falls back to review.
 
@@ -79,9 +79,10 @@ Represents the final per-segment classification emitted by fusion.
 **Validation Rules**
 
 - Final output must explain why a source won, why fallback happened, or why review is required.
-- Final output must not silently demote a model wall, door, beam, or window to review.
+- Final output must not silently demote an accepted model wall, door, beam, or window to review.
 - Final output must not promote geometry-only false doors/windows when model evidence rejects or contradicts the geometry label.
 - Final output must preserve floor from either source unless an explicit invalidation rule applies.
+- Integrated semantic XYZ must render final classifications on geometry segment point sets; point-level model boundaries are model-mode inspection only.
 
 ## Evidence Case Anchor
 
@@ -114,6 +115,6 @@ Represents a final uncertain region needing reviewer attention.
 
 **Validation Rules**
 
-- Review is valid for unresolved conflict cases where model evidence does not provide an authoritative priority label.
+- Review is valid for unresolved conflict cases where model evidence does not provide a threshold-accepted authoritative priority label.
 - Review must include an actionable reason, such as `occluded_window_span_uncertain`.
-- Review must not override learned/model evidence for affected priority classes.
+- Review must not override threshold-accepted learned/model evidence for affected priority classes.

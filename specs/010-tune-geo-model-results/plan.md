@@ -5,7 +5,7 @@
 
 ## Summary
 
-This feature tunes final geo-model integration so learned/model evidence controls global class policy for doors, beams, walls, and windows regardless of confidence, runtime acceptance status, or geometry plausibility, while floor labels from either source are preserved. The implementation adjusts the deterministic C# final fusion stage, keeps acceptance/plausibility metadata for audit, and adds regression anchors for the observed Area 1 failures. The blind-covered window case is completion-first whenever indentation or non-color boundary evidence suggests a wider span, with review used only when boundary evidence is absent or unusable.
+This feature tunes final geo-model integration so learned/model evidence controls global class policy for doors, beams, walls, and windows only through threshold-accepted segment votes, while geo segmentation remains the source of integrated boundaries and floor labels from either source are preserved. The implementation adjusts the deterministic C# final fusion stage, keeps acceptance/plausibility metadata for audit, and adds regression anchors for the observed Area 1 failures. The blind-covered window case is completion-first whenever indentation or non-color boundary evidence suggests a wider span, with review used only when boundary evidence is absent or unusable.
 
 ## Technical Context
 
@@ -24,11 +24,11 @@ This feature tunes final geo-model integration so learned/model evidence control
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 - **Deterministic execution boundaries**: PASS. `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs` owns final label routing, conflict resolution, review fallback, and provenance. `PointCloudEngine/Classification/RandLaSegmentAggregator.cs` owns learned vote acceptance metadata. Tests in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs` validate the deterministic fusion behavior.
-- **Versioned handoff contracts**: PASS with required update. Final classification artifacts already expose source, outcome, learned evidence, geometry plausibility, fallback, and evidence summary fields. The feature must update the feature contract and canonical architecture for new or changed `FusionOutcome`, review reason, and model-priority gate-bypass behavior.
+- **Versioned handoff contracts**: PASS with required update. Final classification artifacts already expose source, outcome, learned evidence, geometry plausibility, fallback, and evidence summary fields. The feature must update the feature contract and canonical architecture for new or changed `FusionOutcome`, review reason, and threshold-gated segment model-priority behavior.
 - **Fail-fast quality gates**: PASS. Implementation must fail focused tests if source evidence, accepted-vote metadata, or expected fusion provenance is missing. Runtime prediction validation and segment-vote validation remain the upstream fail-fast guards.
 - **Canonical documentation**: REQUIRED. This changes final integration behavior and possibly thresholds/label-routing defaults, so `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated in the implementation change.
 - **Local/offline-safe operation**: PASS. Learned/model authority applies only when learned evidence is available and accepted. Geometry-only and learned-unavailable paths must remain explicit degraded/fallback behavior, not silently treated as accepted learned evidence.
-- **Runtime source-of-truth defaults**: PASS with required verification. Existing runtime acceptance gates remain source metadata, but no longer veto model-priority labels for doors, beams, walls, or windows.
+- **Runtime source-of-truth defaults**: PASS with required verification. Existing runtime acceptance gates are the source-of-truth thresholds for model-priority labels on doors, beams, walls, and windows.
 - **Analysis findings**: No `/speckit-analyze` findings exist yet because tasks are not generated at plan time. `/speckit-analyze` must run after `tasks.md` is created.
 
 ## Project Structure
@@ -82,7 +82,7 @@ plans/
 
 Research is captured in [research.md](./research.md). Key decisions:
 
-- Treat model labels for doors, beams, walls, and windows as authoritative over geometry; retain acceptance-gate and plausibility statuses only as audit metadata.
+- Treat model labels for doors, beams, walls, and windows as authoritative over geometry only after the segment vote passes configured RandLA coverage, vote, and confidence thresholds; retain plausibility status as audit metadata.
 - Apply source-preference behavior as global class policy, using EC-001 through EC-009 as regression anchors.
 - Implement policy in final fusion, not in the geometry classifier or learned worker.
 - Preserve floors from either source before they fall through to clutter.
@@ -111,9 +111,9 @@ Add failing focused tests before behavior changes for:
 
 Adjust `BuildFinalClassifications` so it:
 
-- applies model/learned votes globally for the affected classes regardless of existing runtime acceptance gate status
+- applies model/learned votes globally for the affected classes only when the existing runtime acceptance gate passes
 - routes geometry-only door and false-window candidates away from final door/window when accepted learned evidence disagrees or does not support them
-- keeps model doors, beams, walls, and windows from being demoted by geometry review/fallback
+- keeps threshold-accepted model doors, beams, walls, and windows from being demoted by geometry review/fallback
 - preserves floors from either source unless an explicit invalidation rule applies
 - records explicit source, `FusionOutcome`, `FallbackReason`, `GeometryPlausibilityStatus`, and `EvidenceSummary` values for policy decisions
 
@@ -130,7 +130,7 @@ Keep existing anchor-constrained completion behavior conservative:
 Update contracts, quickstart, and canonical architecture with:
 
 - class-policy precedence rules
-- accepted gate and optional loosened-gate decision path
+- configured RandLA coverage, vote, and confidence gates as the model-priority authority
 - final artifact provenance expectations
 - validation commands and evidence-case smoke guidance
 

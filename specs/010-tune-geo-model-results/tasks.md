@@ -183,7 +183,7 @@ Task: "Add occluded-window completion-first and review-fallback regression cover
 
 ### Validation Gates
 
-1. Model labels for doors, beams, walls, and windows bypass acceptance and geometry-plausibility vetoes.
+1. Model labels for doors, beams, walls, and windows relabel whole geo segments only after the configured coverage, vote, and confidence gates pass.
 2. Acceptance and geometry-plausibility status remain documented, regression-tested artifact metadata.
 3. Evidence cases are regression anchors, not room-specific runtime rules.
 4. Review-required output includes an actionable reason.
