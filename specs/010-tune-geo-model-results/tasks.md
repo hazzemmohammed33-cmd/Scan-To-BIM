@@ -1,0 +1,190 @@
+# Tasks: Tune Geo-Model Integration Results
+
+**Input**: Design documents from `/specs/010-tune-geo-model-results/`
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
+**Tests**: Included because FR-011 requires regression validation and the feature changes final fusion label routing.
+**Organization**: Tasks are grouped by user story so each story remains independently testable.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel when files do not conflict and dependencies are satisfied
+- **[Story]**: Which user story the task belongs to (`US1`, `US2`, `US3`, `US4`)
+- Every task includes an exact repository path
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Confirm active feature context and current fusion owners before editing.
+
+- [ ] T001 Verify `.specify/feature.json` points to `specs/010-tune-geo-model-results`.
+- [ ] T002 Inspect current learned vote acceptance and final fusion branches in `PointCloudEngine/Classification/RandLaSegmentAggregator.cs`, `PointCloudEngine/Classification/RandLaGeometryPlausibility.cs`, and `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T003 Inspect existing focused fusion coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T004 Confirm generated `.tmp/`, checkpoint binaries, TensorBoard logs, and `tmp/randla_official_reference/RandLA-Net` are not staged with `git status --short`.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Establish failing regression coverage and source-of-truth notes before policy changes.
+
+**CRITICAL**: No implementation task should begin until this phase is complete.
+
+- [ ] T005 Add geometry-only door false-positive regression tests for EC-001/EC-003/EC-007 behavior in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T006 Add accepted model door/beam/wall preservation regression tests for EC-001/EC-005/EC-006/EC-008 behavior in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T007 Add floor preservation and false geometry-window-over-model-wall regression tests for EC-004/EC-009 behavior in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T008 Add occluded-window review-first regression coverage for EC-002 behavior in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T009 Record current effective learned acceptance defaults and any relevant config/CLI precedence notes in `specs/010-tune-geo-model-results/research.md`.
+- [ ] T010 Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` and confirm new policy tests fail before implementation.
+- [ ] T011 Run `/speckit-analyze` after `tasks.md` exists and resolve or explicitly defer any HIGH/CRITICAL findings before implementation starts.
+
+**Checkpoint**: Tests and source-of-truth notes describe the desired global policy before runtime edits.
+
+---
+
+## Phase 3: User Story 1 - Prefer Reliable Model Classifications In Conflicts (Priority: P1) MVP
+
+**Goal**: Accepted model/learned decisions override conflicting geometry for doors, beams, walls, and windows as global class policy.
+
+**Independent Test**: Focused fusion tests show model-supported doors, beams, walls, and windows survive geometry misses, false positives, or review demotion while geometry-only false doors/windows are rejected.
+
+### Tests for User Story 1
+
+> **NOTE: These tests are added in Phase 2 and must fail before implementation.**
+
+- [ ] T012 [US1] Run the US1 subset of `SegmentClassificationStageFusionTests` in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs` and capture the failing outcomes.
+
+### Implementation for User Story 1
+
+- [ ] T013 [US1] Implement global door conflict routing in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T014 [US1] Implement accepted model beam authority and geometry-only beam review behavior in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T015 [US1] Implement accepted model wall-over-review behavior in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T016 [US1] Implement model wall/window precedence so geometry-only false windows do not override accepted model wall evidence in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T017 [US1] Ensure policy decisions populate clear `Source`, `FusionOutcome`, `FallbackReason`, `GeometryPlausibilityStatus`, and `EvidenceSummary` values in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T018 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` and confirm US1 regressions pass.
+
+**Checkpoint**: User Story 1 is independently functional and testable as the MVP.
+
+---
+
+## Phase 4: User Story 2 - Preserve Elements Found By Either Reliable Source (Priority: P2)
+
+**Goal**: Valid floors and model-detected doors/beams/windows remain visible in integration instead of falling to clutter or review.
+
+**Independent Test**: Focused fusion tests preserve floor from either source and keep accepted model-detected elements when geometry misses them.
+
+### Implementation for User Story 2
+
+- [ ] T019 [US2] Implement floor preservation from accepted model or geometry source in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T020 [US2] Verify model-detected door and beam preservation still works after floor routing changes in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+- [ ] T021 [US2] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` and confirm US2 regressions pass.
+
+**Checkpoint**: User Story 2 is independently functional and does not regress US1.
+
+---
+
+## Phase 5: User Story 3 - Handle Occluded Windows Without Color-Only Dependence (Priority: P3)
+
+**Goal**: Blind-covered window spans are review-first unless strong non-color boundary evidence supports completion.
+
+**Independent Test**: Focused tests keep uncertain occluded spans as `ReviewRequired` with an occlusion reason and allow completion only for strong boundary-supported candidates.
+
+### Implementation for User Story 3
+
+- [ ] T022 [US3] Review existing anchor-constrained window completion guards in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T023 [US3] Implement review-first fallback for uncertain occluded window spans in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T024 [US3] Ensure occluded-window review and completion paths write distinct provenance in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`.
+- [ ] T025 [US3] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` and confirm US3 regressions pass.
+
+**Checkpoint**: User Story 3 handles EC-002 conservatively without weakening window false-positive guards.
+
+---
+
+## Phase 6: User Story 4 - Plan Fixes From Lowest Risk To Highest Risk (Priority: P4)
+
+**Goal**: Keep implementation sequencing and validation ordered from low-risk global conflict policy to exploratory occluded-window behavior.
+
+**Independent Test**: Task order and validation artifacts show conflict routing and preservation are implemented before occluded-window completion/review work.
+
+### Implementation for User Story 4
+
+- [ ] T026 [US4] Update `specs/010-tune-geo-model-results/contracts/geo-model-integration-policy-contract.md` with final `FusionOutcome`, fallback, and review reason names from implementation.
+- [ ] T027 [US4] Update `specs/010-tune-geo-model-results/quickstart.md` with final focused test commands, optional smoke command, and expected provenance checks.
+- [ ] T028 [US4] Update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` with final class-policy precedence, acceptance-gate behavior, review-first occluded window behavior, and artifact provenance.
+
+**Checkpoint**: Documentation and analysis gates are ready before implementation proceeds.
+
+---
+
+## Phase 7: Polish & Cross-Cutting Concerns
+
+**Purpose**: Final validation, optional evidence smoke, and git hygiene.
+
+- [ ] T029 Run `dotnet build .\PipelineRunner\PipelineRunner.csproj` from the repository root.
+- [ ] T030 Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` from the repository root.
+- [ ] T031 Optional: run `.\execution\run_classification_modes.ps1 -Area Area_1 -Rooms conferenceRoom_1,conferenceRoom_2,hallway_1,hallway_2,hallway_4,hallway_5,office_1,office_10` when local Area 1 data and learned worker are available.
+- [ ] T032 If T031 is run, record observed EC-001 through EC-009 outcomes and generated artifact locations in `specs/010-tune-geo-model-results/quickstart.md`.
+- [ ] T033 Reconcile any default-affecting change against runtime code defaults, checked-in config, CLI examples, `specs/010-tune-geo-model-results/contracts/geo-model-integration-policy-contract.md`, and generated artifact reports.
+- [ ] T034 Confirm generated `.tmp/`, checkpoint binaries, TensorBoard logs, `tmp/randla_official_reference/RandLA-Net`, and unrelated user changes are not staged with `git status --short`.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies.
+- **Foundational (Phase 2)**: Depends on Setup and blocks implementation.
+- **US1 (Phase 3)**: Depends on Foundational and is the MVP.
+- **US2 (Phase 4)**: Depends on US1 conflict routing.
+- **US3 (Phase 5)**: Depends on US1 window/wall precedence and existing anchor completion behavior.
+- **US4 (Phase 6)**: Depends on final or planned outcome names from US1 through US3.
+- **Polish (Phase 7)**: Depends on desired user stories being complete.
+
+### User Story Dependencies
+
+- **US1**: Required first; fixes the highest-frequency model-over-geometry conflict pattern.
+- **US2**: Builds on US1 and preserves valid elements from either reliable source.
+- **US3**: Runs after lower-risk class policy because occluded-window completion is more exploratory.
+- **US4**: Tracks sequencing, documentation, and analysis gates.
+
+### Parallel Opportunities
+
+- Documentation tasks T026 and T027 can run in parallel after final outcome names are stable.
+- T029 and T030 are independent validation commands after implementation stabilizes.
+
+---
+
+## Parallel Example: Foundational Tests
+
+```text
+Task: "Add geometry-only door false-positive regression tests in tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs"
+Task: "Add accepted model door/beam/wall preservation regression tests in tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs"
+Task: "Add floor preservation and false window regression tests in tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs"
+Task: "Add occluded-window review-first regression coverage in tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs"
+```
+
+## Implementation Strategy
+
+### MVP First (US1 Only)
+
+1. Complete setup and failing source-policy tests.
+2. Implement global model-over-geometry conflict routing.
+3. Validate focused fusion tests for US1.
+4. Stop and inspect final provenance before adding preservation or occluded-window behavior.
+
+### Incremental Delivery
+
+1. Fix repeated door/beam/wall/window conflicts.
+2. Preserve floors and model-detected elements from either reliable source.
+3. Add review-first occluded-window behavior.
+4. Update contracts, quickstart, and canonical architecture.
+5. Run build, focused tests, optional evidence smoke, and `/speckit-analyze`.
+
+### Validation Gates
+
+1. Existing runtime acceptance gate is the first model authority.
+2. Any loosened model-favoring gate is class-limited, documented, and regression-tested.
+3. Evidence cases are regression anchors, not room-specific runtime rules.
+4. Review-required output includes an actionable reason.
+5. Geometry-only and learned-unavailable fallback remain explicit.

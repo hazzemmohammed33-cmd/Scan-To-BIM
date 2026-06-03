@@ -85,6 +85,6 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/009-window-anchor-completion/plan.md`
+Current Spec Kit plan: `specs/010-tune-geo-model-results/plan.md`
 <!-- SPECKIT END -->
 
