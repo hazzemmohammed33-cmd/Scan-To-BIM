@@ -1,0 +1,199 @@
+# 9. Implementation Highlights
+
+## 9.1 Overview
+
+This chapter highlights the most important implementation elements of the
+project. Its purpose is not to repeat the full architectural or pipeline
+chapters, but to show where the project's practical engineering value is
+concentrated. In the current repository, that value appears most clearly in the
+pipeline orchestration layer, the stage-oriented execution model, the
+deterministic classification engine, the bounded learned-model integration
+boundary, the artifact system, and the API wrapper that makes the workflow more
+usable.
+
+Taken together, these elements show that the project is not just a collection
+of experiments. It is an organized platform prototype whose components were
+implemented with traceability, extensibility, and reviewability in mind.
+
+## 9.2 Pipeline Orchestration and Execution Flow
+
+One of the strongest implementation decisions in the project is the use of a
+formal pipeline runner rather than a set of disconnected scripts. The active
+entry point in `PipelineRunner/Program.cs` constructs the end-to-end execution
+flow, reads configuration, selects the working mode, and runs the configured
+stages in order.
+
+This matters for three reasons. First, it makes the runtime behavior explicit.
+Second, it allows the project to expose a repeatable engineering workflow
+instead of a one-off research demo. Third, it makes documentation and testing
+far easier because each stage has a defined place in the overall sequence.
+
+The runner also produces execution summaries and artifact outputs that support
+review. This is a practical implementation strength because point-cloud systems
+are difficult to trust when they provide only a final label result with no
+intermediate evidence.
+
+## 9.3 Stage-Oriented Design in the Engine
+
+The core project logic is concentrated in `PointCloudEngine`, where the
+pipeline is expressed as a series of reusable stages. This stage-oriented
+design is one of the clearest signs of engineering maturity in the repository.
+Instead of hiding all behavior inside one large procedure, the system separates
+major concerns such as preprocessing, segmentation, feature extraction, and
+semantic classification.
+
+This separation creates several practical advantages:
+
+- each stage can be reasoned about independently
+- stage outputs can be inspected and validated
+- future stages can be inserted without rewriting the whole system
+- the pipeline can degrade more gracefully when one optional capability is
+  unavailable
+
+In documentation terms, this design also makes the project easier to explain.
+The software structure mirrors the conceptual scan-to-BIM workflow rather than
+forcing the reader to reconstruct it from mixed code paths.
+
+## 9.4 Geometric Segmentation and Feature Extraction
+
+Another important implementation highlight is the geometric backbone used before
+semantic labeling. The project does not attempt to classify raw scenes
+immediately. Instead, it computes the intermediate structure needed for more
+credible reasoning: density reduction, normal estimation, optional noise
+filtering, region-growing segmentation, and segment-level shape descriptors.
+
+This is an important technical choice because semantic interpretation quality
+depends strongly on the quality of these earlier stages. By building and
+preserving this geometric backbone, the project improves interpretability and
+reduces dependence on opaque end-to-end behavior.
+
+The PCA feature layer is especially important in this design. It gives the
+classifier access to shape evidence such as orientation, elongation,
+compactness, and planarity-like behavior at the segment level. This creates a
+practical bridge between raw geometry and semantic categories.
+
+## 9.5 Rule-Based Semantic Engine
+
+The most distinctive implementation element in the project is the deterministic
+semantic reasoning path centered around the rule-based classifier. In practical
+terms, this is where the system translates segment geometry into architectural
+and review-oriented labels.
+
+The value of this implementation is not only that it assigns classes. Its
+stronger value is that it does so through explicit criteria that can be revised,
+inspected, and justified. This is especially important in a graduation project
+context because it demonstrates understanding of the problem rather than mere
+reuse of a model output.
+
+The rule-based path is also where the system handles difficult semantic cases
+more carefully. Categories such as windows, doors, finish surfaces, and
+potential HVAC-related segments require more than a single threshold check. The
+implemented logic therefore uses geometric context, orientation reasoning,
+relative placement, and cautious fallback behavior rather than forcing every
+segment into a confident category.
+
+## 9.6 Bounded Learned-Model Integration
+
+The project also includes an important implementation boundary for learned
+semantic assistance. Instead of embedding a deep model directly into the
+deterministic core, the system treats scene-level learned inference as an
+external evidence source that must satisfy explicit contracts before it can
+affect the result.
+
+This behavior is reflected in the scene-bundle export and the later aggregation
+of learned evidence back into segment-level reasoning. In the current
+implementation, learned evidence is useful when it strengthens or clarifies the
+semantic interpretation of segments, but it is not allowed to bypass geometry
+entirely. This is one of the most important design safeguards in the project.
+
+Implementation-wise, this brings several strengths:
+
+- learned integration remains optional rather than mandatory
+- the pipeline still functions when the learned path is unavailable
+- geometry plausibility can reject weak learned suggestions
+- provenance can record which decisions were reinforced, changed, or deferred
+
+This makes the learned boundary practical and reviewable, which is a better fit
+for the project scope than an uncontrolled black-box dependency.
+
+## 9.7 Artifact and Provenance Outputs
+
+The project's artifact system is one of its strongest practical differentiators.
+Intermediate and final outputs are not treated as disposable by-products.
+Instead, they are preserved as engineering evidence. This includes filtered
+clouds, semantic XYZ outputs, summaries, learned scene bundles, and other
+review-supporting files that make pipeline behavior visible.
+
+This implementation choice matters for both development and final evaluation.
+During development, artifacts made it easier to inspect segmentation behavior,
+understand semantic disagreements, and refine the rule system. During
+documentation and presentation preparation, the same artifacts became valuable
+evidence that the system is traceable and not merely theoretical.
+
+In a project like this, reviewability is a real product feature. The artifact
+system therefore contributes to usability, debugging, testing, and technical
+communication at the same time.
+
+## 9.8 Configuration and Runtime Flexibility
+
+Another implementation strength is the use of explicit configuration rather
+than hard-coded assumptions. The runner and engine expose settings for stages,
+thresholds, export behavior, learned-model toggles, and runtime choices. This
+allows the same codebase to support experimentation, debugging, and more stable
+demonstration runs without constant source-code edits.
+
+This also supports reproducibility. When behavior changes, it is easier to
+identify whether the change came from configuration, data, or implementation.
+That distinction is important in a pipeline whose outputs can vary with density,
+segmentation thresholds, and learned-evidence availability.
+
+## 9.9 API Wrapper and Operational Surface
+
+The inclusion of `PointCloudPipeline.Api` is another important implementation
+highlight because it shows that the project was not developed only as a local
+algorithmic experiment. The API layer provides a cleaner operational surface for
+job submission, status checking, and controlled execution.
+
+Even though the current branch does not present a full end-user product UI, the
+API still adds real usability value:
+
+- it separates execution concerns from direct code editing
+- it creates a path for future integration with external tools
+- it supports cleaner demonstration of system operation
+- it reflects a more realistic platform-oriented architecture
+
+Security and runtime controls such as API-key handling and rate limiting also
+show that the team considered basic operational discipline, not only algorithmic
+correctness.
+
+## 9.10 Extensibility Toward BIM and HVAC Paths
+
+A final implementation highlight is that the codebase was written with future
+extension in mind. Even where some goals were not fully completed, the current
+structure preserves extension points rather than blocking them. This is visible
+in the label system, the classification contracts, the artifact flow, the
+learned-model boundary, and the modular stage design.
+
+This is particularly important for two future directions:
+
+- expansion toward more complete HVAC or MEP reasoning
+- stronger downstream BIM handoff and model-authoring integration
+
+The current branch should therefore be understood as a strong implemented
+foundation that can support broader future work, not as an isolated prototype
+that would need to be rebuilt from scratch.
+
+## 9.11 Summary
+
+In summary, the key implementation highlights of the project are the structured
+pipeline runner, the stage-oriented engine design, the geometric segmentation
+backbone, the deterministic semantic classifier, the bounded learned-model
+integration path, the artifact and provenance system, the configurable runtime,
+and the API wrapper. These elements show that the project delivers meaningful
+engineering work even where the final scope was refined.
+
+Most importantly, these implementation choices align with the central values of
+the project: explainability, reviewability, modularity, and disciplined scope
+control. They are a major reason the final result can be presented as a strong
+scan-to-BIM platform prototype rather than as an unfinished collection of
+experiments.
