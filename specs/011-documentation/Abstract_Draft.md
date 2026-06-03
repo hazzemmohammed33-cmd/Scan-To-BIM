@@ -10,24 +10,30 @@ architectural semantic-processing core. The implemented system is built around a
 deterministic C# pipeline that performs point-cloud ingestion, density
 reduction, scan-quality preflight checks, normal estimation, optional noise
 filtering, region-growing segmentation, and segment-level feature extraction.
-Semantic interpretation is then performed through an explicit rule-based
-classifier, with optional scene-level learned evidence integrated through a
-bounded RandLA-assisted path. Rather than treating deep learning as an
-uncontrolled end-to-end replacement for geometric reasoning, the project uses
-learned predictions as supportive evidence subject to aggregation, plausibility
-checks, fallback behavior, and provenance-aware output handling. The system
-therefore emphasizes explainability, traceability, and reviewability in
-addition to semantic output generation. The final result is not presented as a
-fully productionized BIM authoring solution or a completed HVAC automation
-pipeline. Instead, it is a research-driven platform prototype that establishes
-a strong preprocessing, segmentation, and semantic-classification backbone
-while preserving clear extension paths toward HVAC/MEP interpretation, broader
-benchmarking, and downstream BIM handoff. This combination of implemented
-engineering, disciplined scope refinement, and full process documentation forms
-the main contribution of the project.
+Semantic interpretation is then performed through a hybrid strategy that
+combines explicit rule-based geometric reasoning with scene-level learned
+predictions from RandLA-Net (Random Sampling and Local Feature Aggregation for
+large-scale point clouds), which is a deep learning model for semantic
+segmentation of large-scale point clouds. Rather than replacing geometric reasoning with a
+black-box model, the workflow aggregates learned predictions back to segments
+and evaluates them through confidence checks, geometric consistency, fallback
+logic, and provenance-aware decision handling. This makes the system easier to
+understand, verify, and inspect, instead of producing labels that cannot be
+easily explained. In its final phase, the project also
+introduced a desktop studio interface for scan import, local preview,
+processing orchestration, artifact review, and export access, together with an
+initial IFC handoff stage that generates `building.ifc` and `bim_handoff.json`
+artifacts for selected high-confidence architectural elements. The resulting
+system provides a coherent scan-to-BIM platform prototype that links geometric
+processing, semantic interpretation, user-facing workflow interaction, and
+early-stage BIM handoff within one traceable pipeline. The main contribution of
+the project is therefore the design and implementation of a research-driven,
+reviewable, and extensible workflow that transforms raw indoor point clouds
+into structured architectural information suitable for further BIM-oriented
+refinement and downstream integration.
 
 ## Keywords
 
-Scan-to-BIM, point cloud processing, semantic segmentation, geometric
-classification, RandLA-Net, indoor scene understanding, building information
-modeling, point-cloud pipeline
+Scan-to-BIM, point cloud segmentation, semantic classification, indoor point
+clouds, building information modeling, IFC export, rule-based geometric
+reasoning, hybrid semantic segmentation, RandLA-Net, BIMNet

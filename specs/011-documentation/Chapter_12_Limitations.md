@@ -227,3 +227,17 @@ not weaken its central contribution. The project remains a strong prototype
 foundation for scan-to-BIM processing and semantic interpretation. Its limits
 simply indicate where future work must continue if the broader original vision
 is to be fully realized.
+
+## 12.13 Final-Phase Addendum
+
+Two clarifications are important so that the limitations chapter stays accurate.
+First, the project is no longer limited to CLI and API surfaces only. A real
+studio application interface now exists, but it should still be described as an
+evolving product layer rather than a fully polished commercial-grade user
+experience.
+
+Second, downstream BIM handoff is no longer purely conceptual. An initial IFC
+export path now exists and produces `bim_handoff.json` and `building.ifc`.
+However, this does not remove the core limitation discussed in this chapter:
+the current export is still an early handoff layer rather than a fully mature,
+richly reconstructed, broad-coverage BIM authoring solution.

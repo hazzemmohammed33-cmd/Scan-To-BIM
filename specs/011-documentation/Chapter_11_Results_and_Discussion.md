@@ -284,3 +284,19 @@ scan-processing and semantic-classification platform prototype rather than as a
 fully closed industrial BIM product. Within that scope, however, the project is
 technically credible, well-structured, and clearly distinguishable by the
 quality of both its engineering process and its final semantic workflow.
+
+## 11.13 Final-Phase Addendum
+
+The final discussion should also recognize two concrete late outcomes that were
+not emphasized enough in the earlier draft. The first is the delivery of a real
+studio application interface. This matters because it gives the system a usable
+workflow surface for preview, processing, review, and export access rather than
+limiting the project to developer-oriented CLI or API operation.
+
+The second is the delivery of an initial IFC handoff layer. The project now
+produces `bim_handoff.json` and `building.ifc` artifacts for selected
+high-confidence architectural classes. This should not be overstated as full
+BIM productionization, but it should absolutely be counted as a delivered
+result. Together, these additions strengthen the final project by showing that
+the work progressed beyond backend semantics into both application interaction
+and downstream BIM artifact publication.

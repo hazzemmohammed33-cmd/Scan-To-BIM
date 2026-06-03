@@ -295,3 +295,16 @@ the backbone of the workflow, learned evidence is integrated in a bounded and
 reviewable manner, and the output artifacts preserve both semantic results and
 their decision context. This makes the final implemented pipeline one of the
 strongest and most defensible contributions of the entire project.
+
+## 7.14 Final-Phase Addendum
+
+The final phase of the project extended this pipeline beyond internal semantic
+processing alone. The same workflow is now surfaced through a real desktop
+studio interface for scan import, local preview, processing orchestration,
+artifact review, and export-oriented interaction.
+
+In addition, the pipeline now includes an initial IFC handoff path. This path
+publishes `bim_handoff.json` metadata and a `building.ifc` artifact for
+selected high-confidence architectural categories. It should be described as a
+real delivered BIM handoff baseline, while still being presented honestly as an
+initial v1 export layer rather than a fully mature BIM authoring solution.

@@ -263,3 +263,16 @@ strong and well-structured foundation for a more complete scan-to-BIM platform.
 Its future work is credible precisely because the current implementation has
 already established the core processing, semantic, and architectural patterns
 needed for that next stage.
+
+## 13.13 Final-Phase Addendum
+
+Because the project now includes a studio application and an initial IFC export
+path, the future-work discussion should be framed as refinement and deepening
+rather than as greenfield creation in those areas.
+
+For the product layer, future work should focus on maturing the existing studio
+experience through stronger job management, richer artifact browsing, clearer
+review flows, and tighter export feedback. For BIM handoff, future work should
+focus on expanding beyond the current v1 export subset toward broader category
+coverage, richer geometry reconstruction, stronger downstream import validation,
+and deeper Revit-native authoring integration where appropriate.

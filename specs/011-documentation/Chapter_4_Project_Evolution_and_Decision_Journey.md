@@ -149,7 +149,44 @@ behavior, especially around window interpretation and completion logic, showing
 that later work concentrated on improving semantic precision in a narrower but
 more stable architectural scope.
 
-### 4.3.4 Documentation as a Final Engineering Phase
+### 4.3.4 Final Product and IFC Handoff Phase
+
+The late phase of the project added an important layer that was not captured by
+the earlier documentation focus alone. The latest remote state of
+`009-window-anchor-completion` introduced a real application surface through
+`ScanToBim.Studio.Desktop` and `ScanToBim.Studio.Ui`. This work moved the
+project beyond a CLI-and-API-only workflow by adding a WPF/WebView2-hosted
+desktop shell and a React/TypeScript interface for scan import, local XYZ
+preview, API-backed processing, artifact browsing, review screens, mapping
+views, and export-oriented interaction.
+
+This phase is important because it changes how the final deliverable should be
+described. The project no longer ends only at backend pipeline execution. It
+also includes a user-facing studio interface that demonstrates how the pipeline
+can be operated and inspected in a more platform-like way. At the same time,
+the interface should still be described honestly: some screens remain more
+refined than others, and the Revit bridge view is still a visual or workflow
+boundary rather than a finished native authoring plugin.
+
+The branch `010-ifc-export` then extended this final phase by implementing an
+initial downstream BIM handoff path. This branch added a real `BimExportStage`,
+an IFC STEP writer, and structured handoff artifact generation. Instead of
+leaving export as a conceptual placeholder, the pipeline now produces
+`building.ifc` and `bim_handoff.json` artifacts for selected high-confidence
+architectural classes such as walls, floors, ceilings, and columns. These
+artifacts are also surfaced through the API and connected into the studio
+export flow.
+
+This work should be framed as a major final-phase achievement, but with careful
+scope wording. It is accurate to say that the project now includes an
+implemented desktop interface and an initial IFC handoff layer. It would be
+less accurate to say that it already delivers full Revit-native authoring or
+fully mature BIM reconstruction for all semantic classes. The correct
+interpretation is that the project ended with a stronger product layer and a
+working BIM export baseline, both of which still benefit from further
+refinement.
+
+### 4.3.5 Documentation as a Final Engineering Phase
 
 The branch `011-Documentation` is not merely an administrative branch. It marks
 the point where the team began consolidating the technical, research, and
@@ -184,13 +221,22 @@ modeling path. Presenting HVAC honestly as an investigated but not fully
 finalized direction is therefore more accurate and more academically credible
 than overstating it as a completed subsystem.
 
-A similar refinement occurred for BIM handoff. The project architecture and
-planning artifacts include clear interest in IFC, Revit, and downstream export
-contracts, but the strongest implemented and demonstrable contribution of the
-current branch lies earlier in the pipeline: preprocessing, segmentation,
+A similar refinement occurred for BIM handoff. The later branches did implement
+an initial IFC export path and connected it to the application and API
+surfaces, which is an important completed step. However, the strongest and most
+mature contribution of the project still lies in the broader processing chain:
+preprocessing, segmentation, semantic interpretation, fusion, reviewable
+artifacts, and then a first BIM handoff layer built on top of that core. The
 semantic interpretation, fusion, and reviewable artifacts. The team’s final
 scope therefore centers on a scan-processing and semantic-classification
 platform rather than on claiming a finished production BIM authoring solution.
+
+More precisely, the final project should now be described as a scan-processing
+and semantic-classification platform that also includes a real desktop studio
+interface and an initial IFC handoff layer. What remains unfinished is not BIM
+handoff in general, but the deeper refinement required for broader class
+coverage, richer geometric reconstruction, and more mature downstream
+authoring behavior.
 
 This scope reduction should not be read as a loss of value. Instead, it reflects
 responsible engineering judgment. The team chose to deliver a smaller but

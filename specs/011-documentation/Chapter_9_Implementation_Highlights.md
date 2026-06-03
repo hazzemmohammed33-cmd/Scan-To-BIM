@@ -197,3 +197,19 @@ the project: explainability, reviewability, modularity, and disciplined scope
 control. They are a major reason the final result can be presented as a strong
 scan-to-BIM platform prototype rather than as an unfinished collection of
 experiments.
+
+## 9.12 Final-Phase Addendum
+
+Two late implementation results deserve explicit emphasis in the final
+documentation. The first is the studio application layer built through
+`ScanToBim.Studio.Desktop` and `ScanToBim.Studio.Ui`. This gives the project a
+real operator-facing interface for scan preview, processing, artifact review,
+mapping, and export-oriented workflow interaction.
+
+The second is the IFC handoff implementation introduced in
+`010-ifc-export`. The repository now contains an actual `BimExportStage`,
+handoff metadata generation, and an IFC STEP writer that produces
+`building.ifc`. This should be described as a delivered implementation result,
+while also noting that the current export remains an initial, confidence-gated,
+geometry-approximate v1 path rather than a fully mature BIM reconstruction
+solution.

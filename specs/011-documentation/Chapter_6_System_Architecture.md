@@ -8,11 +8,12 @@ extension path. Rather than treating the system as a monolithic application, the
 project was organized around clear responsibilities: point-cloud ingestion and
 geometric processing in C#, optional learned semantic inference through a local
 Python boundary, structured runtime orchestration through a command-line entry
-point, and a lightweight API wrapper for job-style execution. This separation of
+point, a lightweight API wrapper for job-style execution, and a desktop studio
+interface for operator-facing workflow control. This separation of
 responsibilities is one of the most important architectural strengths of the
-project because it supports traceability, fallback behavior, and future
-extension without requiring the whole pipeline to be rewritten whenever one
-experimental path changes.
+project because it supports traceability, fallback behavior, product-layer
+growth, and future extension without requiring the whole pipeline to be
+rewritten whenever one experimental path changes.
 
 At a high level, the system starts from raw point-cloud input and passes it
 through a sequence of processing stages: reading, density reduction, preflight
@@ -109,7 +110,31 @@ present the project as a platform rather than a single executable. It shows that
 the underlying point-cloud engine can be surfaced through more than one
 interface and that its outputs are intended to be consumed in a structured way.
 
-### 6.2.4 Python ML Boundary
+### 6.2.4 Scan-to-BIM Studio Application Layer
+
+The final project architecture also includes a user-facing studio layer built
+from two coordinated components: `ScanToBim.Studio.Desktop` and
+`ScanToBim.Studio.Ui`. The desktop project is a WPF/WebView2 host, while the UI
+project is a React/TypeScript/Vite front end loaded into that host. Together,
+they provide a practical operator surface over the same backend pipeline and
+artifact ecosystem.
+
+Architecturally, this layer does not replace the CLI or API. Instead, it sits
+above them. The studio uses local XYZ preview for immediate visual interaction,
+calls the API for processing jobs, polls job status, and loads generated
+artifacts such as segmented previews, semantic outputs, and later export
+artifacts. This makes the application layer a consumer of the platform rather
+than a separate processing engine.
+
+This addition is important because it changes how the final system should be
+understood. The project is no longer only a backend workflow exposed through
+developer-oriented surfaces. It also includes a real desktop application shell
+for import, processing, review, mapping, and export-oriented interaction.
+However, the studio should still be described accurately as an evolving product
+layer: some views are fully connected to backend behavior, while others remain
+boundary or mock-oriented screens for future deeper integration.
+
+### 6.2.5 Python ML Boundary
 
 The `ml/` area of the repository forms the project’s experimental and auxiliary
 machine-learning boundary. Architecturally, this boundary is intentionally
@@ -132,7 +157,7 @@ The Python boundary therefore represents controlled experimentation rather than
 architectural dependence. It is a supporting subsystem, not the owner of the
 whole project.
 
-### 6.2.5 Configuration and Artifact Layers
+### 6.2.6 Configuration and Artifact Layers
 
 The architecture is also supported by two important cross-cutting layers:
 configuration and artifacts.
@@ -146,10 +171,11 @@ are explicit in configuration rather than hidden in code.
 The artifact layer is equally important. The system does not only compute
 results internally; it emits multiple forms of reviewer-facing output such as
 reduced clouds, semantic XYZ files, scene bundles, classification CSV files,
-JSON summaries, and preflight or provenance reports. Architecturally, this means
-the pipeline is designed for inspection and traceability, not only for silent
-batch processing. In a project where explainability matters, this is a major
-strength.
+JSON summaries, preflight or provenance reports, and in the final phase an
+initial BIM handoff package composed of `bim_handoff.json` and `building.ifc`.
+Architecturally, this means the pipeline is designed for inspection and
+traceability, not only for silent batch processing. In a project where
+explainability matters, this is a major strength.
 
 ## 6.3 Active Runtime Flow
 
@@ -170,13 +196,20 @@ coordinates into a representation that supports geometry-aware reasoning.
 Region-growing segmentation then groups points into coherent segment candidates,
 and PCA feature extraction computes descriptors over those segments.
 
-The final stage in the active flow is segment classification. Architecturally,
+The next stage in the active flow is segment classification. Architecturally,
 this stage is especially significant because it shows how deterministic and
 learned processing coexist. The system can run in geometry-only mode,
 model-oriented inspection mode, or integrated mode, where learned RandLA
 evidence is exported, invoked at scene level, reattached to reduced-scene point
 assignments, aggregated onto segments, checked for plausibility, and either
 accepted or rejected in favor of deterministic fallback.
+
+After semantic interpretation, the final architecture can also execute a BIM
+handoff stage when the export mode includes IFC. This stage converts selected
+high-confidence semantic segments into export candidates, writes a structured
+handoff JSON artifact, and generates an IFC4 STEP model for the currently
+supported architectural categories. In parallel, the API and studio layers can
+surface these outputs back to the user for download or inspection.
 
 This runtime arrangement is what turns the repository into a coherent pipeline
 rather than a collection of experiments. Each stage consumes the output of the
@@ -223,7 +256,9 @@ outputs, while feature extraction creates structured segment-level descriptors.
 When learned inference is active, a scene bundle is exported as an explicit
 intermediate artifact for the local worker. The worker response is then folded
 back into the pipeline and ultimately represented in classification and semantic
-output files.
+output files. When BIM export is enabled, those semantic results also feed a
+later handoff layer that emits `bim_handoff.json` and `building.ifc`, which can
+then be served by the API and consumed by the studio interface.
 
 This artifact-oriented architecture has two benefits. First, it improves
 debuggability because the team can inspect the state of the pipeline at
@@ -251,35 +286,45 @@ fallback-aware, the pipeline can continue operating meaningfully even when the
 model path fails or is disabled.
 
 Fourth, the architecture is future-extensible. Although HVAC completion,
-production BIM handoff, and more advanced user-facing interfaces are not fully
+fuller BIM handoff maturity, and deeper product-layer refinement are not fully
 finalized in the active branch, the system is already organized in a way that
-leaves room for these additions. Configuration layers, artifact schemas, and
-modular stage boundaries all make future extension more practical than it would
-be in a tightly coupled design.
+leaves room for these additions. Configuration layers, artifact schemas,
+modular stage boundaries, and the separation between engine, API, and studio
+surfaces all make future extension more practical than it would be in a tightly
+coupled design.
 
 ## 6.7 Architectural Limitations
 
 The architecture also has limitations, and these should be stated clearly.
 
 The current system is strongest as a processing and semantic interpretation
-platform rather than as a full end-user product. The presence of a CLI and a
-lightweight API does not yet amount to a polished production interface. In
-addition, while learned-model integration is architecturally well-bounded, it
-still introduces environment complexity and runtime dependencies that require
-careful configuration and validation.
+platform with an evolving application surface rather than as a fully finished
+commercial product. The presence of a CLI, API, and desktop studio shows real
+productization progress, but the interface layer is still maturing and some
+screens remain workflow or mock boundaries rather than deeply integrated final
+tools. In addition, while learned-model integration is architecturally
+well-bounded, it still introduces environment complexity and runtime
+dependencies that require careful configuration and validation.
 
-Similarly, the architecture contains scaffolding and planning traces for HVAC,
-IFC, and Revit-oriented workflows, but the active final branch is not yet a
-fully completed end-to-end BIM authoring system. In other words, the
-architecture is rich and forward-looking, but the strongest delivered path in
-the current project remains the scan-processing, segmentation, semantic
-classification, and review-artifact workflow.
+Similarly, the architecture now includes a real initial IFC export path, but it
+is not yet a fully completed end-to-end BIM authoring system. The IFC layer is
+best understood as a first handoff implementation built on semantic segments,
+not as the final stage of mature object reconstruction across every class. In
+other words, the architecture is rich and forward-looking, and the strongest
+delivered path in the current project remains the scan-processing,
+segmentation, semantic classification, review-artifact workflow, studio
+operation layer, and initial IFC handoff.
 
 ## 6.8 Summary
 
-In summary, the final system architecture combines a deterministic C# point
-cloud-processing engine, a command-line orchestration layer, a lightweight API
-surface, a bounded Python learned-model lane, and a strong artifact-oriented
+In summary, the final system architecture combines a deterministic C#
+point-cloud-processing engine, a command-line orchestration layer, a
+lightweight API surface, a desktop studio application layer, a bounded Python
+learned-model lane, an initial IFC handoff stage, and a strong artifact-
+oriented review flow. This structure reflects the teamâ€™s broader project
+philosophy: build a transparent and extensible processing foundation first,
+then integrate more experimental semantic capabilities, user-facing workflow
+surfaces, and BIM handoff layers in a controlled and reviewable way.
 review flow. This structure reflects the team’s broader project philosophy:
 build a transparent and extensible processing foundation first, then integrate
 more experimental semantic capabilities in a controlled and reviewable way.
