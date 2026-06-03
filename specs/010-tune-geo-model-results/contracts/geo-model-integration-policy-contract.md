@@ -4,6 +4,8 @@
 
 This contract documents final classification behavior for geo-model integration tuning. It does not change the learned worker request/response schema or the raw geometry classifier contract.
 
+Studio/API launch and review behavior for this same integrated run is covered by [studio-integrated-mode-contract.md](studio-integrated-mode-contract.md). The UI must display this contract's final fusion evidence; it must not reinterpret final beam, door, wall, window, or floor labels using old geometry-classifier assumptions.
+
 ## Inputs
 
 Final fusion consumes:
@@ -12,6 +14,7 @@ Final fusion consumes:
 - learned/model segment votes with coverage, vote ratio, confidence, mapped label, acceptance status, and rejection reason
 - segment geometric features used by existing plausibility and completion checks
 - existing runtime acceptance-gate configuration that defines whether model evidence may relabel a geo segment
+- region-growing geometry segments that preserve clear vertical/horizontal orientation boundaries by default
 
 ## Acceptance Gate Policy
 
@@ -20,6 +23,7 @@ Final fusion consumes:
 3. Geometry-only false `Door` labels must be rejected when the model does not identify the same segment as `Door`.
 4. Room names and evidence-case IDs must not be used as runtime decision keys.
 5. Integrated visual/output boundaries must come from geometry segmentation, not model point-level prediction boundaries.
+6. Geometry segmentation must not merge clearly horizontal beam/soffit surfaces into clearly vertical wall surfaces when the orientation boundary gate is enabled.
 
 ## Global Class Policies
 

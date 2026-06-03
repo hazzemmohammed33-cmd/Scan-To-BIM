@@ -84,6 +84,73 @@ Represents the final per-segment classification emitted by fusion.
 - Final output must preserve floor from either source unless an explicit invalidation rule applies.
 - Integrated semantic XYZ must render final classifications on geometry segment point sets; point-level model boundaries are model-mode inspection only.
 
+## Studio Integrated Job Options
+
+Represents the request options Studio sends when creating a backend integrated-mode upload job.
+
+**Fields**
+
+- `run_segment_classification`: Must be true for integrated classification.
+- `classification_mode`: Must be `integration` for the primary Studio integrated-mode workflow.
+- `scan_quality_thresholds_path`: Checked-in preflight threshold profile path used for this job.
+- `randla_endpoint`: Local worker endpoint used when learned evidence is attempted.
+- `randla_min_coverage`
+- `randla_min_vote`
+- `randla_min_confidence`
+- `area_name`
+- `room_name`
+
+**Validation Rules**
+
+- `classification_mode` accepts the same aliases/values as backend `PipelineConfig`; Studio should send canonical `integration`.
+- RandLA threshold values must be finite numbers in `[0, 1]`.
+- The scan-quality threshold profile must resolve to an allowed local checked-in profile or another explicitly accepted backend path.
+- Missing optional Studio fields must fall back to the same runtime source of truth used by CLI integrated runs, not to unrelated API-only defaults.
+
+## Studio Integration Evidence Summary
+
+Represents UI-readable diagnostics derived from final classification artifacts.
+
+**Fields**
+
+- `total_segments`
+- `label_counts`
+- `source_counts`
+- `fusion_outcome_counts`
+- `learned_evidence_status_counts`
+- `accepted_model_priority_counts`
+- `below_threshold_counts`
+- `review_required_reasons`
+- `beam_evidence`: Count and representative rows for `Beam` labels and beam-related fallback outcomes.
+
+**Validation Rules**
+
+- The summary must be derived from `segment_classifications.csv` or JSON fields, not from RGB values in the XYZ preview.
+- Beam summaries must distinguish accepted model beam priority (`learned_beam_priority_override`) from geometry-only structural review (`geometry_structural_without_learned_support`) and below-threshold learned evidence.
+- Missing classification artifact must produce an unavailable diagnostic state, not demo/fallback evidence.
+
+## Preflight Diagnostic
+
+Represents scan-quality gate details shown after a backend preflight failure or available for completed jobs.
+
+**Fields**
+
+- `artifact_path`
+- `pd_pts_per_m3_p10`
+- `pd_pts_per_m3_p10_min`
+- `pd_p10_above_threshold`
+- `doc_p10`
+- `doc_p10_min`
+- `doc_p10_above_threshold`
+- `threshold_profile`
+- `failure_message`
+
+**Validation Rules**
+
+- Failed preflight remains a failed backend job.
+- If a preflight artifact is available, Studio/API diagnostics must prefer concrete metric values over generic density-gate copy.
+- If the artifact is unavailable, the UI may show a concise fallback message that names the output folder and expected `*_preflight.json` artifact.
+
 ## Evidence Case Anchor
 
 Represents a named visual/regression anchor from the spec.

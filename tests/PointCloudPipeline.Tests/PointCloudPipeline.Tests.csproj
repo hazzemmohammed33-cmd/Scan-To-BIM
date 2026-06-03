@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\PointCloudEngine\PointCloudEngine.csproj" />
+    <ProjectReference Include="..\..\PointCloudPipeline.Api\PointCloudPipeline.Api.csproj" />
   </ItemGroup>
 
 </Project>

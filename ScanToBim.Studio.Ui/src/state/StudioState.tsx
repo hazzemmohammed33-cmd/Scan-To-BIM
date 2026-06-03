@@ -73,7 +73,7 @@ function estimateProgress(status: string, attempt: number) {
 
 function explainBackendFailure(message: string) {
   if (message.includes('Scan-quality preflight failed')) {
-    return `${message}. The scan did not pass the density gate; inspect *_preflight.json in the output folder for pd_pts_per_m3_p10 and threshold details.`
+    return `${message}. The scan did not pass a preflight gate; inspect *_preflight.json in the output folder for pd_pts_per_m3_p10, doc_p10, and threshold details.`
   }
 
   return message
@@ -441,6 +441,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     addActivity(`Submitting ${roomId} to backend pipeline`, 'info')
 
     void (async () => {
+      let jobSubmitted = false
       try {
         const file = await source.createRawJobFile(roomId)
         const room = roomsRef.current.find((entry) => entry.id === roomId)
@@ -448,9 +449,16 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         const created = await pipelineApiClient.createUploadJob(file, {
           runSegmentClassification: true,
           writeFeatureCsv: true,
+          classificationMode: 'integration',
+          scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
+          randLaEndpoint: 'http://localhost:8000/predict_randla',
+          randLaMinCoverage: 0.5,
+          randLaMinVote: 0.7,
+          randLaMinConfidence: 0.7,
           areaName: folder?.name.trim() || room?.floor || 'Area',
           roomName: room?.name ?? roomId,
         })
+        jobSubmitted = true
         setBackendStatus('connected')
         setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
         addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
@@ -520,7 +528,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         setRevision((value) => value + 1)
         addActivity(`Backend artifacts published for ${roomId}`, 'success')
       } catch (error) {
-        setBackendStatus('offline')
+        setBackendStatus(jobSubmitted ? 'connected' : 'offline')
         setRooms((entries) =>
           entries.map((room) => (room.id === roomId ? { ...room, status: 'review' } : room)),
         )
@@ -530,7 +538,9 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
           progress: 0,
         })
         addActivity(
-          `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error')}`,
+          jobSubmitted
+            ? `Backend job failed: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error')}`
+            : `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error')}`,
           'warning',
         )
       } finally {

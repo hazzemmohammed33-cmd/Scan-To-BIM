@@ -39,7 +39,7 @@ function ViewInspector({
   mode: ViewerMode
   cloud: XyzPointCloud | null
 }) {
-  const { artifacts } = useInspectorViewModel(room?.id ?? 'hallway-1')
+  const { artifacts, integrationSummary, preflightDiagnostic } = useInspectorViewModel(room?.id ?? 'hallway-1')
 
   return (
     <div className="inspector">
@@ -76,6 +76,52 @@ function ViewInspector({
           </div>
         ))}
       </div>
+      {mode === 'classified' && integrationSummary && (
+        <>
+          <p className="panel-label section-gap">INTEGRATION</p>
+          <dl className="property-list">
+            <div>
+              <dt>Segments</dt>
+              <dd>{integrationSummary.totalSegments.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>Model Priority</dt>
+              <dd>{Object.values(integrationSummary.acceptedModelPriorityCounts).reduce((sum, value) => sum + value, 0)}</dd>
+            </div>
+            <div>
+              <dt>Beam Model</dt>
+              <dd>{integrationSummary.beamEvidence.acceptedModelPriority}</dd>
+            </div>
+            <div>
+              <dt>Beam Review</dt>
+              <dd>{integrationSummary.beamEvidence.geometryOnlyReview + integrationSummary.beamEvidence.belowThreshold}</dd>
+            </div>
+          </dl>
+        </>
+      )}
+      {preflightDiagnostic && (
+        <>
+          <p className="panel-label section-gap">PREFLIGHT</p>
+          <dl className="property-list">
+            <div>
+              <dt>Density P10</dt>
+              <dd>{preflightDiagnostic.pdPtsPerM3P10?.toLocaleString() ?? '--'}</dd>
+            </div>
+            <div>
+              <dt>Density Gate</dt>
+              <dd>{preflightDiagnostic.pdP10AboveThreshold === null ? '--' : preflightDiagnostic.pdP10AboveThreshold ? 'PASS' : 'FAIL'}</dd>
+            </div>
+            <div>
+              <dt>DOC P10</dt>
+              <dd>{preflightDiagnostic.docP10 ?? '--'}</dd>
+            </div>
+            <div>
+              <dt>DOC Gate</dt>
+              <dd>{preflightDiagnostic.docP10AboveThreshold === null ? '--' : preflightDiagnostic.docP10AboveThreshold ? 'PASS' : 'FAIL'}</dd>
+            </div>
+          </dl>
+        </>
+      )}
       <p className="format-note">
         Preview reads local XYZ only and displays up to {xyzPreviewLimit.toLocaleString()} points.
         E57 and LAS/LAZ stay available after backend adapters are connected.

@@ -42,4 +42,39 @@ describe('PipelineApiClient', () => {
       { headers: { 'X-Api-Key': 'test-key' } },
     )
   })
+
+  it('submits explicit integrated-mode upload options', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ id: 'job-1', status: 'queued', outputDirectory: '.tmp/Area/Room/IntegratedMode' }, { status: 202 }),
+    )
+    const client = new PipelineApiClient('http://localhost:5055', 'test-key')
+    const file = new File(['0 0 0 255 255 255'], 'room.xyz', { type: 'text/plain' })
+
+    await client.createUploadJob(file, {
+      runSegmentClassification: true,
+      writeFeatureCsv: true,
+      areaName: 'Area',
+      roomName: 'Room',
+      classificationMode: 'integration',
+      scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
+      randLaEndpoint: 'http://localhost:8000/predict_randla',
+      randLaMinCoverage: 0.5,
+      randLaMinVote: 0.7,
+      randLaMinConfidence: 0.7,
+    })
+
+    const [, init] = fetchSpy.mock.calls[0]
+    const body = init?.body as FormData
+
+    expect(body.get('ClassificationMode')).toBe('integration')
+    expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds.yaml')
+    expect(body.get('RandLaEndpoint')).toBe('http://localhost:8000/predict_randla')
+    expect(body.get('RandLaMinCoverage')).toBe('0.5')
+    expect(body.get('RandLaMinVote')).toBe('0.7')
+    expect(body.get('RandLaMinConfidence')).toBe('0.7')
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://localhost:5055/v1/jobs/upload',
+      expect.objectContaining({ method: 'POST', headers: { 'X-Api-Key': 'test-key' } }),
+    )
+  })
 })

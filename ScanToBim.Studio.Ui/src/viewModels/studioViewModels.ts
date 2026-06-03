@@ -130,6 +130,159 @@ export function parseClassificationColorLegend(csv: string): ColorLegendEntry[] 
   })
 }
 
+export interface IntegrationEvidenceSummary {
+  totalSegments: number
+  labelCounts: Record<string, number>
+  sourceCounts: Record<string, number>
+  fusionOutcomeCounts: Record<string, number>
+  learnedEvidenceStatusCounts: Record<string, number>
+  acceptedModelPriorityCounts: Record<string, number>
+  belowThresholdCounts: Record<string, number>
+  reviewRequiredReasons: Record<string, number>
+  beamEvidence: {
+    acceptedModelPriority: number
+    geometryOnlyReview: number
+    belowThreshold: number
+    unavailable: number
+  }
+}
+
+export interface PreflightDiagnostic {
+  pdPtsPerM3P10: number | null
+  pdPtsPerM3P10Min: number | null
+  pdP10AboveThreshold: boolean | null
+  docP10: number | null
+  docP10Min: number | null
+  docP10AboveThreshold: boolean | null
+  thresholdProfile: string | null
+}
+
+function increment(counts: Record<string, number>, key: string | undefined) {
+  const normalized = key?.trim()
+  if (!normalized) {
+    return
+  }
+
+  counts[normalized] = (counts[normalized] ?? 0) + 1
+}
+
+function readNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function readBoolean(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null
+}
+
+function readNestedRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+export function parseIntegrationEvidenceSummary(csv: string): IntegrationEvidenceSummary {
+  const lines = csv.split(/\r?\n/).filter((line) => line.trim())
+  const header = lines[0] ? parseCsvLine(lines[0]) : []
+  const index = (name: string) => header.indexOf(name)
+  const labelIndex = index('label')
+  const sourceIndex = index('source')
+  const fusionIndex = index('fusion_outcome')
+  const learnedStatusIndex = index('learned_evidence_status')
+  const learnedMappedLabelIndex = index('learned_mapped_label')
+  const fallbackReasonIndex = index('fallback_reason')
+  if (labelIndex < 0) {
+    return {
+      totalSegments: 0,
+      labelCounts: {},
+      sourceCounts: {},
+      fusionOutcomeCounts: {},
+      learnedEvidenceStatusCounts: {},
+      acceptedModelPriorityCounts: {},
+      belowThresholdCounts: {},
+      reviewRequiredReasons: {},
+      beamEvidence: { acceptedModelPriority: 0, geometryOnlyReview: 0, belowThreshold: 0, unavailable: 0 },
+    }
+  }
+
+  const summary: IntegrationEvidenceSummary = {
+    totalSegments: 0,
+    labelCounts: {},
+    sourceCounts: {},
+    fusionOutcomeCounts: {},
+    learnedEvidenceStatusCounts: {},
+    acceptedModelPriorityCounts: {},
+    belowThresholdCounts: {},
+    reviewRequiredReasons: {},
+    beamEvidence: { acceptedModelPriority: 0, geometryOnlyReview: 0, belowThreshold: 0, unavailable: 0 },
+  }
+
+  for (const line of lines.slice(1)) {
+    const values = parseCsvLine(line)
+    const label = values[labelIndex]?.trim()
+    const source = sourceIndex >= 0 ? values[sourceIndex]?.trim() : ''
+    const fusionOutcome = fusionIndex >= 0 ? values[fusionIndex]?.trim() : ''
+    const learnedStatus = learnedStatusIndex >= 0 ? values[learnedStatusIndex]?.trim() : ''
+    const learnedMappedLabel = learnedMappedLabelIndex >= 0 ? values[learnedMappedLabelIndex]?.trim() : ''
+    const fallbackReason = fallbackReasonIndex >= 0 ? values[fallbackReasonIndex]?.trim() : ''
+
+    summary.totalSegments += 1
+    increment(summary.labelCounts, label)
+    increment(summary.sourceCounts, source)
+    increment(summary.fusionOutcomeCounts, fusionOutcome)
+    increment(summary.learnedEvidenceStatusCounts, learnedStatus)
+
+    const priorityMatch = fusionOutcome?.match(/^learned_(.+)_priority_override$/)
+    if (priorityMatch) {
+      const priorityLabel = priorityMatch[1].replace(/(^|_)([a-z])/g, (_, __, char: string) => char.toUpperCase())
+      increment(summary.acceptedModelPriorityCounts, priorityLabel)
+    }
+
+    if (learnedStatus === 'below_threshold') {
+      increment(summary.belowThresholdCounts, learnedMappedLabel || label)
+    }
+
+    if (label === 'ReviewRequired') {
+      increment(summary.reviewRequiredReasons, fallbackReason || fusionOutcome || 'review_required')
+    }
+
+    const beamRelated = label === 'Beam' ||
+      learnedMappedLabel === 'Beam' ||
+      fusionOutcome?.includes('beam') ||
+      fallbackReason?.toLowerCase().includes('beam')
+
+    if (beamRelated) {
+      if (fusionOutcome === 'learned_beam_priority_override') {
+        summary.beamEvidence.acceptedModelPriority += 1
+      }
+      if (fusionOutcome === 'geometry_structural_without_learned_support') {
+        summary.beamEvidence.geometryOnlyReview += 1
+      }
+      if (fusionOutcome === 'below_learned_threshold' || learnedStatus === 'below_threshold') {
+        summary.beamEvidence.belowThreshold += 1
+      }
+      if (learnedStatus === 'unavailable') {
+        summary.beamEvidence.unavailable += 1
+      }
+    }
+  }
+
+  return summary
+}
+
+export function parsePreflightDiagnostic(json: string): PreflightDiagnostic {
+  const parsed = JSON.parse(json) as Record<string, unknown>
+  const passes = readNestedRecord(parsed.passes)
+  const thresholds = readNestedRecord(parsed.thresholds)
+
+  return {
+    pdPtsPerM3P10: readNumber(parsed.pd_pts_per_m3_p10),
+    pdPtsPerM3P10Min: readNumber(parsed.pd_pts_per_m3_p10_min ?? thresholds.pd_pts_per_m3_p10_min),
+    pdP10AboveThreshold: readBoolean(passes.pd_p10_above_threshold ?? parsed.pd_p10_above_threshold),
+    docP10: readNumber(parsed.doc_p10),
+    docP10Min: readNumber(parsed.doc_p10_min ?? thresholds.doc_p10_min),
+    docP10AboveThreshold: readBoolean(passes.doc_p10_above_threshold ?? parsed.doc_p10_above_threshold),
+    thresholdProfile: typeof parsed.threshold_profile === 'string' ? parsed.threshold_profile : null,
+  }
+}
+
 export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
   const { source, revision } = useStudioState()
   const [cloud, setCloud] = useState<XyzPointCloud | null>(null)
@@ -227,11 +380,20 @@ function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
 }
 
 export function useInspectorViewModel(roomId: string) {
-  const { artifactsByRoom, artifactRevision, rooms, source } = useStudioState()
+  const { artifactsByRoom, artifactRevision, folders, rooms, source } = useStudioState()
   const backendArtifacts = artifactsByRoom[roomId]
   const [fallbackArtifacts, setFallbackArtifacts] = useState<PipelineArtifact[]>([])
+  const [integrationSummary, setIntegrationSummary] = useState<IntegrationEvidenceSummary | null>(null)
+  const [preflightDiagnostic, setPreflightDiagnostic] = useState<PreflightDiagnostic | null>(null)
   const room = rooms.find((entry) => entry.id === roomId)
+  const folder = folders.find((entry) => entry.id === room?.folderId)
+  const areaName = folder?.name.trim() || room?.floor || 'Area'
+  const roomName = room?.name || roomId
   const suppressFallback = source.hasRawUpload(roomId) || room?.status === 'uploaded' || room?.status === 'processing'
+  const classificationArtifact = backendArtifacts?.find((artifact) => artifact.kind === 'segment_classifications.csv')
+  const preflightArtifact = backendArtifacts?.find((artifact) => artifact.kind === 'preflight_json')
+  const classificationJobId = classificationArtifact ? artifactJobId(classificationArtifact) : null
+  const preflightJobId = preflightArtifact ? artifactJobId(preflightArtifact) : null
 
   useEffect(() => {
     if (backendArtifacts?.length || suppressFallback) {
@@ -245,7 +407,83 @@ export function useInspectorViewModel(roomId: string) {
     void studioDataProvider.getArtifacts(roomId).then(setFallbackArtifacts)
   }, [artifactRevision, backendArtifacts, roomId, suppressFallback])
 
-  return { artifacts: backendArtifacts?.length ? backendArtifacts : suppressFallback ? [] : fallbackArtifacts }
+  useEffect(() => {
+    let cancelled = false
+    if (!classificationArtifact) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIntegrationSummary(null)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const request = pipelineApiClient
+      .getScanArtifactText(areaName, roomName, 'segment_classifications.csv')
+      .catch((error) => {
+        if (classificationJobId) {
+          return pipelineApiClient.getArtifactText(classificationJobId, 'segment_classifications.csv')
+        }
+        throw error
+      })
+
+    void request
+      .then((csv) => {
+        if (!cancelled) {
+          setIntegrationSummary(parseIntegrationEvidenceSummary(csv))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setIntegrationSummary(null)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [areaName, artifactRevision, classificationArtifact, classificationJobId, roomName])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!preflightArtifact) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPreflightDiagnostic(null)
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const request = pipelineApiClient
+      .getScanArtifactText(areaName, roomName, 'preflight_json')
+      .catch((error) => {
+        if (preflightJobId) {
+          return pipelineApiClient.getArtifactText(preflightJobId, 'preflight_json')
+        }
+        throw error
+      })
+
+    void request
+      .then((json) => {
+        if (!cancelled) {
+          setPreflightDiagnostic(parsePreflightDiagnostic(json))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreflightDiagnostic(null)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [areaName, artifactRevision, preflightArtifact, preflightJobId, roomName])
+
+  return {
+    artifacts: backendArtifacts?.length ? backendArtifacts : suppressFallback ? [] : fallbackArtifacts,
+    integrationSummary,
+    preflightDiagnostic,
+  }
 }
 
 export function useViewerViewModel(mode: ViewerMode, workspace = false) {

@@ -48,6 +48,13 @@ Trained Model/
 __pycache__/
 *.pyc
 
+# Frontend
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+
 # BIM-Net++ weights (large binaries; checksums live in ml/weights/SHA256SUMS)
 ml/weights/*
 !ml/weights/.gitkeep

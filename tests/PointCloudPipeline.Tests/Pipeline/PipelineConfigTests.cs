@@ -3,6 +3,7 @@ using Xunit;
 
 namespace PointCloudPipeline.Tests.Pipeline;
 
+[Collection("RuntimeConfig working directory")]
 public sealed class PipelineConfigTests
 {
     [Fact]
@@ -85,6 +86,28 @@ public sealed class PipelineConfigTests
         Assert.Equal(0.80f, config.RandLa.MinimumMeanConfidence);
     }
 
+    [Fact]
+    public void FromArgs_ParsesSegmentOrientationBoundaryOptions()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[]
+            {
+                "--segment-orientation-boundary",
+                "false",
+                "--segment-horizontal-normal-z-min",
+                "0.75",
+                "--segment-vertical-normal-z-max",
+                "0.35"
+            },
+            workspace.RoomPath);
+
+        Assert.False(config.RegionGrowing.EnableOrientationBoundary);
+        Assert.Equal(0.75f, config.RegionGrowing.OrientationHorizontalNormalZMin);
+        Assert.Equal(0.35f, config.RegionGrowing.OrientationVerticalNormalZMax);
+    }
+
     [Theory]
     [InlineData("integration", ClassificationMode.Integration)]
     [InlineData("geo", ClassificationMode.Geometry)]
@@ -151,6 +174,8 @@ public sealed class PipelineConfigTests
     [InlineData("--randla-min-vote", "Infinity")]
     [InlineData("--randla-min-confidence", "-Infinity")]
     [InlineData("--randla-min-confidence", "1.01")]
+    [InlineData("--segment-horizontal-normal-z-min", "1.01")]
+    [InlineData("--segment-vertical-normal-z-max", "-0.01")]
     public void FromArgs_RejectsInvalidRandLaThresholds(string option, string value)
     {
         using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
@@ -159,6 +184,19 @@ public sealed class PipelineConfigTests
             () => PipelineConfig.FromArgs(new[] { option, value }, workspace.RoomPath));
 
         Assert.Contains("range [0, 1]", ex.Message);
+    }
+
+    [Fact]
+    public void FromArgs_RejectsInvalidSegmentOrientationBoundaryOrder()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(
+            () => PipelineConfig.FromArgs(
+                new[] { "--segment-horizontal-normal-z-min", "0.40", "--segment-vertical-normal-z-max", "0.45" },
+                workspace.RoomPath));
+
+        Assert.Contains("must be greater than", ex.Message);
     }
 
     [Fact]

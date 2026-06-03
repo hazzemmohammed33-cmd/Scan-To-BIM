@@ -26,6 +26,9 @@ namespace PointCloudEngine.Segmentation
             float curvatureThreshold = 0.05f,
             bool enableColorBoundary = true,
             float colorBoundaryThreshold = 25.0f,
+            bool enableOrientationBoundary = true,
+            float horizontalNormalZMin = 0.65f,
+            float verticalNormalZMax = 0.45f,
             KdTree? kdTree = null)
         {
             int pointCount = pointsWithNormals.Count;
@@ -113,6 +116,16 @@ namespace PointCloudEngine.Segmentation
                             continue;
                         }
 
+                        if (enableOrientationBoundary &&
+                            IsOrientationBoundary(
+                                currentPoint,
+                                neighbor,
+                                horizontalNormalZMin,
+                                verticalNormalZMax))
+                        {
+                            continue;
+                        }
+
                         unassigned[neighborIndex] = false;
                         currentIndices.Add(neighborIndex);
 
@@ -147,6 +160,27 @@ namespace PointCloudEngine.Segmentation
             return new RegionGrowingResult(clusters, pointClusterId);
         }
 
+        private static bool IsOrientationBoundary(
+            PointWithNormal current,
+            PointWithNormal neighbor,
+            float horizontalNormalZMin,
+            float verticalNormalZMax)
+        {
+            if (!float.IsFinite(horizontalNormalZMin) ||
+                !float.IsFinite(verticalNormalZMax) ||
+                horizontalNormalZMin <= verticalNormalZMax)
+            {
+                return false;
+            }
+
+            bool currentHorizontal = MathF.Abs(current.Nz) >= horizontalNormalZMin;
+            bool neighborHorizontal = MathF.Abs(neighbor.Nz) >= horizontalNormalZMin;
+            bool currentVertical = MathF.Abs(current.Nz) <= verticalNormalZMax;
+            bool neighborVertical = MathF.Abs(neighbor.Nz) <= verticalNormalZMax;
+            return (currentHorizontal && neighborVertical) ||
+                   (currentVertical && neighborHorizontal);
+        }
+
         private static bool IsColorBoundary(
             PointWithNormal current,
             PointWithNormal neighbor,
@@ -172,13 +206,17 @@ namespace PointCloudEngine.Segmentation
             int maxClusterSize = 1_000_000,
             float curvatureThreshold = 0.05f,
             bool enableColorBoundary = true,
-            float colorBoundaryThreshold = 25.0f)
+            float colorBoundaryThreshold = 25.0f,
+            bool enableOrientationBoundary = true,
+            float horizontalNormalZMin = 0.65f,
+            float verticalNormalZMax = 0.45f)
         {
             Console.WriteLine("  Region Growing Segmenter (Curvature-based):");
             Console.WriteLine($"    K neighbors      : {kNeighbors}");
             Console.WriteLine($"    Angle threshold  : {angleThresholdDegrees} degrees");
             Console.WriteLine($"    Curvature thresh : {curvatureThreshold}");
             Console.WriteLine($"    Color boundary   : {(enableColorBoundary ? $"{colorBoundaryThreshold:F1} RGB distance" : "disabled")}");
+            Console.WriteLine($"    Orientation split: {(enableOrientationBoundary ? $"horizontal |Nz|>={horizontalNormalZMin:F2}, vertical |Nz|<={verticalNormalZMax:F2}" : "disabled")}");
             Console.WriteLine($"    Cluster size     : {minClusterSize} (min) / {maxClusterSize:N0} (max)");
             Console.WriteLine($"    Input points     : {pointsWithNormals.Count:N0}");
 
@@ -191,7 +229,10 @@ namespace PointCloudEngine.Segmentation
                 maxClusterSize,
                 curvatureThreshold,
                 enableColorBoundary,
-                colorBoundaryThreshold);
+                colorBoundaryThreshold,
+                enableOrientationBoundary,
+                horizontalNormalZMin,
+                verticalNormalZMax);
             stopwatch.Stop();
 
             int clusteredPoints = 0;

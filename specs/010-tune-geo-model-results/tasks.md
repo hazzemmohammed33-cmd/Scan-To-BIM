@@ -188,3 +188,21 @@ Task: "Add occluded-window completion-first and review-fallback regression cover
 3. Evidence cases are regression anchors, not room-specific runtime rules.
 4. Review-required output includes an actionable reason.
 5. Geometry-only and learned-unavailable fallback remain explicit.
+6. Region growing keeps clear vertical/horizontal orientation boundaries separate by default and exposes tuning flags for fallback.
+
+---
+
+## Phase 8: Studio/API Integrated-Mode Reconnection
+
+**Purpose**: Reconnect Studio upload jobs and diagnostics to the current integrated-mode runtime after the UI drift report.
+
+- [X] T035 Verify frontend/.NET ignore hygiene for Studio build artifacts in `.gitignore` and `ScanToBim.Studio.Ui/eslint.config.js`.
+- [X] T036 Add API config mapping regression coverage for Studio integrated-mode upload options in `tests/PointCloudPipeline.Tests/Pipeline/ApiCreateJobRequestTests.cs`.
+- [X] T037 Implement Studio/API integrated-mode request fields and runtime-default parity in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`.
+- [X] T038 Add Studio request contract tests for explicit integrated-mode fields in `ScanToBim.Studio.Ui/src/api/pipelineApi.test.ts`.
+- [X] T039 Implement Studio upload options in `ScanToBim.Studio.Ui/src/api/pipelineApi.ts` and `ScanToBim.Studio.Ui/src/state/StudioState.tsx`.
+- [X] T040 Add Studio classification evidence and preflight diagnostic parser tests in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.test.ts`.
+- [X] T041 Implement artifact-derived integration evidence and preflight diagnostics in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts` and failure copy in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`.
+- [X] T042 Update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` with Studio/API integrated-mode request and diagnostic behavior.
+- [X] T043 Run focused backend tests for API/config/fusion parity.
+- [X] T044 Run Studio tests and build.

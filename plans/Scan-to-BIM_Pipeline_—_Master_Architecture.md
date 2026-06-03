@@ -13,7 +13,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 3. `ScanQualityPreflightStage` runs only when classification is requested.
 4. `NormalEstimationStage` computes point normals.
 5. `DbscanNoiseRemovalStage` remains optional.
-6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
+6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map. It enforces a default orientation boundary so clearly horizontal surfaces are not grown into clearly vertical surfaces.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
 8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to existing geometry segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` may relabel whole geometry segments only when the segment vote passes configured RandLA coverage, vote, and confidence thresholds. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
 9. `BimExportStage` creates the v1 IFC handoff artifacts when export mode includes IFC. It maps high-confidence structural classifications to coarse axis-aligned IFC4 solids and writes both `*_bim_handoff.json` and `*_building.ifc`. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold.
@@ -102,6 +102,17 @@ known Studio artifact kinds to files under `IntegratedMode/`; this keeps refresh
 and API-restart recovery independent of the in-memory job repository. The
 classified color index is derived from the integrated run's
 `segment_classifications.csv` `label,palette_r,palette_g,palette_b` columns.
+Studio upload jobs send explicit integrated-mode intent instead of relying on
+API-only defaults: `ClassificationMode=integration`,
+`RunSegmentClassification=true`, `WriteFeatureCsv=true`,
+`ScanQualityThresholdsPath=config/scan_quality_thresholds.yaml`, and the active
+RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
+`RandLaMinVote`, `RandLaMinConfidence`). `CreateJobRequest.ToPipelineConfig`
+maps those form fields through the same `PipelineConfig.FromArgs` path used by
+CLI runs, so `config/pipeline_runtime.yaml` remains the runtime source of truth
+when a Studio field is omitted and explicit Studio values behave like CLI
+overrides. The runtime YAML loader accepts the checked-in `randla_*` key names
+for endpoint and learned acceptance gates.
 Deleting a scan from the Studio UI calls the authenticated
 `DELETE /v1/scan-storage?areaName=...&roomName=...` endpoint, which removes that
 room root, including both `Input/` and `IntegratedMode/`, after validating the
@@ -109,6 +120,13 @@ resolved path is inside the configured jobs root.
 The UI must prefer API-published artifacts for uploaded rooms; segmented and
 classified previews must not fall back to static demo XYZ files after a real
 upload has been assigned.
+For classified views, Studio reads `segment_classifications.csv` as the evidence
+source for final integrated behavior. The inspector summarizes source counts,
+fusion outcomes, learned evidence status, accepted model-priority counts, and
+beam-specific distinctions such as `learned_beam_priority_override`,
+`geometry_structural_without_learned_support`, and `below_learned_threshold`.
+It must not infer whether a beam is model-supported from RGB colors in
+`semantic_candidates.xyz`; point colors show the final label only.
 
 Scan-quality preflight remains a hard gate for integrated UI jobs. The shared
 threshold profile in `config/scan_quality_thresholds.yaml` requires
@@ -116,6 +134,12 @@ threshold profile in `config/scan_quality_thresholds.yaml` requires
 profile keeps the same values under a stable script path. If `*_preflight.json`
 reports `pd_p10_above_threshold: false` or `doc_p10_above_threshold: false`, the
 job fails before final segmented or classified review artifacts are published.
+When the API accepts a job but the job later fails preflight, Studio keeps the
+backend status connected and marks the room for review instead of treating the
+API as unavailable. If a preflight artifact is available, the inspector exposes
+`pd_pts_per_m3_p10`, `doc_p10`, and the pass/fail booleans; threshold values are
+shown when present in the artifact and otherwise remain documented by the
+selected threshold profile.
 
 IFC export is now published by the backend, not mocked in the Studio export
 screen. After a room finishes backend processing, the UI stores the backend job
@@ -176,6 +200,14 @@ Learned evidence records still compute the configured threshold status:
 - mean confidence
 - raw RandLA class maps into the project vocabulary
 - deterministic geometry plausibility for the learned label
+
+Region growing also applies an orientation split by default. A neighbor pair is
+not allowed to grow into the same segment when one point is clearly horizontal
+(`|Nz| >= 0.65`) and the other is clearly vertical (`|Nz| <= 0.45`). This keeps
+large wall faces from absorbing horizontal beam/soffit bands before model votes
+are aggregated back to geo segments. The split can be disabled with
+`--segment-orientation-boundary false`, or tuned with
+`--segment-horizontal-normal-z-min` and `--segment-vertical-normal-z-max`.
 
 For priority model labels (`Door`, `Beam`, `Wall`, and `Window`), the configured
 coverage, vote, and confidence thresholds decide whether the model label can
@@ -270,6 +302,9 @@ Key settings:
 - `classification.randla_min_coverage_ratio`
 - `classification.randla_min_winning_vote_ratio`
 - `classification.randla_min_mean_confidence`
+- `--segment-orientation-boundary`
+- `--segment-horizontal-normal-z-min`
+- `--segment-vertical-normal-z-max`
 - `sidecar.randla_multiblock_profile`
 - `sidecar.randla_multiblock_coverage_target`
 - `sidecar.randla_multiblock_max_blocks`

@@ -36,6 +36,12 @@ export interface PipelineJobUploadOptions {
   writeFeatureCsv?: boolean
   areaName?: string
   roomName?: string
+  classificationMode?: 'integration' | 'geometry' | 'model'
+  scanQualityThresholdsPath?: string
+  randLaEndpoint?: string
+  randLaMinCoverage?: number
+  randLaMinVote?: number
+  randLaMinConfidence?: number
 }
 
 function trimTrailingSlash(value: string) {
@@ -108,6 +114,22 @@ export class PipelineApiClient {
     form.append('file', file)
     form.append('RunSegmentClassification', String(options.runSegmentClassification ?? true))
     form.append('WriteFeatureCsv', String(options.writeFeatureCsv ?? true))
+    form.append('ClassificationMode', options.classificationMode ?? 'integration')
+    if (options.scanQualityThresholdsPath) {
+      form.append('ScanQualityThresholdsPath', options.scanQualityThresholdsPath)
+    }
+    if (options.randLaEndpoint) {
+      form.append('RandLaEndpoint', options.randLaEndpoint)
+    }
+    if (options.randLaMinCoverage !== undefined) {
+      form.append('RandLaMinCoverage', String(options.randLaMinCoverage))
+    }
+    if (options.randLaMinVote !== undefined) {
+      form.append('RandLaMinVote', String(options.randLaMinVote))
+    }
+    if (options.randLaMinConfidence !== undefined) {
+      form.append('RandLaMinConfidence', String(options.randLaMinConfidence))
+    }
     form.append('AreaName', options.areaName ?? 'Area')
     form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt)$/i, ''))
 

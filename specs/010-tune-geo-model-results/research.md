@@ -78,3 +78,56 @@
 **Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. The integration run must use those thresholds to decide whether model labels relabel whole geo segments, while avoiding model point-level boundaries in the fused visual artifact.
 
 **Alternatives considered**: An unconditional model-priority bypass was rejected because it created blotchy integrated shapes and contradicted the geo-boundary rule.
+
+## Decision: Studio Upload Jobs Must Share Runtime Defaults
+
+**Rationale**: The current Studio upload path posts only `RunSegmentClassification`, `WriteFeatureCsv`, `AreaName`, and `RoomName`. The API then builds a fresh `PipelineConfig` in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`, which can drift from the validated CLI/runtime configuration in `PointCloudEngine/Pipeline/PipelineConfig.cs` and `config/pipeline_runtime.yaml`. Reconnecting UI to integrated mode requires the API job request to either use the same runtime option loader or prove parity for classification mode, RandLA endpoint, RandLA acceptance gates, multiblock settings, sidecar defaults, and scan-quality threshold profile.
+
+**Alternatives considered**:
+
+- Keep relying on implicit backend defaults: rejected because the user-visible symptoms show Studio can appear to run the older geometry-centered behavior.
+- Move fusion choices into the UI: rejected because final classification is deterministic backend business logic.
+- Add a one-off "beam fix" flag: rejected because beams are one symptom of broader API/runtime contract drift.
+
+## Decision: Studio Should Submit Explicit Integrated-Mode Intent
+
+**Rationale**: Integrated mode is currently the backend default when classification is enabled, but the UI should send the explicit mode and threshold/profile choices that define the run. This makes job records auditable, keeps Studio aligned with CLI examples, and prevents future backend default changes from silently changing Studio behavior.
+
+**Required fields**: `ClassificationMode = integration`, `ScanQualityThresholdsPath`, `RandLaEndpoint`, `RandLaMinCoverage`, `RandLaMinVote`, `RandLaMinConfidence`, and existing segmentation/run options.
+
+**Alternatives considered**:
+
+- Add a separate "model mode" Studio workflow first: rejected because the user's current failure is integrated-mode parity.
+- Let users type arbitrary CLI flags in the UI: rejected for v1 because it weakens validation and creates hard-to-reproduce runs.
+
+## Decision: UI Diagnostics Come From Artifacts, Not Color Guessing
+
+**Rationale**: `segment_classifications.csv` and the corresponding JSON payload already include `source`, `fusion_outcome`, `learned_evidence_status`, coverage ratio, winning vote ratio, mean confidence, raw/mapped learned labels, geometry plausibility, fallback reason, and evidence summary. Studio should parse and summarize these fields so a beam can be described as accepted model priority, geometry-only review fallback, below-threshold learned evidence, or unsupported geometry rather than being treated like an old geometry-classifier beam.
+
+**Alternatives considered**:
+
+- Infer source from RGB colors in `semantic_candidates.xyz`: rejected because color only encodes final label, not why the label was selected.
+- Add a new backend summary artifact immediately: deferred because the existing CSV/JSON contract is sufficient for first reconnection.
+
+## Decision: Preflight Failure Messages Should Include Metric-Level Detail
+
+**Rationale**: Studio currently appends a generic density-gate explanation when the backend reports `Scan-quality preflight failed`. The backend already publishes `preflight_json` on successful artifact collection, and failed runs often leave `*_preflight.json` in the output folder. Studio/API should expose enough information to show `pd_pts_per_m3_p10`, `pd_pts_per_m3_p10_min`, `doc_p10`, `doc_p10_min`, and pass/fail booleans when the artifact exists.
+
+**Alternatives considered**:
+
+- Relax or bypass preflight from the UI: rejected because preflight is a fail-fast quality gate.
+- Keep only the generic failure copy: rejected because it sends the operator to inspect files manually even when the backend can surface the relevant thresholds.
+
+## Runtime Source-of-Truth Check: 2026-06-04
+
+**Decision**: The implementation must reconcile Studio/API upload defaults with the following runtime owners before changing behavior:
+
+- `PointCloudEngine/Pipeline/PipelineConfig.cs` for classification mode, RandLA thresholds, endpoint parsing, and runtime option precedence.
+- `config/pipeline_runtime.yaml` for checked-in sidecar/classification defaults.
+- `config/scan_quality_thresholds.yaml` and `config/scan_quality_thresholds_evaluation.yaml` for preflight profile paths and gate values.
+- `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs` for API form/body contract.
+- `ScanToBim.Studio.Ui/src/api/pipelineApi.ts` and `ScanToBim.Studio.Ui/src/state/StudioState.tsx` for submitted Studio options and failure messaging.
+
+**Rationale**: The user's current threshold failure and stale beam behavior both point at job-launch/config drift, not just final fusion policy.
+
+**Alternatives considered**: Document-only cleanup was rejected because the UI/API request path itself needs contract parity tests.

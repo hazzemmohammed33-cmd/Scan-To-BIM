@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using Microsoft.AspNetCore.Http;
@@ -31,6 +32,12 @@ namespace PointCloudPipeline.Api.Jobs
         public bool EnablePca { get; init; } = true;
         public bool ParallelizePca { get; init; }
         public bool RunSegmentClassification { get; init; } = true;
+        public string ClassificationMode { get; init; } = "integration";
+        public string ScanQualityThresholdsPath { get; init; } = string.Empty;
+        public string RandLaEndpoint { get; init; } = string.Empty;
+        public float? RandLaMinCoverage { get; init; }
+        public float? RandLaMinVote { get; init; }
+        public float? RandLaMinConfidence { get; init; }
         public bool WriteFeatureCsv { get; init; } = true;
         public string AreaName { get; init; } = string.Empty;
         public string RoomName { get; init; } = string.Empty;
@@ -66,6 +73,19 @@ namespace PointCloudPipeline.Api.Jobs
                     : fallback;
             }
 
+            float? ReadOptionalFloat(string key)
+            {
+                string value = Read(key);
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    return null;
+                }
+
+                return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed)
+                    ? parsed
+                    : throw new ArgumentException($"{key} must be a valid number.");
+            }
+
             return new CreateJobRequest
             {
                 InputFilePath = string.IsNullOrWhiteSpace(inputFilePath) ? Read(nameof(InputFilePath)) : inputFilePath,
@@ -91,6 +111,12 @@ namespace PointCloudPipeline.Api.Jobs
                 EnablePca = ReadBool(nameof(EnablePca), true),
                 ParallelizePca = ReadBool(nameof(ParallelizePca), false),
                 RunSegmentClassification = ReadBool(nameof(RunSegmentClassification), true),
+                ClassificationMode = string.IsNullOrWhiteSpace(Read(nameof(ClassificationMode))) ? "integration" : Read(nameof(ClassificationMode)),
+                ScanQualityThresholdsPath = Read(nameof(ScanQualityThresholdsPath)),
+                RandLaEndpoint = Read(nameof(RandLaEndpoint)),
+                RandLaMinCoverage = ReadOptionalFloat(nameof(RandLaMinCoverage)),
+                RandLaMinVote = ReadOptionalFloat(nameof(RandLaMinVote)),
+                RandLaMinConfidence = ReadOptionalFloat(nameof(RandLaMinConfidence)),
                 WriteFeatureCsv = ReadBool(nameof(WriteFeatureCsv), true),
                 AreaName = Read(nameof(AreaName)),
                 RoomName = Read(nameof(RoomName))
@@ -99,62 +125,116 @@ namespace PointCloudPipeline.Api.Jobs
 
         public PipelineConfig ToPipelineConfig(string normalizedInputPath, string outputDirectory)
         {
-            DensityReductionMode mode = DensityMode.Equals("hybrid", StringComparison.OrdinalIgnoreCase)
-                ? DensityReductionMode.Hybrid
-                : DensityReductionMode.VoxelGrid;
-
-            return new PipelineConfig
+            var args = new List<string>
             {
-                InputFilePath = normalizedInputPath,
-                OutputDirectory = Path.GetFullPath(outputDirectory),
-                DensityReduction = new DensityReductionConfig
-                {
-                    Mode = mode,
-                    VoxelSize = VoxelSize,
-                    MinimumDistance = MinimumDistance,
-                    SorEnabled = SorEnabled,
-                    SorMeanK = SorMeanK,
-                    SorStddevMultiplier = SorStddevMultiplier
-                },
-                NormalEstimation = new NormalEstimationConfig
-                {
-                    KNeighbors = NormalK
-                },
-                RegionGrowing = new RegionGrowingConfig
-                {
-                    KNeighbors = SegmentK,
-                    AngleThresholdDegrees = SegmentAngleDegrees,
-                    MinClusterSize = SegmentMinSize,
-                    MaxClusterSize = SegmentMaxSize,
-                    CurvatureThreshold = CurvatureThreshold,
-                    PostAssignEnabled = PostAssignEnabled,
-                    PostAssignNeighborK = PostAssignNeighborK,
-                    PostAssignMinNormalDot = PostAssignMinNormalDot,
-                    PostAssignFallbackToNearest = PostAssignFallbackToNearest
-                },
-                SpatialFiltering = new SpatialFilteringConfig
-                {
-                    DbscanEnabled = DbscanEnabled,
-                    DbscanEps = DbscanEps,
-                    DbscanMinPoints = DbscanMinPoints
-                },
-                FeatureExtraction = new FeatureExtractionConfig
-                {
-                    EnablePcaFeatureExtraction = EnablePca,
-                    ParallelizePca = ParallelizePca,
-                    RunSegmentClassification = RunSegmentClassification
-                },
-                OutputArtifacts = new OutputArtifactConfig
-                {
-                    WriteFilteredCloud = true,
-                    WriteNormals = true,
-                    WriteSegments = true,
-                    WriteFeatureCsv = WriteFeatureCsv
-                },
-                Sidecar = new SidecarConfig(),
-                TierAConfidenceThreshold = 0.75f,
-                ExportMode = ExportMode.Ifc
+                normalizedInputPath,
+                VoxelSize.ToString(CultureInfo.InvariantCulture),
+                "--output-dir",
+                Path.GetFullPath(outputDirectory),
+                "--density-mode",
+                DensityMode,
+                "--min-distance",
+                MinimumDistance.ToString(CultureInfo.InvariantCulture),
+                "--normal-k",
+                NormalK.ToString(CultureInfo.InvariantCulture),
+                "--segment-k",
+                SegmentK.ToString(CultureInfo.InvariantCulture),
+                "--segment-angle",
+                SegmentAngleDegrees.ToString(CultureInfo.InvariantCulture),
+                "--segment-min-size",
+                SegmentMinSize.ToString(CultureInfo.InvariantCulture),
+                "--segment-max-size",
+                SegmentMaxSize.ToString(CultureInfo.InvariantCulture),
+                "--curvature-threshold",
+                CurvatureThreshold.ToString(CultureInfo.InvariantCulture),
+                "--run-segment-classification",
+                RunSegmentClassification.ToString(CultureInfo.InvariantCulture).ToLowerInvariant()
             };
+
+            if (RunSegmentClassification && !string.IsNullOrWhiteSpace(ClassificationMode))
+            {
+                args.Add("--classification-mode");
+                args.Add(ClassificationMode);
+            }
+
+            if (WriteFeatureCsv)
+            {
+                args.Add("--write-feature-csv");
+            }
+
+            if (!EnablePca)
+            {
+                args.Add("--skip-pca");
+            }
+
+            if (ParallelizePca)
+            {
+                args.Add("--parallel-pca");
+            }
+
+            if (SorEnabled)
+            {
+                args.Add("--sor");
+                args.Add("true");
+                args.Add("--sor-mean-k");
+                args.Add(SorMeanK.ToString(CultureInfo.InvariantCulture));
+                args.Add("--sor-std-mult");
+                args.Add(SorStddevMultiplier.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (DbscanEnabled)
+            {
+                args.Add("--dbscan");
+                args.Add("true");
+                args.Add("--dbscan-eps");
+                args.Add(DbscanEps.ToString(CultureInfo.InvariantCulture));
+                args.Add("--dbscan-min-points");
+                args.Add(DbscanMinPoints.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (PostAssignEnabled)
+            {
+                args.Add("--post-assign");
+                args.Add("true");
+                args.Add("--post-assign-k");
+                args.Add(PostAssignNeighborK.ToString(CultureInfo.InvariantCulture));
+                args.Add("--post-assign-min-normal-dot");
+                args.Add(PostAssignMinNormalDot.ToString(CultureInfo.InvariantCulture));
+                args.Add("--post-assign-fallback");
+                args.Add(PostAssignFallbackToNearest.ToString(CultureInfo.InvariantCulture).ToLowerInvariant());
+            }
+
+            if (!string.IsNullOrWhiteSpace(ScanQualityThresholdsPath))
+            {
+                args.Add("--scan-quality-thresholds");
+                args.Add(ScanQualityThresholdsPath);
+            }
+
+            if (!string.IsNullOrWhiteSpace(RandLaEndpoint))
+            {
+                args.Add("--randla-endpoint");
+                args.Add(RandLaEndpoint);
+            }
+
+            if (RandLaMinCoverage.HasValue)
+            {
+                args.Add("--randla-min-coverage");
+                args.Add(RandLaMinCoverage.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (RandLaMinVote.HasValue)
+            {
+                args.Add("--randla-min-vote");
+                args.Add(RandLaMinVote.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (RandLaMinConfidence.HasValue)
+            {
+                args.Add("--randla-min-confidence");
+                args.Add(RandLaMinConfidence.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return PipelineConfig.FromArgs(args.ToArray(), normalizedInputPath);
         }
     }
 }

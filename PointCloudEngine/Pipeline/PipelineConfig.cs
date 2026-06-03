@@ -98,6 +98,9 @@ namespace PointCloudEngine.Pipeline
             float curvatureThreshold = 0.05f;
             bool segmentColorBoundary = true;
             float segmentColorThreshold = 25.0f;
+            bool segmentOrientationBoundary = true;
+            float segmentOrientationHorizontalNormalZMin = 0.65f;
+            float segmentOrientationVerticalNormalZMax = 0.45f;
             bool postAssignEnabled = false;
             int postAssignK = 12;
             float postAssignMinNormalDot = 0.88f;
@@ -254,6 +257,15 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--segment-color-threshold":
                         segmentColorThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--segment-orientation-boundary":
+                        segmentOrientationBoundary = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--segment-horizontal-normal-z-min":
+                        segmentOrientationHorizontalNormalZMin = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
+                    case "--segment-vertical-normal-z-max":
+                        segmentOrientationVerticalNormalZMax = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
                     case "--post-assign":
                         postAssignEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
@@ -468,6 +480,8 @@ namespace PointCloudEngine.Pipeline
                 segmentMaxSize,
                 curvatureThreshold,
                 segmentColorThreshold,
+                segmentOrientationHorizontalNormalZMin,
+                segmentOrientationVerticalNormalZMax,
                 postAssignK,
                 postAssignMinNormalDot,
                 sorMeanK,
@@ -573,6 +587,9 @@ namespace PointCloudEngine.Pipeline
                     CurvatureThreshold = curvatureThreshold,
                     EnableColorBoundary = segmentColorBoundary,
                     ColorBoundaryThreshold = segmentColorThreshold,
+                    EnableOrientationBoundary = segmentOrientationBoundary,
+                    OrientationHorizontalNormalZMin = segmentOrientationHorizontalNormalZMin,
+                    OrientationVerticalNormalZMax = segmentOrientationVerticalNormalZMax,
                     PostAssignEnabled = postAssignEnabled,
                     PostAssignNeighborK = postAssignK,
                     PostAssignMinNormalDot = postAssignMinNormalDot,
@@ -864,10 +881,11 @@ namespace PointCloudEngine.Pipeline
                 preflightArtifactPath = options.Classification.PreflightArtifactPath;
             }
 
-            if (!string.IsNullOrWhiteSpace(options.Classification?.RandLaEndpoint))
+            string? configuredRandLaEndpoint = options.Classification?.RandLaEndpoint ?? options.Classification?.RandlaEndpoint;
+            if (!string.IsNullOrWhiteSpace(configuredRandLaEndpoint))
             {
                 bimNetEndpoint = ParseAbsoluteUri(
-                    options.Classification.RandLaEndpoint,
+                    configuredRandLaEndpoint,
                     "classification.randla_endpoint");
             }
             else if (!string.IsNullOrWhiteSpace(options.Classification?.BimNetEndpoint))
@@ -930,17 +948,20 @@ namespace PointCloudEngine.Pipeline
                 randLaMaxPointsPerPass = maxPointsPerPass;
             }
 
-            if (options.Classification?.RandLaMinCoverageRatio is float minCoverageRatio)
+            float? configuredMinCoverageRatio = options.Classification?.RandLaMinCoverageRatio ?? options.Classification?.RandlaMinCoverageRatio;
+            if (configuredMinCoverageRatio is float minCoverageRatio)
             {
                 randLaMinCoverageRatio = minCoverageRatio;
             }
 
-            if (options.Classification?.RandLaMinWinningVoteRatio is float minWinningVoteRatio)
+            float? configuredMinWinningVoteRatio = options.Classification?.RandLaMinWinningVoteRatio ?? options.Classification?.RandlaMinWinningVoteRatio;
+            if (configuredMinWinningVoteRatio is float minWinningVoteRatio)
             {
                 randLaMinWinningVoteRatio = minWinningVoteRatio;
             }
 
-            if (options.Classification?.RandLaMinMeanConfidence is float minMeanConfidence)
+            float? configuredMinMeanConfidence = options.Classification?.RandLaMinMeanConfidence ?? options.Classification?.RandlaMinMeanConfidence;
+            if (configuredMinMeanConfidence is float minMeanConfidence)
             {
                 randLaMinMeanConfidence = minMeanConfidence;
             }
@@ -1419,6 +1440,8 @@ namespace PointCloudEngine.Pipeline
             int segmentMaxSize,
             float curvatureThreshold,
             float segmentColorThreshold,
+            float segmentOrientationHorizontalNormalZMin,
+            float segmentOrientationVerticalNormalZMax,
             int postAssignK,
             float postAssignMinNormalDot,
             int sorMeanK,
@@ -1446,6 +1469,16 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--curvature-threshold must be in the range [0, 1].");
             if (segmentColorThreshold <= 0f)
                 throw new ArgumentException("--segment-color-threshold must be greater than 0.");
+            if (!float.IsFinite(segmentOrientationHorizontalNormalZMin) ||
+                segmentOrientationHorizontalNormalZMin < 0f ||
+                segmentOrientationHorizontalNormalZMin > 1f)
+                throw new ArgumentException("--segment-horizontal-normal-z-min must be in the range [0, 1].");
+            if (!float.IsFinite(segmentOrientationVerticalNormalZMax) ||
+                segmentOrientationVerticalNormalZMax < 0f ||
+                segmentOrientationVerticalNormalZMax > 1f)
+                throw new ArgumentException("--segment-vertical-normal-z-max must be in the range [0, 1].");
+            if (segmentOrientationHorizontalNormalZMin <= segmentOrientationVerticalNormalZMax)
+                throw new ArgumentException("--segment-horizontal-normal-z-min must be greater than --segment-vertical-normal-z-max.");
             if (postAssignK <= 0)
                 throw new ArgumentException("--post-assign-k must be greater than 0.");
             if (postAssignMinNormalDot < 0f || postAssignMinNormalDot > 1f)
@@ -1612,6 +1645,8 @@ namespace PointCloudEngine.Pipeline
 
         public string? RandLaEndpoint { get; set; }
 
+        public string? RandlaEndpoint { get; set; }
+
         public string? RandLaLabelSpace { get; set; }
 
         public int? RandLaRequestTimeoutSeconds { get; set; }
@@ -1620,9 +1655,15 @@ namespace PointCloudEngine.Pipeline
 
         public float? RandLaMinCoverageRatio { get; set; }
 
+        public float? RandlaMinCoverageRatio { get; set; }
+
         public float? RandLaMinWinningVoteRatio { get; set; }
 
+        public float? RandlaMinWinningVoteRatio { get; set; }
+
         public float? RandLaMinMeanConfidence { get; set; }
+
+        public float? RandlaMinMeanConfidence { get; set; }
 
         public string? PreflightArtifactPath { get; set; }
 
@@ -1697,6 +1738,9 @@ namespace PointCloudEngine.Pipeline
         public float CurvatureThreshold { get; init; } = 0.05f;
         public bool EnableColorBoundary { get; init; } = true;
         public float ColorBoundaryThreshold { get; init; } = 25.0f;
+        public bool EnableOrientationBoundary { get; init; } = true;
+        public float OrientationHorizontalNormalZMin { get; init; } = 0.65f;
+        public float OrientationVerticalNormalZMax { get; init; } = 0.45f;
 
         /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
         public bool PostAssignEnabled { get; init; }

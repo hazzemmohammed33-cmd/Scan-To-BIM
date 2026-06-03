@@ -103,6 +103,7 @@ As the implementation planner, I need later tasks to start with the least risky 
 - **FR-010**: Review-required output MUST be reserved for unresolved conflicts where the model does not provide a door, beam, wall, or window label and MUST NOT override model decisions for those labels.
 - **FR-013**: Integrated semantic XYZ artifacts MUST be colored from final classifications over geometry segment point sets; point-level RandLA labels MUST remain limited to model-mode inspection artifacts and MUST NOT create blotchy integrated boundaries.
 - **FR-015**: Model-priority behavior for doors, beams, walls, and windows MUST use the existing runtime acceptance gate defined by `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence`; geometry plausibility may be retained as audit metadata but MUST NOT create point-level integrated shapes.
+- **FR-016**: Region growing MUST keep clearly horizontal surfaces and clearly vertical surfaces in separate geo segments by default, so large wall faces do not absorb beam/soffit surfaces before model votes are aggregated.
 - **FR-014**: The listed evidence cases MUST be used as regression anchors for validating the global policy, not as room-specific special cases.
 - **FR-011**: Regression validation MUST cover the evidence cases listed in this specification before implementation is considered complete.
 - **FR-012**: Later task generation MUST order implementation from least risky repeated conflict-resolution changes first, then preservation fixes, then exploratory occluded-window span completion.

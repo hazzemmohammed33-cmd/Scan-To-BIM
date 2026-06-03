@@ -1,0 +1,117 @@
+using PointCloudEngine.Pipeline;
+using PointCloudPipeline.Api.Jobs;
+using Xunit;
+
+namespace PointCloudPipeline.Tests.Pipeline;
+
+[Collection("RuntimeConfig working directory")]
+public sealed class ApiCreateJobRequestTests
+{
+    [Fact]
+    public void ToPipelineConfig_LoadsRuntimeDefaultsForStudioIntegratedUploads()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("""
+            classification:
+              randla_endpoint: http://127.0.0.1:8002/predict_randla
+              randla_min_coverage_ratio: 0.40
+              randla_min_winning_vote_ratio: 0.55
+              randla_min_mean_confidence: 0.80
+            """);
+
+        var request = new CreateJobRequest
+        {
+            RunSegmentClassification = true,
+            WriteFeatureCsv = true,
+            ClassificationMode = "integration"
+        };
+
+        PipelineConfig config = request.ToPipelineConfig(workspace.RoomPath, workspace.OutputPath);
+
+        Assert.True(config.FeatureExtraction.RunSegmentClassification);
+        Assert.Equal(ClassificationMode.Integration, config.FeatureExtraction.ClassificationMode);
+        Assert.True(config.ShouldAttemptRandLa);
+        Assert.Equal(new Uri("http://127.0.0.1:8002/predict_randla"), config.RandLaEndpoint);
+        Assert.Equal(0.40f, config.RandLa.MinimumCoverageRatio);
+        Assert.Equal(0.55f, config.RandLa.MinimumWinningVoteRatio);
+        Assert.Equal(0.80f, config.RandLa.MinimumMeanConfidence);
+        Assert.True(config.OutputArtifacts.WriteFeatureCsv);
+    }
+
+    [Fact]
+    public void ToPipelineConfig_AppliesStudioIntegratedModeOverrides()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("""
+            classification:
+              randla_endpoint: http://localhost:8000/predict_randla
+              randla_min_coverage_ratio: 0.50
+              randla_min_winning_vote_ratio: 0.70
+              randla_min_mean_confidence: 0.70
+            """);
+
+        var request = new CreateJobRequest
+        {
+            RunSegmentClassification = true,
+            WriteFeatureCsv = true,
+            ClassificationMode = "integration",
+            ScanQualityThresholdsPath = @".\config\scan_quality_thresholds_evaluation.yaml",
+            RandLaEndpoint = "http://127.0.0.1:8002/predict_randla",
+            RandLaMinCoverage = 0.45f,
+            RandLaMinVote = 0.60f,
+            RandLaMinConfidence = 0.82f
+        };
+
+        PipelineConfig config = request.ToPipelineConfig(workspace.RoomPath, workspace.OutputPath);
+
+        Assert.Equal(ClassificationMode.Integration, config.FeatureExtraction.ClassificationMode);
+        Assert.Equal(@".\config\scan_quality_thresholds_evaluation.yaml", config.Preflight.ScanQualityThresholdsPath);
+        Assert.Equal(new Uri("http://127.0.0.1:8002/predict_randla"), config.RandLaEndpoint);
+        Assert.Equal(0.45f, config.RandLa.MinimumCoverageRatio);
+        Assert.Equal(0.60f, config.RandLa.MinimumWinningVoteRatio);
+        Assert.Equal(0.82f, config.RandLa.MinimumMeanConfidence);
+    }
+
+    private sealed class TestWorkspace : IDisposable
+    {
+        private readonly string _previousDirectory;
+
+        private TestWorkspace(string path)
+        {
+            Path = path;
+            _previousDirectory = Directory.GetCurrentDirectory();
+            Directory.SetCurrentDirectory(path);
+        }
+
+        public string Path { get; }
+
+        public string RoomPath => System.IO.Path.Combine(Path, "room.xyz");
+
+        public string OutputPath => System.IO.Path.Combine(Path, "output");
+
+        public static TestWorkspace WithRuntimeConfig(string yaml)
+        {
+            string path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "pointcloud-pipeline-api-tests",
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(System.IO.Path.Combine(path, "config"));
+            File.WriteAllText(System.IO.Path.Combine(path, "config", "pipeline_runtime.yaml"), yaml);
+            File.WriteAllText(System.IO.Path.Combine(path, "room.xyz"), "0 0 0 0 0 0");
+            return new TestWorkspace(path);
+        }
+
+        public void Dispose()
+        {
+            Directory.SetCurrentDirectory(_previousDirectory);
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+}
