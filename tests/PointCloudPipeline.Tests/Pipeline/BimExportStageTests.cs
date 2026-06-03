@@ -1,0 +1,157 @@
+using PointCloudEngine.Bim;
+using PointCloudEngine.Classification;
+using PointCloudEngine.Features;
+using PointCloudEngine.IO;
+using PointCloudEngine.Pipeline;
+using PointCloudEngine.Pipeline.Stages;
+using Xunit;
+
+namespace PointCloudPipeline.Tests.Pipeline;
+
+public sealed class BimExportStageTests
+{
+    [Fact]
+    public void CandidateBuilder_ExportsOnlySupportedHighConfidenceSegments()
+    {
+        PipelineContext context = CreateContext();
+        context.SegmentFeatures = new[]
+        {
+            Feature(1),
+            Feature(2),
+            Feature(3)
+        };
+        context.SegmentClassifications = new[]
+        {
+            Classification(1, SegmentLabel.Wall, 0.91f),
+            Classification(2, SegmentLabel.Column, 0.80f),
+            Classification(3, SegmentLabel.Window, 0.96f)
+        };
+
+        BimExportResult result = BimExportCandidateBuilder.Build(context);
+
+        BimExportCandidate candidate = Assert.Single(result.Candidates);
+        Assert.Equal("IfcWall", candidate.IfcEntity);
+        Assert.Equal("Final", candidate.Status);
+        Assert.Equal(2, result.SkippedSegments.Count);
+        Assert.Contains(result.SkippedSegments, entry => entry.Reason.Contains("confidence_below_final_threshold"));
+        Assert.Contains(result.SkippedSegments, entry => entry.Reason == "label_not_supported_for_v1_ifc_export");
+    }
+
+    [Fact]
+    public void BimExportStage_WritesHandoffAndIfcArtifacts()
+    {
+        string outputDirectory = Path.Combine(Path.GetTempPath(), "scan-to-bim-ifc-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outputDirectory);
+        try
+        {
+            PipelineContext context = CreateContext(outputDirectory);
+            context.SegmentFeatures = new[]
+            {
+                Feature(7)
+            };
+            context.SegmentClassifications = new[]
+            {
+                Classification(7, SegmentLabel.Floor, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            Assert.True(File.Exists(context.BimHandoffPath));
+            Assert.True(File.Exists(context.IfcExportPath));
+
+            string handoff = File.ReadAllText(context.BimHandoffPath!);
+            string ifc = File.ReadAllText(context.IfcExportPath!);
+            Assert.Contains("\"artifact_type\": \"bim_handoff\"", handoff);
+            Assert.Contains("\"ifc_entity\": \"IfcSlab\"", handoff);
+            Assert.Contains("ISO-10303-21", ifc);
+            Assert.Contains("IFCSLAB", ifc);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CandidateBuilder_PromotesCurrentSurfaceCandidateLabelsAboveThreshold()
+    {
+        PipelineContext context = CreateContext();
+        context.SegmentFeatures = new[]
+        {
+            Feature(4),
+            Feature(5)
+        };
+        context.SegmentClassifications = new[]
+        {
+            Classification(4, SegmentLabel.FinishSurface, 0.91f),
+            Classification(5, SegmentLabel.CeilingCandidate, 0.90f)
+        };
+
+        BimExportResult result = BimExportCandidateBuilder.Build(context);
+
+        Assert.Equal(2, result.Candidates.Count);
+        Assert.Contains(result.Candidates, entry =>
+            entry.Category == "Wall" &&
+            entry.IfcEntity == "IfcWall" &&
+            entry.Warnings.Contains("mapped_from_finish_surface"));
+        Assert.Contains(result.Candidates, entry =>
+            entry.Category == "Ceiling" &&
+            entry.IfcEntity == "IfcCovering" &&
+            entry.Warnings.Contains("promoted_from_ceiling_candidate"));
+    }
+
+    private static PipelineContext CreateContext(string? outputDirectory = null)
+    {
+        return new PipelineContext(
+            new PipelineConfig
+            {
+                InputFilePath = "room.xyz",
+                OutputDirectory = outputDirectory ?? Path.GetTempPath(),
+                FeatureExtraction = new FeatureExtractionConfig
+                {
+                    RunSegmentClassification = true
+                },
+                BimExport = new BimExportConfig
+                {
+                    FinalExportMinConfidence = 0.85f
+                },
+                ExportMode = ExportMode.Ifc
+            },
+            new ConsolePipelineLogger());
+    }
+
+    private static SegmentFeatures Feature(int index) =>
+        new()
+        {
+            SegmentIndex = index,
+            PointCount = 100,
+            MinX = 0,
+            MinY = 0,
+            MinZ = 0,
+            MaxX = 4,
+            MaxY = 3,
+            MaxZ = 2.8f,
+            SizeX = 4,
+            SizeY = 3,
+            SizeZ = 2.8f,
+            CentroidX = 2,
+            CentroidY = 1.5f,
+            CentroidZ = 1.4f,
+            AreaM2 = 12,
+            Planarity = 0.9f,
+            Verticality = 0.9f
+        };
+
+    private static SegmentClassification Classification(int index, SegmentLabel label, float confidence) =>
+        new()
+        {
+            SegmentIndex = index,
+            Label = label,
+            Confidence = confidence,
+            Source = "test",
+            DecisionTier = "test",
+            FusionOutcome = "test",
+            PromotionStatus = "final",
+            MethodIds = new[] { "classify.structural_context_pass" }
+        };
+}

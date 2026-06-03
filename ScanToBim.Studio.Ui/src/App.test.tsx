@@ -35,7 +35,7 @@ describe('Studio navigation and mock actions', () => {
     window.history.pushState({}, '', '/export')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Generate Mock Export' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Download IFC' }))
     fireEvent.click(screen.getByRole('link', { name: 'Revit Bridge' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Create Revit Elements' }))
 

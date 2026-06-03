@@ -84,6 +84,7 @@ const artifacts = (roomId: string): PipelineArtifact[] => [
   { id: `${roomId}-classes`, roomId, kind: 'segment_classifications.csv', state: 'mock' },
   { id: `${roomId}-semantic`, roomId, kind: 'semantic_candidates.xyz', state: 'mock' },
   { id: `${roomId}-handoff`, roomId, kind: 'bim_handoff.json', state: 'pending' },
+  { id: `${roomId}-ifc`, roomId, kind: 'building.ifc', state: 'pending' },
 ]
 
 const clone = <T,>(value: T): T => structuredClone(value)

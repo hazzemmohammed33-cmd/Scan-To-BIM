@@ -14,6 +14,7 @@ namespace PointCloudEngine.IO
         public const string DoorCompletionSuffix = "door_completion.json";
         public const string HvacFitsSuffix = "hvac_fits.json";
         public const string BimHandoffSuffix = "bim_handoff.json";
+        public const string IfcBuildingSuffix = "building.ifc";
         public const string RevitBimQaSuffix = "revit_bim_qa.json";
     }
 

@@ -87,7 +87,8 @@ namespace PointCloudPipeline.Api.Jobs
                     new DbscanNoiseRemovalStage(),
                     new RegionGrowingStage(),
                     new PcaFeatureExtractionStage(),
-                    new SegmentClassificationStage()
+                    new SegmentClassificationStage(),
+                    new BimExportStage()
                 });
 
                 var executor = new PipelineExecutor(stages);
@@ -130,6 +131,8 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("segment_classifications.csv", "segment_classifications.csv");
             AddArtifactIfExists("semantic_candidates.xyz", "semantic_labels.xyz");
             AddArtifactIfExists("model_semantic_labels.xyz", "model_semantic_labels.xyz");
+            AddArtifactIfExists("bim_handoff.json", "bim_handoff.json");
+            AddArtifactIfExists("building.ifc", "building.ifc");
             AddArtifactIfExists("preflight_json", "preflight.json");
         }
 

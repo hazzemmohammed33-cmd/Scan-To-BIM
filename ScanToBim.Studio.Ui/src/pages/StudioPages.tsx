@@ -348,7 +348,15 @@ export function MappingPage() {
 }
 
 export function ExportPage() {
-  const { readiness, prepared, prepare } = useExportViewModel()
+  const {
+    readiness,
+    prepared,
+    exporting,
+    ifcAvailable,
+    exportRoomName,
+    handoffAvailable,
+    prepare,
+  } = useExportViewModel()
 
   return (
     <StudioShell title="Export Package" subtitle="BIM HANDOFF / LOCAL DEMO">
@@ -377,8 +385,13 @@ export function ExportPage() {
             Minimum confidence
             <input readOnly value={readiness ? readiness.finalConfidenceThreshold : 0.85} />
           </label>
-          <button className="primary-action" type="button" onClick={prepare}>
-            <Download size={14} /> Generate Mock Export
+          <button
+            className="primary-action"
+            type="button"
+            onClick={() => void prepare()}
+            disabled={!ifcAvailable || exporting}
+          >
+            <Download size={14} /> {exporting ? 'Downloading IFC' : 'Download IFC'}
           </button>
         </section>
         <section className="readiness">
@@ -391,8 +404,19 @@ export function ExportPage() {
           </div>
           <div className={prepared ? 'package ready-package' : 'package'}>
             <Box size={26} />
+            <strong>building.ifc</strong>
+            <span>
+              {prepared
+                ? `Downloaded from ${exportRoomName}`
+                : ifcAvailable
+                  ? `${exportRoomName} IFC artifact is ready`
+                  : 'Pending backend IFC artifact publication'}
+            </span>
+          </div>
+          <div className={handoffAvailable ? 'package ready-package' : 'package'}>
+            <Box size={26} />
             <strong>bim_handoff.json</strong>
-            <span>{prepared ? 'Mock package ready for inspection' : 'Pending final artifact publication'}</span>
+            <span>{handoffAvailable ? 'Backend handoff metadata available' : 'Waiting for processed room metadata'}</span>
           </div>
         </section>
       </div>

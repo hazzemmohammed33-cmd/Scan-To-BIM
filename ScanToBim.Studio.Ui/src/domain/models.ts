@@ -22,6 +22,7 @@ export type ArtifactKind =
   | 'model_semantic_labels.xyz'
   | 'preflight_json'
   | 'bim_handoff.json'
+  | 'building.ifc'
 
 export interface StudioProject {
   id: string

@@ -30,7 +30,7 @@ namespace PointCloudPipeline.Api.Jobs
         public bool PostAssignFallbackToNearest { get; init; }
         public bool EnablePca { get; init; } = true;
         public bool ParallelizePca { get; init; }
-        public bool RunSegmentClassification { get; init; }
+        public bool RunSegmentClassification { get; init; } = true;
         public bool WriteFeatureCsv { get; init; } = true;
         public string AreaName { get; init; } = string.Empty;
         public string RoomName { get; init; } = string.Empty;

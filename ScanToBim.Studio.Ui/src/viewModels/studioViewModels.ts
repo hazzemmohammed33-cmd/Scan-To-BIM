@@ -231,23 +231,21 @@ export function useInspectorViewModel(roomId: string) {
   const backendArtifacts = artifactsByRoom[roomId]
   const [fallbackArtifacts, setFallbackArtifacts] = useState<PipelineArtifact[]>([])
   const room = rooms.find((entry) => entry.id === roomId)
+  const suppressFallback = source.hasRawUpload(roomId) || room?.status === 'uploaded' || room?.status === 'processing'
 
   useEffect(() => {
-    if (backendArtifacts?.length) {
-      return
-    }
-
-    if (source.hasRawUpload(roomId) || room?.status === 'uploaded' || room?.status === 'processing') {
-      // Uploaded scans intentionally clear demo fallback artifacts until backend artifacts exist.
+    if (backendArtifacts?.length || suppressFallback) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFallbackArtifacts([])
+      if (suppressFallback) {
+        setFallbackArtifacts([])
+      }
       return
     }
 
     void studioDataProvider.getArtifacts(roomId).then(setFallbackArtifacts)
-  }, [artifactRevision, backendArtifacts, room?.status, roomId, source])
+  }, [artifactRevision, backendArtifacts, roomId, suppressFallback])
 
-  return { artifacts: backendArtifacts?.length ? backendArtifacts : fallbackArtifacts }
+  return { artifacts: backendArtifacts?.length ? backendArtifacts : suppressFallback ? [] : fallbackArtifacts }
 }
 
 export function useViewerViewModel(mode: ViewerMode, workspace = false) {
@@ -401,18 +399,64 @@ export function useMappingViewModel() {
 export function useExportViewModel() {
   const [readiness, setReadiness] = useState<ExportReadiness | null>(null)
   const [prepared, setPrepared] = useState(false)
-  const { addActivity } = useStudioState()
+  const [exporting, setExporting] = useState(false)
+  const { addActivity, artifactsByRoom, backendJobIdsByRoom, rooms } = useStudioState()
 
   useEffect(() => {
     void studioDataProvider.getExportReadiness().then(setReadiness)
   }, [])
 
-  const prepare = () => {
-    setPrepared(true)
-    addActivity('Mock handoff package prepared; no file exported', 'success')
+  const exportTarget = rooms
+    .map((room) => ({
+      room,
+      jobId: backendJobIdsByRoom[room.id],
+      hasIfc: artifactsByRoom[room.id]?.some(
+        (artifact) => artifact.kind === 'building.ifc' && artifact.state === 'available',
+      ),
+      hasHandoff: artifactsByRoom[room.id]?.some(
+        (artifact) => artifact.kind === 'bim_handoff.json' && artifact.state === 'available',
+      ),
+    }))
+    .find((entry) => entry.jobId && entry.hasIfc)
+
+  const prepare = async () => {
+    if (!exportTarget) {
+      addActivity('Run backend processing first; no IFC artifact is available yet', 'warning')
+      return
+    }
+
+    setExporting(true)
+    try {
+      const blob = await pipelineApiClient.getArtifactBlob(exportTarget.jobId, 'building.ifc')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${exportTarget.room.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-building.ifc`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      setPrepared(true)
+      addActivity(`IFC export downloaded for ${exportTarget.room.name}`, 'success')
+    } catch (error) {
+      addActivity(
+        `IFC export download failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        'warning',
+      )
+    } finally {
+      setExporting(false)
+    }
   }
 
-  return { readiness, prepared, prepare }
+  return {
+    readiness,
+    prepared,
+    exporting,
+    ifcAvailable: Boolean(exportTarget),
+    exportRoomName: exportTarget?.room.name,
+    handoffAvailable: Boolean(exportTarget?.hasHandoff),
+    prepare,
+  }
 }
 
 export function useBridgeViewModel() {

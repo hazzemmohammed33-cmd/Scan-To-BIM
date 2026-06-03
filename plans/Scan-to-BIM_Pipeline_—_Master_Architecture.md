@@ -16,6 +16,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
 8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` override geometry regardless of confidence, runtime acceptance status, or geometry plausibility; those statuses remain artifact metadata for audit. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
+9. `BimExportStage` creates the v1 IFC handoff artifacts when export mode includes IFC. It maps high-confidence structural classifications to coarse axis-aligned IFC4 solids and writes both `*_bim_handoff.json` and `*_building.ifc`. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold.
 
 ## Learned-Model Boundary
 
@@ -115,6 +116,13 @@ threshold profile in `config/scan_quality_thresholds.yaml` requires
 profile keeps the same values under a stable script path. If `*_preflight.json`
 reports `pd_p10_above_threshold: false` or `doc_p10_above_threshold: false`, the
 job fails before final segmented or classified review artifacts are published.
+
+IFC export is now published by the backend, not mocked in the Studio export
+screen. After a room finishes backend processing, the UI stores the backend job
+id and downloads `building.ifc` through
+`/v1/jobs/{id}/artifacts/building.ifc/content`. The WPF shell still hosts the
+React Studio surface; the Revit Bridge screen remains a visual mock and is not a
+deployable Revit add-in.
 
 ### Current Backend Status
 
@@ -286,6 +294,15 @@ When classification runs, the pipeline writes:
 - `*_door_completion.xyz`
 - `*_scene_bundle/`
 - `*_preflight.json`
+- `*_bim_handoff.json`
+- `*_building.ifc`
+
+The IFC artifact is a v1 geometric handoff. It exports structural segments that
+meet `bim_export.final_export_min_confidence` as approximate axis-aligned
+solids. Current surface/candidate labels are recorded with promotion warnings
+when mapped into IFC. Unsupported labels, review-required labels, and
+low-confidence classifications are recorded as skipped segments in
+`*_bim_handoff.json`; they are not silently promoted into IFC.
 
 Model-only runs also write:
 

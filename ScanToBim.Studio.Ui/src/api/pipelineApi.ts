@@ -80,6 +80,7 @@ export function toKnownArtifactKind(kind: string): ArtifactKind | null {
     'model_semantic_labels.xyz',
     'preflight_json',
     'bim_handoff.json',
+    'building.ifc',
   ]
   return knownKinds.find((entry) => entry === normalized) ?? null
 }
@@ -141,6 +142,17 @@ export class PipelineApiClient {
       throw new Error(`Could not download artifact ${kind}: ${response.status}`)
     }
     return response.text()
+  }
+
+  async getArtifactBlob(id: string, kind: ArtifactKind) {
+    const response = await fetch(
+      `${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(kind)}/content`,
+      { headers: this.authHeaders() },
+    )
+    if (!response.ok) {
+      throw new Error(`Could not download artifact ${kind}: ${response.status}`)
+    }
+    return response.blob()
   }
 
   async getScanInputText(areaName: string, roomName: string) {

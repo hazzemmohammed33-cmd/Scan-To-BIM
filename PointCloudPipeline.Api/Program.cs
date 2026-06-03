@@ -424,6 +424,7 @@ static string ContentTypeForArtifactPath(string artifactPath)
         ".csv" => "text/csv",
         ".xyz" => "text/plain",
         ".txt" => "text/plain",
+        ".ifc" => "application/x-step",
         _ => "application/octet-stream"
     };
 }
@@ -441,6 +442,7 @@ static bool TryGetArtifactSuffix(string kind, out string? suffix)
         "model_semantic_labels.xyz" => "model_semantic_labels.xyz",
         "preflight_json" => "preflight.json",
         "bim_handoff.json" => "bim_handoff.json",
+        "building.ifc" => "building.ifc",
         _ => null
     };
 

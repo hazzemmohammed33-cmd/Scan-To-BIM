@@ -24,7 +24,8 @@ namespace PipelineRunner
     ///   5. Optional DBSCAN noise removal (flag)
     ///   6. Region growing segmentation
     ///   7. PCA feature preparation
-    ///   8. Optional Tier-B segment classification (flag)
+    ///   8. Optional semantic segment classification (flag)
+    ///   9. IFC handoff export when export mode includes IFC
     ///
     /// Archived:
     ///   - old RANSAC Stage 5
@@ -61,6 +62,7 @@ namespace PipelineRunner
                 stages.Add(new RegionGrowingStage());
                 stages.Add(new PcaFeatureExtractionStage());
                 stages.Add(new SegmentClassificationStage());
+                stages.Add(new BimExportStage());
 
                 var context = new PipelineContext(config, logger);
                 InitializeReservedArtifactPaths(context);
@@ -161,7 +163,7 @@ namespace PipelineRunner
                 : "  Active classifier path: RandLA scene worker + geometric-rule fallback");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
-                logger.Info("  Phase-2 stub, skipping.");
+                logger.Info("  Revit authoring remains Phase-2; IFC handoff export is active when mode includes IFC.");
             }
 
             logger.Info(string.Empty);
@@ -179,6 +181,7 @@ namespace PipelineRunner
             context.DoorCompletionPath = context.ResolveArtifactPath(ArtifactSchemas.DoorCompletionSuffix);
             context.HvacFitsPath = context.ResolveArtifactPath(ArtifactSchemas.HvacFitsSuffix);
             context.BimHandoffPath = context.ResolveArtifactPath(ArtifactSchemas.BimHandoffSuffix);
+            context.IfcExportPath = context.ResolveArtifactPath(ArtifactSchemas.IfcBuildingSuffix);
             context.RevitBimQaPath = context.ResolveArtifactPath(ArtifactSchemas.RevitBimQaSuffix);
         }
 
@@ -318,6 +321,7 @@ namespace PipelineRunner
                     context.DoorCompletionPath,
                     context.HvacFitsPath,
                     context.BimHandoffPath,
+                    context.IfcExportPath,
                     context.RevitBimQaPath
                 },
                 sidecarBackend = context.SidecarBackend,

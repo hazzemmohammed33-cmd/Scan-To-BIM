@@ -52,6 +52,7 @@ namespace PointCloudEngine.Pipeline
         public string? DoorCompletionPath { get; set; }
         public string? HvacFitsPath { get; set; }
         public string? BimHandoffPath { get; set; }
+        public string? IfcExportPath { get; set; }
         public string? RevitBimQaPath { get; set; }
 
         /// <summary>Set by <c>PipelineRunner</c> after optional RandLA worker health checks / auto-launch.</summary>

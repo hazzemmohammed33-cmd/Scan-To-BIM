@@ -28,6 +28,7 @@ interface StudioState {
   artifactRevision: number
   pipelineJobs: Record<string, PipelineJob>
   artifactsByRoom: Record<string, PipelineArtifact[]>
+  backendJobIdsByRoom: Record<string, string>
   backendStatus: 'checking' | 'connected' | 'offline'
   backendEndpoint: string
   activity: ActivityEntry[]
@@ -92,6 +93,7 @@ const storageKeys = {
   folders: 'scan-to-bim.studio.folders',
   pipelineJobs: 'scan-to-bim.studio.pipelineJobs',
   artifactsByRoom: 'scan-to-bim.studio.artifactsByRoom',
+  backendJobIdsByRoom: 'scan-to-bim.studio.backendJobIdsByRoom',
 }
 
 function readStoredState<T>(key: string, fallback: T): T {
@@ -151,6 +153,9 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   const [artifactsByRoom, setArtifactsByRoom] = useState<Record<string, PipelineArtifact[]>>(() =>
     readStoredState(storageKeys.artifactsByRoom, {}),
   )
+  const [backendJobIdsByRoom, setBackendJobIdsByRoom] = useState<Record<string, string>>(() =>
+    readStoredState(storageKeys.backendJobIdsByRoom, {}),
+  )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
   const [activity, setActivity] = useState<ActivityEntry[]>([
     createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
@@ -180,6 +185,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     writeStoredState(storageKeys.artifactsByRoom, artifactsByRoom)
   }, [artifactsByRoom])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.backendJobIdsByRoom, backendJobIdsByRoom)
+  }, [backendJobIdsByRoom])
 
   useEffect(() => {
     for (const [roomId, artifacts] of Object.entries(artifactsByRoom)) {
@@ -297,6 +306,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       return next
     })
     setArtifactsByRoom((entries) => {
+      const next = { ...entries }
+      delete next[roomId]
+      return next
+    })
+    setBackendJobIdsByRoom((entries) => {
       const next = { ...entries }
       delete next[roomId]
       return next
@@ -438,6 +452,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
           roomName: room?.name ?? roomId,
         })
         setBackendStatus('connected')
+        setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
         addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
         addActivity(`Output folder: ${created.outputDirectory}`, 'info')
 
@@ -548,6 +563,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         artifactRevision,
         pipelineJobs,
         artifactsByRoom,
+        backendJobIdsByRoom,
         backendStatus,
         backendEndpoint: pipelineApiClient.endpoint,
         activity,
