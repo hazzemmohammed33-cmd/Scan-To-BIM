@@ -48,7 +48,7 @@ describe('Studio navigation and mock actions', () => {
     render(<App />)
 
     const file = new File(['0 0 0\n1 1 1'], 'survey-room.xyz', { type: 'text/plain' })
-    fireEvent.change(screen.getByLabelText('Browse XYZ'), { target: { files: [file] } })
+    fireEvent.change(screen.getByLabelText('Browse XYZ / TXT'), { target: { files: [file] } })
 
     expect(await screen.findByText('survey-room.xyz')).toBeInTheDocument()
     expect(screen.getByText('Ready for local preview')).toBeInTheDocument()

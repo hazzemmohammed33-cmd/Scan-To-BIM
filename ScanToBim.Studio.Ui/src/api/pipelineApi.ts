@@ -143,6 +143,47 @@ export class PipelineApiClient {
     return response.text()
   }
 
+  async getScanInputText(areaName: string, roomName: string) {
+    const query = new URLSearchParams({ areaName, roomName })
+    const response = await fetch(`${this.baseUrl}/v1/scan-storage/input?${query.toString()}`, {
+      headers: this.authHeaders(),
+    })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`Could not download scan input: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+
+    return {
+      text: await response.text(),
+      sourceName: response.headers.get('X-Scan-Source') ?? `${areaName}/${roomName}/Input`,
+    }
+  }
+
+  async getScanArtifactText(areaName: string, roomName: string, kind: ArtifactKind) {
+    const query = new URLSearchParams({ areaName, roomName, kind })
+    const response = await fetch(`${this.baseUrl}/v1/scan-storage/artifact?${query.toString()}`, {
+      headers: this.authHeaders(),
+    })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`Could not download scan artifact: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+
+    return response.text()
+  }
+
+  async deleteScanStorage(areaName: string, roomName: string) {
+    const query = new URLSearchParams({ areaName, roomName })
+    const response = await fetch(`${this.baseUrl}/v1/scan-storage?${query.toString()}`, {
+      method: 'DELETE',
+      headers: this.authHeaders(),
+    })
+    if (!response.ok && response.status !== 404) {
+      const body = await response.text()
+      throw new Error(`Could not delete scan storage: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+  }
+
   private authHeaders() {
     return { 'X-Api-Key': this.apiKey }
   }

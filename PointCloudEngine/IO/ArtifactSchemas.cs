@@ -11,6 +11,7 @@ namespace PointCloudEngine.IO
         public const string LayoutGraphSuffix = "layout_graph.json";
         public const string SpaceCandidatesSuffix = "space_candidates.json";
         public const string OpeningCandidatesSuffix = "opening_candidates.json";
+        public const string DoorCompletionSuffix = "door_completion.json";
         public const string HvacFitsSuffix = "hvac_fits.json";
         public const string BimHandoffSuffix = "bim_handoff.json";
         public const string RevitBimQaSuffix = "revit_bim_qa.json";

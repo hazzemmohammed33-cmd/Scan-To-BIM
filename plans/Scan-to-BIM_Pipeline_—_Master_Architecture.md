@@ -88,15 +88,33 @@ writes outputs under:
 .tmp/<AreaName>/<RoomName>/IntegratedMode/
 ```
 
-The uploaded source is stored separately under the same room root in `Input/`.
+The React workspace sends the left-panel folder name as `AreaName` and the scan
+display name as `RoomName`, so UI organization is reflected in the disposable
+`.tmp/` storage tree. The uploaded source is stored separately under the same
+room root in `Input/`. After a refresh, raw preview may reload that uploaded
+source through authenticated
+`GET /v1/scan-storage/input?areaName=...&roomName=...`, which streams the first
+available `.xyz` or `.txt` in `Input/` and exposes its UI source label through
+`X-Scan-Source`. Processed previews may also reload directly from
+`GET /v1/scan-storage/artifact?areaName=...&roomName=...&kind=...`, which maps
+known Studio artifact kinds to files under `IntegratedMode/`; this keeps refresh
+and API-restart recovery independent of the in-memory job repository. The
+classified color index is derived from the integrated run's
+`segment_classifications.csv` `label,palette_r,palette_g,palette_b` columns.
+Deleting a scan from the Studio UI calls the authenticated
+`DELETE /v1/scan-storage?areaName=...&roomName=...` endpoint, which removes that
+room root, including both `Input/` and `IntegratedMode/`, after validating the
+resolved path is inside the configured jobs root.
 The UI must prefer API-published artifacts for uploaded rooms; segmented and
 classified previews must not fall back to static demo XYZ files after a real
 upload has been assigned.
 
-Scan-quality preflight remains a hard gate for integrated UI jobs. If
-`*_preflight.json` reports `pd_pts_per_m3_p10_above_threshold: false` or
-`doc_p10_above_threshold: false`, the job fails before final segmented or
-classified review artifacts are published.
+Scan-quality preflight remains a hard gate for integrated UI jobs. The shared
+threshold profile in `config/scan_quality_thresholds.yaml` requires
+`pd_pts_per_m3_p10_min: 50` and `doc_p10_min: 0.5`; the learned-evaluation
+profile keeps the same values under a stable script path. If `*_preflight.json`
+reports `pd_p10_above_threshold: false` or `doc_p10_above_threshold: false`, the
+job fails before final segmented or classified review artifacts are published.
 
 ### Current Backend Status
 
@@ -220,7 +238,9 @@ priority policy at point level for visual QA: RandLA point labels for `Door`,
 `Beam`, `Wall`, `Window`, and `Floor` override the segment color even when those
 points sit inside a larger segment with a different fused segment label. This
 keeps integration-mode Rhino views aligned with model-mode priority evidence
-while the CSV remains the segment-level provenance contract.
+while the CSV remains the segment-level provenance contract. The artifact remains
+segment-bounded: reduced points with no segment assignment are omitted rather
+than displayed as `Unknown`.
 
 ## Runtime Configuration
 
@@ -262,6 +282,8 @@ When classification runs, the pipeline writes:
 
 - `*_segment_classifications.csv`
 - `*_semantic_labels.xyz`
+- `*_door_completion.json`
+- `*_door_completion.xyz`
 - `*_scene_bundle/`
 - `*_preflight.json`
 
@@ -273,6 +295,17 @@ Model-only runs also write:
 this reduced-scene fusion path. Full-room projection is optional diagnostic or
 presentation output only; if projection blurs labels across surfaces, review the
 reduced-scene semantic output and JSON/CSV provenance first.
+
+`*_door_completion.json` is a post-fusion BIM/review aid for final `Door`
+segments. It does not mutate raw or reduced scan points. The rectifier snaps each
+door candidate into a vertical rectangular extent in its dominant wall plane and
+may snap the bottom edge to the detected floor plane when the gap is small.
+`*_door_completion.xyz` contains synthetic purple filled-rectangle points for
+Rhino inspection and downstream door-candidate handoff. The batch mode runner
+appends those filled rectangle points into the integration
+`<area>-<room>-integrationMode.xyz` preview so the default Rhino comparison view
+shows completed door panels without modifying the underlying semantic CSV or
+raw/reduced scan points.
 
 For side-by-side room batches, use `execution/run_classification_modes.ps1`.
 Given an input root containing S3DIS-style room folders, it writes:
@@ -288,6 +321,9 @@ renames the primary viewable XYZ to `<area>-<room>-<mode>Mode.xyz` when the
 run succeeds, for example `area1-conference2-integrationMode.xyz`. The source
 semantic-label XYZ is moved rather than copied so the mode folder does not keep
 both `*_semantic_labels.xyz` and a second primary view file.
+For integration mode, the runner appends `*_door_completion.xyz` filled
+rectangle points to the primary view once, guarded by an overlay marker comment,
+so repeated skipped runs do not duplicate the synthetic door panels.
 For real executions, the script stops existing TCP listeners/connections on the
 configured learned endpoint port before the first learned mode. This keeps the
 `8002` model-only validation workflow from accidentally reusing a stale worker;

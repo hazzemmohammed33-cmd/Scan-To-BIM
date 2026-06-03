@@ -1,9 +1,9 @@
 import { Canvas, extend, type ThreeElement, useFrame, useThree } from '@react-three/fiber'
-import { Eye, EyeOff, Focus, Minus, Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Eye, EyeOff, Focus, Minus, Palette, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type { ColorLegendEntry, ViewerMode, XyzPointCloud } from '../domain/models.ts'
 
 extend({ OrbitControls })
 
@@ -17,15 +17,17 @@ interface PointCloudViewerProps {
   cloud: XyzPointCloud | null
   mode: ViewerMode
   loading?: boolean
+  colorLegend?: ColorLegendEntry[]
 }
 
 const homeOrientation = { yaw: 42, pitch: 24 }
 const snapOrientations = {
   home: homeOrientation,
-  top: { yaw: 42, pitch: 82 },
-  front: { yaw: 0, pitch: 10 },
-  right: { yaw: 90, pitch: 10 },
-  back: { yaw: 180, pitch: 10 },
+  top: { yaw: 0, pitch: 89 },
+  front: { yaw: 0, pitch: 0 },
+  right: { yaw: 90, pitch: 0 },
+  back: { yaw: 180, pitch: 0 },
+  left: { yaw: -90, pitch: 0 },
 } satisfies Record<string, GizmoOrientation>
 
 interface GizmoOrientation {
@@ -48,6 +50,20 @@ function viewDirectionFromOrientation({ yaw, pitch }: GizmoOrientation): [number
   ]
 }
 
+function srgbToLinear(value: number) {
+  return value <= 0.04045
+    ? value / 12.92
+    : ((value + 0.055) / 1.055) ** 2.4
+}
+
+function createLinearColorBuffer(colors: Float32Array) {
+  const linear = new Float32Array(colors.length)
+  for (let index = 0; index < colors.length; index += 1) {
+    linear[index] = srgbToLinear(colors[index])
+  }
+  return linear
+}
+
 function Scene({
   cloud,
   pointSize,
@@ -63,6 +79,12 @@ function Scene({
 }) {
   const { camera, gl, invalidate, size } = useThree()
   const controls = useRef<OrbitControls | null>(null)
+  const fitState = useRef<{
+    geometry: THREE.BufferGeometry
+    resetToken: number
+    width: number
+    height: number
+  } | null>(null)
   const geometry = useMemo(() => {
     const output = new THREE.BufferGeometry()
     const center = new THREE.Vector3(
@@ -77,7 +99,7 @@ function Scene({
       centered[index + 2] -= center.z
     }
     output.setAttribute('position', new THREE.BufferAttribute(centered, 3))
-    output.setAttribute('color', new THREE.BufferAttribute(cloud.colors, 3))
+    output.setAttribute('color', new THREE.BufferAttribute(createLinearColorBuffer(cloud.colors), 3))
     output.computeBoundingSphere()
     return output
   }, [cloud])
@@ -95,13 +117,33 @@ function Scene({
     const fitDistance = (radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2)) * framingMargin
     const target = geometry.boundingSphere?.center ?? new THREE.Vector3(0, 0, 0)
     const cameraDirection = new THREE.Vector3(...viewDirection).normalize()
+    const previousFit = fitState.current
+    const shouldFit =
+      !previousFit ||
+      previousFit.geometry !== geometry ||
+      previousFit.resetToken !== resetToken ||
+      previousFit.width !== size.width ||
+      previousFit.height !== size.height
+    const currentTarget = controls.current?.target ?? target
+    const currentDistance = camera.position.distanceTo(currentTarget)
+    const orbitDistance =
+      shouldFit || !Number.isFinite(currentDistance) || currentDistance <= 0.001
+        ? fitDistance
+        : Math.max(currentDistance, radius * 0.05)
+
     camera.up.set(0, 0, 1)
-    camera.position.copy(target.clone().add(cameraDirection.multiplyScalar(fitDistance)))
+    camera.position.copy(target.clone().add(cameraDirection.multiplyScalar(orbitDistance)))
     camera.near = Math.max(radius / 1000, 0.001)
     camera.far = Math.max(radius * 100, 1000)
     camera.updateProjectionMatrix()
     controls.current?.target.copy(target)
     controls.current?.update()
+    fitState.current = {
+      geometry,
+      resetToken,
+      width: size.width,
+      height: size.height,
+    }
     invalidate()
   }, [camera, geometry, invalidate, resetToken, size.height, size.width, viewDirection])
 
@@ -129,6 +171,7 @@ function Scene({
           vertexColors
           size={pointSize}
           sizeAttenuation={false}
+          toneMapped={false}
         />
       </points>
       <orbitControls
@@ -148,11 +191,19 @@ function ViewGizmo({
   orientation: GizmoOrientation
   onOrientationChange: (orientation: GizmoOrientation) => void
 }) {
-  const dragStart = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null)
+  const dragStart = useRef<{
+    x: number
+    y: number
+    yaw: number
+    pitch: number
+    snapView: keyof typeof snapOrientations | null
+  } | null>(null)
   const wasDragging = useRef(false)
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
+    const target = event.target instanceof HTMLElement ? event.target : null
+    const viewButton = target?.closest<HTMLButtonElement>('[data-gizmo-view]')
+    const viewName = viewButton?.dataset.gizmoView
     event.currentTarget.setPointerCapture(event.pointerId)
     wasDragging.current = false
     dragStart.current = {
@@ -160,6 +211,7 @@ function ViewGizmo({
       y: event.clientY,
       yaw: orientation.yaw,
       pitch: orientation.pitch,
+      snapView: viewName && viewName in snapOrientations ? viewName as keyof typeof snapOrientations : null,
     }
   }
 
@@ -182,8 +234,12 @@ function ViewGizmo({
   }
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const snapView = dragStart.current?.snapView
     if (dragStart.current) {
       event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (!wasDragging.current && snapView) {
+      onOrientationChange(snapOrientations[snapView])
     }
     dragStart.current = null
     window.setTimeout(() => {
@@ -191,12 +247,12 @@ function ViewGizmo({
     }, 0)
   }
 
-  const snapTo = (nextOrientation: GizmoOrientation) => (event: MouseEvent<HTMLButtonElement>) => {
+  const snapTo = (viewName: keyof typeof snapOrientations) => (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation()
     if (wasDragging.current) {
-      event.preventDefault()
       return
     }
-    onOrientationChange(nextOrientation)
+    onOrientationChange(snapOrientations[viewName])
   }
 
   return (
@@ -220,45 +276,50 @@ function ViewGizmo({
         onPointerCancel={finishDrag}
       >
         <div className="gizmo-cube">
-          <button type="button" className="gizmo-cube-face face-front" onClick={snapTo(snapOrientations.front)}>
+          <button type="button" className="gizmo-cube-face face-front" data-gizmo-view="front" onClick={snapTo('front')}>
             FRONT
           </button>
-          <button type="button" className="gizmo-cube-face face-top" onClick={snapTo(snapOrientations.top)}>
+          <button type="button" className="gizmo-cube-face face-top" data-gizmo-view="top" onClick={snapTo('top')}>
             TOP
           </button>
-          <button type="button" className="gizmo-cube-face face-right" onClick={snapTo(snapOrientations.right)}>
+          <button type="button" className="gizmo-cube-face face-right" data-gizmo-view="right" onClick={snapTo('right')}>
             RIGHT
           </button>
-          <button type="button" className="gizmo-cube-face face-left" onClick={snapTo(snapOrientations.back)}>
+          <button type="button" className="gizmo-cube-face face-left" data-gizmo-view="left" onClick={snapTo('left')}>
             LEFT
           </button>
-          <button type="button" className="gizmo-cube-face face-back" onClick={snapTo(snapOrientations.back)}>
+          <button type="button" className="gizmo-cube-face face-back" data-gizmo-view="back" onClick={snapTo('back')}>
             BACK
           </button>
           <span className="gizmo-cube-face face-bottom" />
         </div>
       </div>
-      <button type="button" className="gizmo-home" title="Isometric view" onClick={snapTo(snapOrientations.home)}>
+      <button
+        type="button"
+        className="gizmo-home"
+        title="Isometric view"
+        onClick={() => onOrientationChange(snapOrientations.home)}
+      >
         HOME
       </button>
-      <span className="gizmo-cardinal north">N</span>
-      <span className="gizmo-cardinal east">E</span>
-      <span className="gizmo-cardinal south">S</span>
-      <span className="gizmo-cardinal west">W</span>
+      <button type="button" className="gizmo-cardinal north" title="Back view" onClick={snapTo('back')}>N</button>
+      <button type="button" className="gizmo-cardinal east" title="Right view" onClick={snapTo('right')}>E</button>
+      <button type="button" className="gizmo-cardinal south" title="Front view" onClick={snapTo('front')}>S</button>
+      <button type="button" className="gizmo-cardinal west" title="Left view" onClick={snapTo('left')}>W</button>
     </div>
   )
 }
 
-export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudViewerProps) {
+export function PointCloudViewer({ cloud, mode, loading = false, colorLegend = [] }: PointCloudViewerProps) {
   const [pointSize, setPointSize] = useState(2)
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
   const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
+  const [legendCollapsed, setLegendCollapsed] = useState(false)
   const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
 
   const updateOrientation = (nextOrientation: GizmoOrientation) => {
     setOrientation(nextOrientation)
-    setResetToken((value) => value + 1)
   }
 
   return (
@@ -270,6 +331,37 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
           <span className={mode === 'classified' ? 'active' : ''}>CLASSIFIED</span>
         </div>
         <div className="viewer-actions">
+          {mode === 'classified' && colorLegend.length > 0 && (
+            <div className={legendCollapsed ? 'toolbar-color-index collapsed' : 'toolbar-color-index'}>
+              <button
+                type="button"
+                className="color-index-toggle"
+                aria-expanded={!legendCollapsed}
+                title="Color index"
+                onClick={() => setLegendCollapsed((value) => !value)}
+              >
+                <Palette size={14} />
+                <span>Color index</span>
+                {legendCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
+              {!legendCollapsed && (
+                <div className="color-index-popover" aria-label="Classified color index">
+                  <div className="color-index-list">
+                    {colorLegend.map((entry) => (
+                      <div className="color-index-row" key={`${entry.label}-${entry.color.join('-')}`}>
+                        <span
+                          className="color-swatch"
+                          style={{ backgroundColor: `rgb(${entry.color.join(',')})` }}
+                        />
+                        <span>{entry.label}</span>
+                        <small>{entry.count}</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <label title="Point size">
             <Minus size={13} />
             <input
@@ -290,7 +382,8 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
             type="button"
             title="Reset view"
             onClick={() => {
-              updateOrientation(homeOrientation)
+              setOrientation(homeOrientation)
+              setResetToken((value) => value + 1)
             }}
           >
             <Focus size={15} />

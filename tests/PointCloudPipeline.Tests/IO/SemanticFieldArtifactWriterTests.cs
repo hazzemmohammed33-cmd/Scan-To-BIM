@@ -92,4 +92,67 @@ public sealed class SemanticFieldArtifactWriterTests
             }
         }
     }
+
+    [Fact]
+    public void WriteIntegratedModelPriorityColoredXyz_OmitsUnsegmentedReducedPoints()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"integrated_priority_segment_bound_{Guid.NewGuid():N}.xyz");
+        try
+        {
+            var cloud = new PointCloud(new List<Point3D>
+            {
+                new(0, 0, 0),
+                new(1, 0, 0),
+                new(2, 0, 0)
+            });
+            int[] assignments = { 0, -1, 0 };
+            var classifications = new[]
+            {
+                new SegmentClassification
+                {
+                    SegmentIndex = 0,
+                    Label = SegmentLabel.Wall,
+                    Confidence = 0.9f,
+                    Source = "randla"
+                }
+            };
+            var prediction = new RandLaScenePrediction
+            {
+                LabelSpace = "s3dis13",
+                PointCount = 3,
+                CheckpointArea = "Area_1",
+                CheckpointSnapshot = "snap-26001",
+                Predictions = new[]
+                {
+                    new RandLaPointPrediction { PointIndex = 0, ClassId = 2, Confidence = 0.9f },
+                    new RandLaPointPrediction { PointIndex = 1, ClassId = 6, Confidence = 0.9f },
+                    new RandLaPointPrediction { PointIndex = 2, ClassId = 2, Confidence = 0.9f }
+                }
+            };
+
+            SemanticFieldArtifactWriter.WriteIntegratedModelPriorityColoredXyz(
+                path,
+                cloud,
+                assignments,
+                classifications,
+                prediction);
+
+            string[] pointLines = File.ReadAllLines(path)
+                .Where(line => !line.StartsWith("#"))
+                .ToArray();
+
+            (int wallR, int wallG, int wallB) = SemanticFieldArtifactWriter.ColorFor(SegmentLabel.Wall);
+            (int unknownR, int unknownG, int unknownB) = SemanticFieldArtifactWriter.ColorFor(SegmentLabel.Unknown);
+            Assert.Equal(2, pointLines.Length);
+            Assert.All(pointLines, line => Assert.EndsWith($"{wallR} {wallG} {wallB}", line));
+            Assert.DoesNotContain(pointLines, line => line.EndsWith($"{unknownR} {unknownG} {unknownB}"));
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+    }
 }

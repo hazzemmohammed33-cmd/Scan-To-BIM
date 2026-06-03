@@ -141,7 +141,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
         onDragOver={(event) => event.preventDefault()}
         onDrop={mode === 'raw' ? dropFile : undefined}
       >
-        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} />
+        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} colorLegend={viewModel.colorLegend} />
         {mode === 'raw' && <span className="drop-hint">DROP LOCAL .XYZ / .TXT TO REPLACE RAW PREVIEW</span>}
         {error && <p className="inline-error">{error}</p>}
       </div>

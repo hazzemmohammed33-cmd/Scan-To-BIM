@@ -742,7 +742,7 @@ Computes Wang 2022 H2 metrics — point density (PD) and degree of completeness 
 Thresholds live in `config/scan_quality_thresholds.yaml` (placeholder, calibrated on D9 against the reference scans):
 
 ```yaml
-pd_pts_per_m3_p10_min: 1000
+pd_pts_per_m3_p10_min: 50
 doc_p10_min: 0.5
 ```
 

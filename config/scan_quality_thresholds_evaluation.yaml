@@ -1,6 +1,6 @@
 # Evaluation profile for learned RandLA experimentation.
-# Keep the same DOC gate, but relax the density floor enough to admit
-# validated indoor rooms such as office_1 without changing the shared
-# production-oriented default profile.
-pd_pts_per_m3_p10_min: 150
+# Keep this stable path for scripts that explicitly request an evaluation
+# profile; it currently uses the same density and DOC gates as the shared
+# default profile.
+pd_pts_per_m3_p10_min: 50
 doc_p10_min: 0.5

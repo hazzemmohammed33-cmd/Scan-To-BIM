@@ -176,6 +176,7 @@ namespace PipelineRunner
             context.LayoutGraphPath = context.ResolveArtifactPath(ArtifactSchemas.LayoutGraphSuffix);
             context.SpaceCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.SpaceCandidatesSuffix);
             context.OpeningCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.OpeningCandidatesSuffix);
+            context.DoorCompletionPath = context.ResolveArtifactPath(ArtifactSchemas.DoorCompletionSuffix);
             context.HvacFitsPath = context.ResolveArtifactPath(ArtifactSchemas.HvacFitsSuffix);
             context.BimHandoffPath = context.ResolveArtifactPath(ArtifactSchemas.BimHandoffSuffix);
             context.RevitBimQaPath = context.ResolveArtifactPath(ArtifactSchemas.RevitBimQaSuffix);
@@ -314,6 +315,7 @@ namespace PipelineRunner
                     context.LayoutGraphPath,
                     context.SpaceCandidatesPath,
                     context.OpeningCandidatesPath,
+                    context.DoorCompletionPath,
                     context.HvacFitsPath,
                     context.BimHandoffPath,
                     context.RevitBimQaPath

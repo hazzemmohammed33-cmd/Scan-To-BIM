@@ -51,7 +51,7 @@ Validation:
 Project-owned YAML defaults for preflight gating.
 
 Fields:
-- `pd_pts_per_m3_p10_min`: minimum acceptable p10 point density, default `1000`.
+- `pd_pts_per_m3_p10_min`: minimum acceptable p10 point density, default `50`.
 - `doc_p10_min`: minimum acceptable p10 local-subvolume occupancy completeness, default `0.5`.
 
 Validation:

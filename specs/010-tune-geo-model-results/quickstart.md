@@ -60,6 +60,7 @@ Expected evidence outcomes:
 
 - EC-001, EC-003, EC-007: geometry-only door false positives are absent from integration.
 - EC-001, EC-005, EC-008: model doors/beams are retained in integration.
+- Door rectification: successful integration runs with final `Door` labels write `*_door_completion.json` and `*_door_completion.xyz`; the batch runner appends the synthetic purple filled rectangles into `*-integrationMode.xyz` for Rhino inspection without changing raw/reduced scan points or semantic CSV labels.
 - EC-004: floor remains floor in integration.
 - EC-006: model wall is not demoted to review.
 - EC-009: geometry-only false window does not override model wall.

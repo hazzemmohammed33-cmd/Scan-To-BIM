@@ -20,10 +20,11 @@ import {
   Server,
   SquareStack,
   TriangleAlert,
+  Trash2,
   XCircle,
   X,
 } from 'lucide-react'
-import type { CSSProperties, PointerEvent, PropsWithChildren, ReactNode } from 'react'
+import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useStudioState } from '../state/StudioState.tsx'
@@ -64,7 +65,38 @@ function getStoredPanelWidth(key: string, side: 'left' | 'right') {
 }
 
 function RoomList({ activeRoomId }: { activeRoomId?: string }) {
-  const { folders, rooms, addFolder, renameFolder, toggleFolder } = useStudioState()
+  const {
+    folders,
+    rooms,
+    addFolder,
+    deleteRoom,
+    finalizeFolderName,
+    moveRoomToFolder,
+    renameFolder,
+    toggleFolder,
+  } = useStudioState()
+  const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null)
+
+  const dragRoom = (roomId: string) => (event: DragEvent<HTMLElement>) => {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-scan-room-id', roomId)
+  }
+
+  const allowFolderDrop = (folderId: string) => (event: DragEvent<HTMLElement>) => {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    setDropTargetFolderId(folderId)
+  }
+
+  const dropRoomIntoFolder = (folderId: string) => (event: DragEvent<HTMLElement>) => {
+    event.preventDefault()
+    const roomId = event.dataTransfer.getData('application/x-scan-room-id')
+    if (roomId) {
+      moveRoomToFolder(roomId, folderId)
+    }
+    setDropTargetFolderId(null)
+  }
+
   return (
     <section className="room-section">
       <header>
@@ -77,7 +109,14 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
         {folders.map((folder) => {
           const folderRooms = rooms.filter((room) => room.folderId === folder.id)
           return (
-            <section className="scan-folder" key={folder.id}>
+            <section
+              className={dropTargetFolderId === folder.id ? 'scan-folder drop-target' : 'scan-folder'}
+              key={folder.id}
+              onDragEnter={allowFolderDrop(folder.id)}
+              onDragOver={allowFolderDrop(folder.id)}
+              onDragLeave={() => setDropTargetFolderId(null)}
+              onDrop={dropRoomIntoFolder(folder.id)}
+            >
               <div className="scan-folder-row">
                 <button type="button" title="Expand folder" onClick={() => toggleFolder(folder.id)}>
                   {folder.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -87,18 +126,41 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                   aria-label={`Rename ${folder.name}`}
                   value={folder.name}
                   onChange={(event) => renameFolder(folder.id, event.target.value)}
+                  onBlur={() => finalizeFolderName(folder.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.currentTarget.blur()
+                    }
+                  }}
                 />
                 <small>{folderRooms.length}</small>
               </div>
               {folder.expanded && (
                 <div className="scan-folder-contents">
                   {folderRooms.map((room) => (
-                    <article className={activeRoomId === room.id ? 'room active' : 'room'} key={room.id}>
-                      <NavLink to={`/viewer/raw/${room.id}`}>
-                        <span className={`status-dot ${room.status}`} />
-                        <strong>{room.name}</strong>
-                        <small>{room.status}</small>
-                      </NavLink>
+                    <article
+                      className={activeRoomId === room.id ? 'room active' : 'room'}
+                      draggable
+                      key={room.id}
+                      onDragStart={dragRoom(room.id)}
+                      onDragEnd={() => setDropTargetFolderId(null)}
+                    >
+                      <div className="room-row">
+                        <NavLink className="room-link" to={`/viewer/raw/${room.id}`}>
+                          <span className={`status-dot ${room.status}`} />
+                          <strong>{room.name}</strong>
+                          <small>{room.status}</small>
+                        </NavLink>
+                        <button
+                          type="button"
+                          className="room-delete"
+                          title={`Delete ${room.name}`}
+                          aria-label={`Delete ${room.name}`}
+                          onClick={() => deleteRoom(room.id)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                       {(room.status === 'processed' || room.status === 'review') && (
                         <div className="room-artifacts">
                           <NavLink to={`/viewer/segmented/${room.id}`}>

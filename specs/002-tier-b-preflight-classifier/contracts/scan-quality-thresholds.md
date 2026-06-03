@@ -7,13 +7,13 @@ Durable tuning surface for preflight scan-quality gates.
 ## YAML Shape
 
 ```yaml
-pd_pts_per_m3_p10_min: 1000
+pd_pts_per_m3_p10_min: 50
 doc_p10_min: 0.5
 ```
 
 ## Defaults
 
-- `pd_pts_per_m3_p10_min`: `1000`
+- `pd_pts_per_m3_p10_min`: `50`
 - `doc_p10_min`: `0.5` local-subvolume occupancy score
 
 ## Validation

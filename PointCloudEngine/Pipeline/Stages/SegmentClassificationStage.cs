@@ -1176,6 +1176,24 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             context.Logger.Info($"  Saved semantic labels: {xyzPath}");
+
+            if (context.SegmentFeatures != null)
+            {
+                DoorCompletionArtifact doorCompletion = DoorCompletion.CompleteDoors(
+                    context.SegmentFeatures,
+                    classifications,
+                    context.ReducedCloud,
+                    context.ReducedPointSegmentAssignments,
+                    context.RandLaPrediction);
+                string doorCompletionPath = context.DoorCompletionPath
+                    ?? context.ResolveArtifactPath(ArtifactSchemas.DoorCompletionSuffix);
+                DoorCompletionArtifactWriter.WriteJson(doorCompletionPath, doorCompletion);
+                string doorCompletionXyzPath = context.ResolveArtifactPath("door_completion.xyz");
+                DoorCompletionArtifactWriter.WriteFilledRectanglesXyz(doorCompletionXyzPath, doorCompletion);
+                context.Logger.Info(
+                    $"  Saved door completion candidates: {doorCompletionPath} ({doorCompletion.Candidates.Count:N0})");
+                context.Logger.Info($"  Saved door completion filled preview: {doorCompletionXyzPath}");
+            }
         }
 
         private static string ResolvePath(string path)

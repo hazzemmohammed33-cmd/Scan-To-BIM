@@ -69,7 +69,9 @@ The integration-mode visual XYZ artifact must also apply model priority at point
 level for `Door`, `Beam`, `Wall`, `Window`, and `Floor`. This is required because
 model-only views are point-level RandLA predictions, while fused CSV rows are
 segment-level decisions; model-priority points inside a larger wall segment must
-remain visible in integration-mode Rhino inspection.
+remain visible in integration-mode Rhino inspection. The visual artifact remains
+segment-bounded: reduced points without a segment assignment must be omitted
+rather than shown as `Unknown`.
 
 Expected new or revised outcomes should distinguish:
 
@@ -81,6 +83,26 @@ Expected new or revised outcomes should distinguish:
 - geometry-only unsupported door rejected: `geometry_door_without_model_support`
 - occluded window completion: `randla_window_anchor_geometry_completion`
 - occluded window review fallback: `occluded_window_span_review_required`
+
+## Post-Fusion Door Rectification Artifact
+
+After final fusion, each final `Door` segment may produce a conservative
+rectangular completion candidate. This is an artifact-level BIM/review aid, not
+a mutation of raw/reduced scan points or final segment labels.
+
+Required outputs:
+
+```text
+*_door_completion.json
+*_door_completion.xyz
+```
+
+`*_door_completion.json` must record the source segment index, source/fusion
+metadata, original extent, completed extent, dominant wall-plane axis, completed
+corners, bottom floor snap distance, review status, and completion reason.
+`*_door_completion.xyz` must visualize synthetic filled rectangles using the
+door color so Rhino review can compare the completed panel against the semantic
+point cloud and downstream BIM handoff can consume a rectangular door candidate.
 
 ## Completion-First Occluded Window Behavior
 

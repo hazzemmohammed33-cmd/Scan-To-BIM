@@ -47,11 +47,11 @@ The script computes floor/ceiling Z-bands from a 2 cm smoothed Z histogram plus 
 Threshold profiles:
 
 - `config/scan_quality_thresholds.yaml`
-  - strict shared default
-  - intended for production-oriented gating
+  - shared default density/DOC gate
+  - currently requires `pd_pts_per_m3_p10_min: 50` and `doc_p10_min: 0.5`
 - `config/scan_quality_thresholds_evaluation.yaml`
   - learned-evaluation profile
-  - keeps the same DOC gate but relaxes the p10 density floor for RandLA experimentation on validated indoor rooms such as `office_1`
+  - stable script profile path for RandLA experimentation; currently uses the same `50` p10 density floor and DOC gate as the shared default
 
 Manual smoke test:
 

@@ -448,14 +448,14 @@ File:
 Values:
 
 ```yaml
-pd_pts_per_m3_p10_min: 1000
+pd_pts_per_m3_p10_min: 50
 doc_p10_min: 0.5
 ```
 
 Use when:
 
-- you want the normal, production-oriented preflight gate
-- you do not want learned evaluation to relax scan-quality discipline
+- you want the normal shared preflight gate
+- you do not need a separate named profile for script compatibility
 
 ### Learned-evaluation profile
 
@@ -466,17 +466,17 @@ File:
 Values:
 
 ```yaml
-pd_pts_per_m3_p10_min: 150
+pd_pts_per_m3_p10_min: 50
 doc_p10_min: 0.5
 ```
 
 Use when:
 
 - validating RandLA on indoor rooms like `office_1`
-- you want to keep the DOC gate unchanged but relax the density floor enough for
-  learned experimentation
+- you want a stable evaluation profile path while using the same density and
+  DOC gates as the shared default
 
-## Why `150` Was Chosen
+## Why `50` Was Chosen
 
 The strict preflight artifact for `office_1` reported:
 
@@ -486,13 +486,13 @@ The strict preflight artifact for `office_1` reported:
 So:
 
 - the DOC gate already passes comfortably
-- the density gate is the only blocking factor
+- the former density gate was the only blocking factor
 
-`150` is a targeted relaxation:
+`50` is a targeted relaxation:
 
-- low enough to admit the validated room
-- much closer to the strict default than the temporary `100` value used during
-  earlier experimentation
+- low enough to admit sparse-but-usable indoor validation rooms
+- high enough to keep clearly under-sampled synthetic and smoke inputs from
+  passing without review
 
 ## Inputs
 

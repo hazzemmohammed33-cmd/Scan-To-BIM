@@ -237,8 +237,9 @@ What happens:
 
 Why the evaluation profile was used:
 
-- `office_1` fails the strict default density floor
-- but passes the checked-in learned-evaluation threshold profile
+- `office_1` failed the former strict default density floor
+- but passed the checked-in learned-evaluation threshold profile used for that
+  validation run
 
 Final result from the successful run:
 

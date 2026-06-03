@@ -32,7 +32,8 @@ builder.Services.AddCors(options =>
                 "http://127.0.0.1:5173",
                 "https://scan-to-bim-studio.local")
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .WithExposedHeaders("X-Scan-Source");
     });
 });
 
@@ -205,6 +206,117 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
     });
 });
 
+app.MapDelete("/v1/scan-storage", [Authorize] (
+    [FromQuery] string areaName,
+    [FromQuery] string roomName,
+    IOptions<ApiJobOptions> options) =>
+{
+    string jobsRoot = Path.GetFullPath(ResolveJobsRoot(options.Value));
+    string safeAreaName = SafePathPart(areaName, "Area");
+    string safeRoomName = SafePathPart(roomName, "Room");
+    string roomRoot = Path.GetFullPath(Path.Combine(jobsRoot, safeAreaName, safeRoomName));
+    string relative = Path.GetRelativePath(jobsRoot, roomRoot);
+    if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+    {
+        return Results.BadRequest(new { error = "Scan storage path is outside the configured jobs root." });
+    }
+
+    if (Directory.Exists(roomRoot))
+    {
+        Directory.Delete(roomRoot, recursive: true);
+    }
+
+    return Results.NoContent();
+});
+
+app.MapGet("/v1/scan-storage/input", [Authorize] (
+    [FromQuery] string areaName,
+    [FromQuery] string roomName,
+    HttpResponse response,
+    IOptions<ApiJobOptions> options) =>
+{
+    string jobsRoot = Path.GetFullPath(ResolveJobsRoot(options.Value));
+    string safeAreaName = SafePathPart(areaName, "Area");
+    string safeRoomName = SafePathPart(roomName, "Room");
+    string inputDirectory = Path.GetFullPath(Path.Combine(jobsRoot, safeAreaName, safeRoomName, "Input"));
+    string relative = Path.GetRelativePath(jobsRoot, inputDirectory);
+    if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+    {
+        return Results.BadRequest(new { error = "Scan input path is outside the configured jobs root." });
+    }
+
+    if (!Directory.Exists(inputDirectory))
+    {
+        return Results.NotFound(new { error = "Scan input directory does not exist." });
+    }
+
+    string? inputPath = Directory
+        .EnumerateFiles(inputDirectory)
+        .Where(path =>
+            string.Equals(Path.GetExtension(path), ".xyz", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase))
+        .OrderBy(path => string.Equals(Path.GetExtension(path), ".xyz", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+        .ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+        .FirstOrDefault();
+
+    if (inputPath is null)
+    {
+        return Results.NotFound(new { error = "No XYZ or TXT input file is available for this scan." });
+    }
+
+    response.Headers["X-Scan-Source"] = $"{safeAreaName}/{safeRoomName}/Input/{Path.GetFileName(inputPath)}";
+    return Results.File(
+        inputPath,
+        ContentTypeForArtifactPath(inputPath),
+        Path.GetFileName(inputPath),
+        enableRangeProcessing: true);
+});
+
+app.MapGet("/v1/scan-storage/artifact", [Authorize] (
+    [FromQuery] string areaName,
+    [FromQuery] string roomName,
+    [FromQuery] string kind,
+    HttpResponse response,
+    IOptions<ApiJobOptions> options) =>
+{
+    if (!TryGetArtifactSuffix(kind, out string? suffix))
+    {
+        return Results.BadRequest(new { error = $"Unsupported artifact kind: {kind}" });
+    }
+
+    string jobsRoot = Path.GetFullPath(ResolveJobsRoot(options.Value));
+    string safeAreaName = SafePathPart(areaName, "Area");
+    string safeRoomName = SafePathPart(roomName, "Room");
+    string outputDirectory = Path.GetFullPath(Path.Combine(jobsRoot, safeAreaName, safeRoomName, "IntegratedMode"));
+    string relative = Path.GetRelativePath(jobsRoot, outputDirectory);
+    if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+    {
+        return Results.BadRequest(new { error = "Scan artifact path is outside the configured jobs root." });
+    }
+
+    if (!Directory.Exists(outputDirectory))
+    {
+        return Results.NotFound(new { error = "IntegratedMode artifact directory does not exist." });
+    }
+
+    string? artifactPath = Directory
+        .EnumerateFiles(outputDirectory, $"*_{suffix}")
+        .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+        .FirstOrDefault();
+
+    if (artifactPath is null)
+    {
+        return Results.NotFound(new { error = $"Artifact is not available: {kind}" });
+    }
+
+    response.Headers["X-Scan-Source"] = $"{safeAreaName}/{safeRoomName}/IntegratedMode/{Path.GetFileName(artifactPath)}";
+    return Results.File(
+        artifactPath,
+        ContentTypeForArtifactPath(artifactPath),
+        Path.GetFileName(artifactPath),
+        enableRangeProcessing: true);
+});
+
 app.MapGet("/v1/jobs/{id}", [Authorize] async (string id, IJobRepository repository, CancellationToken cancellationToken) =>
 {
     JobRecord? job = await repository.GetAsync(id, cancellationToken);
@@ -311,6 +423,26 @@ static string ContentTypeForArtifactPath(string artifactPath)
         ".json" => "application/json",
         ".csv" => "text/csv",
         ".xyz" => "text/plain",
+        ".txt" => "text/plain",
         _ => "application/octet-stream"
     };
+}
+
+static bool TryGetArtifactSuffix(string kind, out string? suffix)
+{
+    suffix = kind switch
+    {
+        "filtered_xyz" => "filtered.xyz",
+        "normals_xyz" => "normals.xyz",
+        "segmented_xyz" => "segmented.xyz",
+        "segment_features_csv" => "segment_features.csv",
+        "segment_classifications.csv" => "segment_classifications.csv",
+        "semantic_candidates.xyz" => "semantic_labels.xyz",
+        "model_semantic_labels.xyz" => "model_semantic_labels.xyz",
+        "preflight_json" => "preflight.json",
+        "bim_handoff.json" => "bim_handoff.json",
+        _ => null
+    };
+
+    return suffix is not null;
 }

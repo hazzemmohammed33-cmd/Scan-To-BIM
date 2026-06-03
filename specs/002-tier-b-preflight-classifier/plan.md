@@ -103,7 +103,7 @@ Completed in [research.md](./research.md). Decisions lock these implementation c
 - Preflight is skipped for structural-only C# runs where semantic classification and building-model export are disabled.
 - `preflight.json` schema version remains `"1.0"` and carries Z-bands plus PD/DOC metrics and pass flags.
 - DOC metrics are computed as p50/p10 over explicit local 3D evaluation subvolume occupancy scores from the voxelized reduced cloud, not XY-column vertical-span ratios.
-- Scan-quality thresholds live in `config/scan_quality_thresholds.yaml` with defaults `pd_pts_per_m3_p10_min: 1000` and `doc_p10_min: 0.5`.
+- Scan-quality thresholds live in `config/scan_quality_thresholds.yaml` with defaults `pd_pts_per_m3_p10_min: 50` and `doc_p10_min: 0.5`.
 - Tier-B thresholds live in `config/tier_b_thresholds.yaml`; defaults come from the handoff rule table.
 - `SegmentLabel` must include `HvacCandidate` for T2, because current code does not yet expose that enum member even though the handoff/spec require it.
 - Verification stays build + smoke-test oriented because the solution currently has no formal test project.

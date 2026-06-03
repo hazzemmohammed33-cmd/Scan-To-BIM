@@ -1,6 +1,7 @@
 import { useEffect, useState, type DragEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type {
+  ColorLegendEntry,
   ExportReadiness,
   PipelineArtifact,
   RevitMapping,
@@ -8,6 +9,7 @@ import type {
   ViewerMode,
   XyzPointCloud,
 } from '../domain/models.ts'
+import { pipelineApiClient } from '../api/pipelineApi.ts'
 import { studioDataProvider } from '../services/studioServices.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 
@@ -17,6 +19,115 @@ export function roomLabel(room: RoomScan | undefined) {
 
 export function validXyzFile(file: File | undefined): file is File {
   return Boolean(file?.name.toLowerCase().match(/\.(xyz|txt)$/))
+}
+
+function artifactJobId(artifact: PipelineArtifact) {
+  const suffix = `-${artifact.kind}`
+  return artifact.id.endsWith(suffix) ? artifact.id.slice(0, -suffix.length) : null
+}
+
+function parseCsvLine(line: string) {
+  const values: string[] = []
+  let current = ''
+  let quoted = false
+
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index]
+    const next = line[index + 1]
+
+    if (character === '"' && quoted && next === '"') {
+      current += '"'
+      index += 1
+    } else if (character === '"') {
+      quoted = !quoted
+    } else if (character === ',' && !quoted) {
+      values.push(current)
+      current = ''
+    } else {
+      current += character
+    }
+  }
+
+  values.push(current)
+  return values
+}
+
+function visualLegendLabel(label: string) {
+  switch (label) {
+    case 'Wall':
+    case 'WallCandidate':
+    case 'FinishSurfaceCandidate':
+      return 'FinishSurface'
+    case 'FloorCandidate':
+      return 'Floor'
+    case 'CeilingCandidate':
+      return 'Ceiling'
+    default:
+      return label
+  }
+}
+
+export function parseClassificationColorLegend(csv: string): ColorLegendEntry[] {
+  const lines = csv.split(/\r?\n/).filter((line) => line.trim())
+  const header = lines[0] ? parseCsvLine(lines[0]) : []
+  const labelIndex = header.indexOf('label')
+  const redIndex = header.indexOf('palette_r')
+  const greenIndex = header.indexOf('palette_g')
+  const blueIndex = header.indexOf('palette_b')
+  if (labelIndex < 0 || redIndex < 0 || greenIndex < 0 || blueIndex < 0) {
+    return []
+  }
+
+  const entries = new Map<string, ColorLegendEntry>()
+  for (const line of lines.slice(1)) {
+    const values = parseCsvLine(line)
+    const label = values[labelIndex]?.trim()
+    const red = Number(values[redIndex])
+    const green = Number(values[greenIndex])
+    const blue = Number(values[blueIndex])
+    if (!label || !Number.isFinite(red) || !Number.isFinite(green) || !Number.isFinite(blue)) {
+      continue
+    }
+
+    const displayLabel = visualLegendLabel(label)
+    const key = `${displayLabel}:${red}:${green}:${blue}`
+    const existing = entries.get(key)
+    if (existing) {
+      existing.count += 1
+    } else {
+      entries.set(key, { label: displayLabel, color: [red, green, blue], count: 1 })
+    }
+  }
+
+  const preferredOrder = [
+    'Ceiling',
+    'Floor',
+    'FinishSurface',
+    'Wall',
+    'FinishSurfaceCandidate',
+    'WallCandidate',
+    'Door',
+    'Window',
+    'Beam',
+    'Column',
+    'Pipe',
+    'Duct',
+    'HvacCandidate',
+    'Stair',
+    'ReviewRequired',
+    'Clutter',
+    'Unknown',
+  ]
+
+  return [...entries.values()].sort((left, right) => {
+    const leftOrder = preferredOrder.indexOf(left.label)
+    const rightOrder = preferredOrder.indexOf(right.label)
+    if (leftOrder !== rightOrder) {
+      return (leftOrder === -1 ? preferredOrder.length : leftOrder) -
+        (rightOrder === -1 ? preferredOrder.length : rightOrder)
+    }
+    return left.label.localeCompare(right.label)
+  })
 }
 
 export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
@@ -64,6 +175,57 @@ export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
   return { cloud, loading, error }
 }
 
+function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
+  const { artifactsByRoom, artifactRevision, folders, rooms } = useStudioState()
+  const [legend, setLegend] = useState<ColorLegendEntry[]>([])
+  const classificationArtifact = artifactsByRoom[roomId]?.find(
+    (artifact) => artifact.kind === 'segment_classifications.csv',
+  )
+  const jobId = classificationArtifact ? artifactJobId(classificationArtifact) : null
+  const room = rooms.find((entry) => entry.id === roomId)
+  const folder = folders.find((entry) => entry.id === room?.folderId)
+  const areaName = folder?.name.trim() || room?.floor || 'Area'
+  const roomName = room?.name || roomId
+
+  useEffect(() => {
+    let cancelled = false
+    if (mode !== 'classified' || !classificationArtifact) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLegend([])
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const request = pipelineApiClient
+      .getScanArtifactText(areaName, roomName, 'segment_classifications.csv')
+      .catch((error) => {
+        if (jobId) {
+          return pipelineApiClient.getArtifactText(jobId, 'segment_classifications.csv')
+        }
+        throw error
+      })
+
+    void request
+      .then((csv) => {
+        if (!cancelled) {
+          setLegend(parseClassificationColorLegend(csv))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLegend([])
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [areaName, artifactRevision, classificationArtifact, jobId, mode, roomName])
+
+  return legend
+}
+
 export function useInspectorViewModel(roomId: string) {
   const { artifactsByRoom, artifactRevision, rooms, source } = useStudioState()
   const backendArtifacts = artifactsByRoom[roomId]
@@ -96,6 +258,7 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
   const room = rooms.find((entry) => entry.id === roomId)
   const folder = folders.find((entry) => entry.id === room?.folderId)
   const pointCloud = usePointCloudViewModel(roomId, mode)
+  const colorLegend = useClassificationColorLegend(roomId, mode)
 
   const acceptUpload = (file: File | undefined) => {
     if (!validXyzFile(file)) {
@@ -129,6 +292,7 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
     headingTitle: workspace
       ? `North Tower / Level 01${folder ? ` / ${folder.name}` : ''} / ${roomLabel(room)}`
       : `${folder ? `${folder.name} / ` : ''}${roomLabel(room)} / ${mode} preview`,
+    colorLegend,
     acceptUpload,
     dropFile,
     startProcess,

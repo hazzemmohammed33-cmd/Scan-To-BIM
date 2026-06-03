@@ -34,7 +34,10 @@ interface StudioState {
   checkBackendStatus: () => void
   addFolder: () => string
   renameFolder: (folderId: string, name: string) => void
+  finalizeFolderName: (folderId: string) => void
   toggleFolder: (folderId: string) => void
+  moveRoomToFolder: (roomId: string, folderId: string) => void
+  deleteRoom: (roomId: string) => void
   uploadRaw: (roomId: string, file: File, folderId?: string) => string
   beginProcessing: (roomId: string) => void
   completeProcessing: (roomId: string) => void
@@ -84,8 +87,37 @@ function createActivityEntry(id: number, message: string, level: ActivityEntry['
   }
 }
 
+const storageKeys = {
+  rooms: 'scan-to-bim.studio.rooms',
+  folders: 'scan-to-bim.studio.folders',
+  pipelineJobs: 'scan-to-bim.studio.pipelineJobs',
+  artifactsByRoom: 'scan-to-bim.studio.artifactsByRoom',
+}
+
+function readStoredState<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : structuredClone(fallback)
+  } catch {
+    return structuredClone(fallback)
+  }
+}
+
+function writeStoredState(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // Workspace state is best-effort; large imported previews can hit browser quota.
+  }
+}
+
 function fileStem(fileName: string) {
   return fileName.replace(/\.(xyz|txt)$/i, '')
+}
+
+function artifactJobId(artifact: PipelineArtifact) {
+  const suffix = `-${artifact.kind}`
+  return artifact.id.endsWith(suffix) ? artifact.id.slice(0, -suffix.length) : null
 }
 
 function slugify(value: string) {
@@ -109,12 +141,16 @@ function uniqueRoomId(baseName: string, rooms: RoomScan[]) {
 }
 
 export function StudioStateProvider({ children }: PropsWithChildren) {
-  const [rooms, setRooms] = useState<RoomScan[]>(() => structuredClone(demoRooms))
-  const [folders, setFolders] = useState<ScanFolder[]>(() => structuredClone(demoFolders))
+  const [rooms, setRooms] = useState<RoomScan[]>(() => readStoredState(storageKeys.rooms, demoRooms))
+  const [folders, setFolders] = useState<ScanFolder[]>(() => readStoredState(storageKeys.folders, demoFolders))
   const [revision, setRevision] = useState(0)
   const [artifactRevision, setArtifactRevision] = useState(0)
-  const [pipelineJobs, setPipelineJobs] = useState<Record<string, PipelineJob>>({})
-  const [artifactsByRoom, setArtifactsByRoom] = useState<Record<string, PipelineArtifact[]>>({})
+  const [pipelineJobs, setPipelineJobs] = useState<Record<string, PipelineJob>>(() =>
+    readStoredState(storageKeys.pipelineJobs, {}),
+  )
+  const [artifactsByRoom, setArtifactsByRoom] = useState<Record<string, PipelineArtifact[]>>(() =>
+    readStoredState(storageKeys.artifactsByRoom, {}),
+  )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
   const [activity, setActivity] = useState<ActivityEntry[]>([
     createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
@@ -128,6 +164,67 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     roomsRef.current = rooms
   }, [rooms])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.rooms, rooms)
+  }, [rooms])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.folders, folders)
+  }, [folders])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.pipelineJobs, pipelineJobs)
+  }, [pipelineJobs])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.artifactsByRoom, artifactsByRoom)
+  }, [artifactsByRoom])
+
+  useEffect(() => {
+    for (const [roomId, artifacts] of Object.entries(artifactsByRoom)) {
+      const room = rooms.find((entry) => entry.id === roomId)
+      const folder = folders.find((entry) => entry.id === room?.folderId)
+      const segmented = artifacts.find((artifact) => artifact.kind === 'segmented_xyz')
+      const classified = artifacts.find((artifact) => artifact.kind === 'semantic_candidates.xyz')
+      const segmentedJobId = segmented ? artifactJobId(segmented) : null
+      const classifiedJobId = classified ? artifactJobId(classified) : null
+
+      if (room) {
+        const areaName = folder?.name.trim() || room.floor || 'Area'
+        const roomName = room.name || room.id
+        source.attachRawLoader(roomId, () =>
+          pipelineApiClient.getScanInputText(areaName, roomName),
+        )
+
+        if (segmented) {
+          source.attachArtifactLoader(roomId, 'segmented', async () => {
+            try {
+              return await pipelineApiClient.getScanArtifactText(areaName, roomName, 'segmented_xyz')
+            } catch (error) {
+              if (segmentedJobId) {
+                return pipelineApiClient.getArtifactText(segmentedJobId, 'segmented_xyz')
+              }
+              throw error
+            }
+          })
+        }
+
+        if (classified) {
+          source.attachArtifactLoader(roomId, 'classified', async () => {
+            try {
+              return await pipelineApiClient.getScanArtifactText(areaName, roomName, 'semantic_candidates.xyz')
+            } catch (error) {
+              if (classifiedJobId) {
+                return pipelineApiClient.getArtifactText(classifiedJobId, 'semantic_candidates.xyz')
+              }
+              throw error
+            }
+          })
+        }
+      }
+    }
+  }, [artifactsByRoom, folders, rooms, source])
 
   const addActivity = useCallback((message: string, level: ActivityEntry['level'] = 'info') => {
     setActivity((entries) => [
@@ -144,9 +241,16 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   }, [addActivity])
 
   const renameFolder = useCallback((folderId: string, name: string) => {
-    const trimmedName = name.trim() || 'Untitled Folder'
     setFolders((entries) =>
-      entries.map((folder) => (folder.id === folderId ? { ...folder, name: trimmedName } : folder)),
+      entries.map((folder) => (folder.id === folderId ? { ...folder, name } : folder)),
+    )
+  }, [])
+
+  const finalizeFolderName = useCallback((folderId: string) => {
+    setFolders((entries) =>
+      entries.map((folder) =>
+        folder.id === folderId ? { ...folder, name: folder.name.trim() || 'Untitled Folder' } : folder,
+      ),
     )
   }, [])
 
@@ -157,6 +261,62 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       ),
     )
   }, [])
+
+  const moveRoomToFolder = useCallback((roomId: string, folderId: string) => {
+    const room = roomsRef.current.find((entry) => entry.id === roomId)
+    const folder = folders.find((entry) => entry.id === folderId)
+    if (!room || !folder || room.folderId === folderId) {
+      return
+    }
+
+    setRooms((entries) =>
+      entries.map((entry) => (entry.id === roomId ? { ...entry, folderId } : entry)),
+    )
+    setFolders((entries) =>
+      entries.map((entry) => (entry.id === folderId ? { ...entry, expanded: true } : entry)),
+    )
+    addActivity(`${room.name} moved to ${folder.name || 'Untitled Folder'}`, 'success')
+  }, [addActivity, folders])
+
+  const deleteRoom = useCallback((roomId: string) => {
+    const room = roomsRef.current.find((entry) => entry.id === roomId)
+    if (!room) {
+      return
+    }
+
+    const folder = folders.find((entry) => entry.id === room.folderId)
+    const areaName = folder?.name.trim() || room.floor || 'Area'
+    const roomName = room.name || room.id
+
+    activeProcessing.current.delete(roomId)
+    source.forgetRoom(roomId)
+    setRooms((entries) => entries.filter((entry) => entry.id !== roomId))
+    setPipelineJobs((entries) => {
+      const next = { ...entries }
+      delete next[roomId]
+      return next
+    })
+    setArtifactsByRoom((entries) => {
+      const next = { ...entries }
+      delete next[roomId]
+      return next
+    })
+    setRevision((value) => value + 1)
+    setArtifactRevision((value) => value + 1)
+    addActivity(`${roomName} removed from workspace`, 'success')
+
+    void pipelineApiClient
+      .deleteScanStorage(areaName, roomName)
+      .then(() => addActivity(`Deleted .tmp storage for ${areaName} / ${roomName}`, 'success'))
+      .catch((error) =>
+        addActivity(
+          `Workspace entry deleted, but .tmp cleanup needs the backend online: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+          'warning',
+        ),
+      )
+  }, [addActivity, folders, source])
 
   const updatePipelineJob = useCallback((roomId: string, patch: Partial<PipelineJob>) => {
     setPipelineJobs((entries) => {
@@ -270,10 +430,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       try {
         const file = await source.createRawJobFile(roomId)
         const room = roomsRef.current.find((entry) => entry.id === roomId)
+        const folder = folders.find((entry) => entry.id === room?.folderId)
         const created = await pipelineApiClient.createUploadJob(file, {
           runSegmentClassification: true,
           writeFeatureCsv: true,
-          areaName: room?.floor ?? 'Area',
+          areaName: folder?.name.trim() || room?.floor || 'Area',
           roomName: room?.name ?? roomId,
         })
         setBackendStatus('connected')
@@ -361,7 +522,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         activeProcessing.current.delete(roomId)
       }
     })()
-  }, [addActivity, source, updatePipelineJob])
+  }, [addActivity, folders, source, updatePipelineJob])
 
   const completeProcessing = useCallback((roomId: string) => {
     setRooms((entries) =>
@@ -393,7 +554,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         checkBackendStatus,
         addFolder,
         renameFolder,
+        finalizeFolderName,
         toggleFolder,
+        moveRoomToFolder,
+        deleteRoom,
         uploadRaw,
         beginProcessing,
         completeProcessing,

@@ -122,6 +122,38 @@ function Get-ExistingModeArtifact {
     return $null
 }
 
+function Add-DoorCompletionOverlay {
+    param(
+        [string]$Mode,
+        [string]$ModeFolder,
+        [string]$BaseName,
+        [string]$ViewPath
+    )
+
+    if ($Mode -ne "integration") {
+        return
+    }
+
+    $overlayPath = Join-Path $ModeFolder "${BaseName}_door_completion.xyz"
+    if (-not (Test-Path -LiteralPath $overlayPath) -or -not (Test-Path -LiteralPath $ViewPath)) {
+        return
+    }
+
+    $marker = "# Filled door completion overlay appended from ${BaseName}_door_completion.xyz"
+    if (Select-String -LiteralPath $ViewPath -Pattern ([regex]::Escape($marker)) -Quiet -ErrorAction SilentlyContinue) {
+        return
+    }
+
+    $overlayLines = @(Get-Content -LiteralPath $overlayPath | Where-Object { $_ -notmatch "^\s*#" -and -not [string]::IsNullOrWhiteSpace($_) })
+    if ($overlayLines.Count -eq 0) {
+        return
+    }
+
+    Add-Content -LiteralPath $ViewPath -Value $marker
+    Add-Content -LiteralPath $ViewPath -Value $overlayLines
+    Write-Host "Appended filled door completion overlay to $ViewPath ($($overlayLines.Count) rectangle points)"
+}
+
 function Invoke-ModeRun {
     param(
         [System.IO.FileInfo]$RoomFile,
@@ -205,6 +237,8 @@ function Invoke-ModeRun {
             Move-Item -LiteralPath $fallback -Destination $viewPath -Force
         }
     }
+
+    Add-DoorCompletionOverlay -Mode $Mode -ModeFolder $ModeFolder -BaseName $baseName -ViewPath $viewPath
 
     foreach ($duplicatePath in @(
         (Join-Path $ModeFolder "${baseName}_semantic_labels.xyz"),
@@ -327,6 +361,8 @@ foreach ($room in $rooms) {
 
         $existingArtifact = Get-ExistingModeArtifact -RoomFile $room -AreaName $areaName -RoomName $roomName -Mode $mode.Name -ModeFolder $modeFolder
         if (-not $Force -and -not [string]::IsNullOrWhiteSpace($existingArtifact)) {
+            $baseName = [System.IO.Path]::GetFileNameWithoutExtension($room.Name)
+            Add-DoorCompletionOverlay -Mode $mode.Name -ModeFolder $modeFolder -BaseName $baseName -ViewPath $existingArtifact
             Write-Host "Skipping $($mode.Name) for ${roomName}: existing artifact $existingArtifact"
             $summary.Add([PSCustomObject]@{
                 area = $areaName

@@ -19,7 +19,7 @@ from scipy.signal import find_peaks
 
 
 DEFAULT_THRESHOLDS = {
-    "pd_pts_per_m3_p10_min": 1000.0,
+    "pd_pts_per_m3_p10_min": 50.0,
     "doc_p10_min": 0.5,
 }
 

@@ -62,6 +62,12 @@ export interface PipelineJob {
   progress: number
 }
 
+export interface ColorLegendEntry {
+  label: string
+  color: [number, number, number]
+  count: number
+}
+
 export interface RevitMapping {
   label: ElementLabel
   revitCategory: string
