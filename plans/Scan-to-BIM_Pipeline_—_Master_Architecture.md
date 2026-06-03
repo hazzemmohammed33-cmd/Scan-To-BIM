@@ -15,7 +15,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 5. `DbscanNoiseRemovalStage` remains optional.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
-8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, applies deterministic geometry plausibility gates, and falls back to Tier-B per segment when learned evidence is unavailable, weak, invalid, or geometrically implausible. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
+8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to segments, and applies deterministic fusion policy. Model labels for `Door`, `Beam`, `Wall`, and `Window` override geometry regardless of confidence, runtime acceptance status, or geometry plausibility; those statuses remain artifact metadata for audit. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
 
 ## Learned-Model Boundary
 
@@ -143,40 +143,43 @@ for segment fusion. Partial, duplicate, out-of-range, non-finite, or
 schema-incompatible predictions are rejected with explicit degraded/fallback
 provenance instead of being accepted as weak learned evidence.
 
-Learned evidence can control the final label only when all configured thresholds
-pass:
+Learned evidence records still compute the configured threshold status:
 
 - learned coverage ratio
 - winning vote ratio
 - mean confidence
 - raw RandLA class maps into the project vocabulary
-- deterministic geometry plausibility passes for the learned label
+- deterministic geometry plausibility for the learned label
 
-Rejected or missing learned evidence falls back to `RuleBasedSegmentClassifier`.
+For priority model labels (`Door`, `Beam`, `Wall`, and `Window`), these
+threshold and plausibility fields are audit metadata only and do not veto the
+model label. Rejected or missing learned evidence for non-priority labels falls
+back to `RuleBasedSegmentClassifier`.
 For the active S3DIS 13-class RandLA label space, architectural openings are
 first-class project labels: raw `window` maps to `Window`, and raw `door` maps
 to `Door`. Furniture and board raw classes remain preserved in learned evidence
 columns and observation summaries, while their final project labels stay
 `Clutter` or review-oriented until downstream BIM handoff owns those categories.
-Beam and column labels are fused from both RandLA evidence and deterministic
-geometry: RandLA may supply the semantic vote, but beam/column acceptance still
-requires explicit geometry plausibility, and final extents remain the existing
-geometric segment boundaries instead of raw RandLA point bleed. In integrated
-RandLA runs, geometry-only `Beam` or `Column` labels are routed to
-`ReviewRequired` unless accepted RandLA evidence supports the same structural
-label, preventing inaccurate rule-only structural detections from becoming final
-output. Accepted RandLA wall evidence also rejects geometry-only door or window
-false positives for the same segment; those outcomes are recorded as
-`learned_door_rejects_geometry_door` and
+Beam labels from RandLA are authoritative over geometry even when geometry
+misses, truncates, relabels, or fails plausibility for the segment; final extents
+remain the existing geometric segment boundaries instead of raw RandLA point
+bleed. Geometry-only `Beam` or `Column` labels are routed to `ReviewRequired`
+unless RandLA evidence supports the same structural label, preventing inaccurate
+rule-only structural detections from becoming final output. RandLA wall evidence
+also rejects geometry-only door or window false positives for the same segment;
+those outcomes are recorded as `learned_door_rejects_geometry_door` and
 `learned_window_rejects_geometry_window` so reviewers can distinguish false
-opening rejection from ordinary learned/geometry agreement. Raw RandLA `board`
+opening rejection from ordinary learned/geometry agreement. If geometry labels a
+door and RandLA has no matching door evidence, final fusion emits
+`geometry_door_without_model_support` with `ReviewRequired` instead of preserving
+the false geometry door. Raw RandLA `board`
 evidence is handled as a special review path: when it is confident and
 the segment is a plausible wall-mounted rectangle, geometry records a
 `board_completed_for_review` outcome with deterministic extents while keeping
-the final label reviewable. Window fusion gives accepted RandLA `window`
+the final label reviewable. Window fusion gives RandLA `window`
 evidence priority over wall-like geometric labels (`Wall`, `WallCandidate`,
-`FinishSurface`, `FinishSurfaceCandidate`) when the deterministic window
-plausibility gate passes. It also gives geometric window fragments a
+`FinishSurface`, `FinishSurfaceCandidate`) without using geometry plausibility
+as a veto. It also gives geometric window fragments a
 neighborhood rule: when learned inference has nearby RandLA window evidence, a
 geometric window fragment may remain `Window` even if that fragment's own
 learned vote is missing or below threshold. Window evidence includes accepted
@@ -184,16 +187,16 @@ learned vote is missing or below threshold. Window evidence includes accepted
 mean-confidence gates while falling slightly below the final winning-vote
 threshold; isolated geometry-only windows are routed to `Clutter` when learned
 window anchors exist. Non-window wall/finish/clutter/review fragments are not
-promoted to `Window` by proximity alone. Occluded-window completion is allowed
-only for wall-like or review-oriented fragments when nearby RandLA window
-evidence anchors the instance and deterministic geometry finds a touching
-vertical opening-boundary continuation in the same plausible window band. Such
+promoted to `Window` by proximity alone. Occluded-window completion is attempted
+for wall-like or review-oriented fragments when nearby RandLA window evidence
+anchors the instance and deterministic geometry finds a touching vertical
+opening-boundary or indentation continuation in the same plausible window band. Such
 fragments are labeled with `fusion_outcome =
 randla_window_anchor_geometry_completion` and `geometry_plausibility_status =
 plausible_window_anchor_completion`, making completion distinct from direct
 RandLA window authority. When a nearby wall-like or review-oriented fragment
 does not have enough non-color boundary support for completion, final fusion
-uses review-first output instead of quiet Tier-B fallback:
+uses review fallback instead of quiet Tier-B fallback:
 `fusion_outcome = occluded_window_span_review_required`,
 `geometry_plausibility_status = occluded_window_boundary_insufficient`, and
 `fallback_reason = occluded_window_span_uncertain`.
@@ -211,6 +214,13 @@ Final segment records now keep:
 - `checkpoint_area`
 - `checkpoint_snapshot`
 - `evidence_summary`
+
+The integrated `*_semantic_labels.xyz` inspection artifact applies the same
+priority policy at point level for visual QA: RandLA point labels for `Door`,
+`Beam`, `Wall`, `Window`, and `Floor` override the segment color even when those
+points sit inside a larger segment with a different fused segment label. This
+keeps integration-mode Rhino views aligned with model-mode priority evidence
+while the CSV remains the segment-level provenance contract.
 
 ## Runtime Configuration
 

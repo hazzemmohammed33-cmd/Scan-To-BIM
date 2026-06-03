@@ -245,10 +245,10 @@ namespace PointCloudEngine.Pipeline.Stages
 
                 if (votesBySegment != null &&
                     votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? vote) &&
-                    vote.Accepted &&
                     vote.WinningLabel.HasValue)
                 {
-                    if (BoardCompletion.TryComplete(feature, vote, out BoardCompletionEvidence boardEvidence))
+                    if (vote.Accepted &&
+                        BoardCompletion.TryComplete(feature, vote, out BoardCompletionEvidence boardEvidence))
                     {
                         results.Add(new SegmentClassification
                         {
@@ -274,69 +274,47 @@ namespace PointCloudEngine.Pipeline.Stages
                         continue;
                     }
 
-                    if (vote.WinningLabel.Value == SegmentLabel.Window)
+                    if (IsModelPriorityLabel(vote.WinningLabel.Value) ||
+                        IsGeometryDoorOrWindowRejectedByModel(tierB.Label, vote.WinningLabel.Value))
                     {
-                        bool agreesWithGeometry = tierB.Label == SegmentLabel.Window;
-                        bool windowOverridesWallLikeGeometry = IsWallLikeGeometry(tierB.Label);
-                        RandLaGeometryPlausibilityResult windowPlausibility =
-                            RandLaGeometryPlausibility.Evaluate(SegmentLabel.Window, feature);
-                        results.Add(new SegmentClassification
-                        {
-                            SegmentIndex = feature.SegmentIndex,
-                            Label = SegmentLabel.Window,
-                            Confidence = vote.MeanConfidence,
-                            Source = "randla",
-                            FusionOutcome = windowOverridesWallLikeGeometry
-                                ? "learned_window_overrides_geometry_wall"
-                                : agreesWithGeometry
-                                ? "learned_and_geometry_agree"
-                                : "randla_window_authority",
-                            LearnedEvidenceStatus = vote.Status,
-                            LearnedCoverageRatio = vote.CoverageRatio,
-                            LearnedWinningVoteRatio = vote.WinningVoteRatio,
-                            LearnedMeanConfidence = vote.MeanConfidence,
-                            LearnedWinningRawClassId = vote.WinningRawClassId,
-                            LearnedWinningRawClassName = vote.WinningRawClassName,
-                            LearnedMappedLabel = vote.WinningLabel,
-                            LearnedTopCompetingClasses = vote.TopCompetingClasses,
-                            GeometryPlausibilityStatus = windowPlausibility.IsPlausible
-                                ? windowPlausibility.Status
-                                : "randla_window_authority",
-                            RandLaLabelSpace = prediction?.LabelSpace,
-                            CheckpointArea = prediction?.CheckpointArea,
-                            CheckpointSnapshot = prediction?.CheckpointSnapshot,
-                            EvidenceSummary = $"randla window authority: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
-                        });
+                        results.Add(BuildModelPriorityClassification(
+                            feature,
+                            tierB,
+                            vote,
+                            prediction));
                         continue;
                     }
 
-                    RandLaGeometryPlausibilityResult plausibility =
-                        RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
-                    if (plausibility.IsPlausible)
+                    if (vote.Accepted)
                     {
-                        string fusionOutcome = BuildAcceptedRandLaFusionOutcome(vote.WinningLabel.Value, tierB.Label);
-                        results.Add(new SegmentClassification
+                        RandLaGeometryPlausibilityResult plausibility =
+                            RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
+                        if (plausibility.IsPlausible)
                         {
-                            SegmentIndex = feature.SegmentIndex,
-                            Label = vote.WinningLabel.Value,
-                            Confidence = vote.MeanConfidence,
-                            Source = "randla",
-                            FusionOutcome = fusionOutcome,
-                            LearnedEvidenceStatus = vote.Status,
-                            LearnedCoverageRatio = vote.CoverageRatio,
-                            LearnedWinningVoteRatio = vote.WinningVoteRatio,
-                            LearnedMeanConfidence = vote.MeanConfidence,
-                            LearnedWinningRawClassId = vote.WinningRawClassId,
-                            LearnedWinningRawClassName = vote.WinningRawClassName,
-                            LearnedMappedLabel = vote.WinningLabel,
-                            LearnedTopCompetingClasses = vote.TopCompetingClasses,
-                            GeometryPlausibilityStatus = plausibility.Status,
-                            RandLaLabelSpace = prediction?.LabelSpace,
-                            CheckpointArea = prediction?.CheckpointArea,
-                            CheckpointSnapshot = prediction?.CheckpointSnapshot,
-                            EvidenceSummary = BuildAcceptedRandLaEvidenceSummary(vote, tierB.Label, fusionOutcome)
-                        });
-                        continue;
+                            string fusionOutcome = BuildAcceptedRandLaFusionOutcome(vote.WinningLabel.Value, tierB.Label);
+                            results.Add(new SegmentClassification
+                            {
+                                SegmentIndex = feature.SegmentIndex,
+                                Label = vote.WinningLabel.Value,
+                                Confidence = vote.MeanConfidence,
+                                Source = "randla",
+                                FusionOutcome = fusionOutcome,
+                                LearnedEvidenceStatus = vote.Status,
+                                LearnedCoverageRatio = vote.CoverageRatio,
+                                LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                                LearnedMeanConfidence = vote.MeanConfidence,
+                                LearnedWinningRawClassId = vote.WinningRawClassId,
+                                LearnedWinningRawClassName = vote.WinningRawClassName,
+                                LearnedMappedLabel = vote.WinningLabel,
+                                LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                                GeometryPlausibilityStatus = plausibility.Status,
+                                RandLaLabelSpace = prediction?.LabelSpace,
+                                CheckpointArea = prediction?.CheckpointArea,
+                                CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                                EvidenceSummary = BuildAcceptedRandLaEvidenceSummary(vote, tierB.Label, fusionOutcome)
+                            });
+                            continue;
+                        }
                     }
                 }
 
@@ -360,6 +338,38 @@ namespace PointCloudEngine.Pipeline.Stages
                 else if (!string.IsNullOrWhiteSpace(context.LearnedInferenceDegradedReason))
                 {
                     fallbackReason = $"learned inference unavailable: {context.LearnedInferenceDegradedReason}";
+                }
+
+                if (prediction != null &&
+                    votesBySegment != null &&
+                    tierB.Label == SegmentLabel.Door &&
+                    fallbackVote?.WinningLabel != SegmentLabel.Door)
+                {
+                    results.Add(new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.ReviewRequired,
+                        Confidence = Math.Min(tierB.Confidence, 0.58f),
+                        Source = "fusion",
+                        FusionOutcome = "geometry_door_without_model_support",
+                        LearnedEvidenceStatus = fallbackVote?.Status ?? "unavailable",
+                        LearnedCoverageRatio = fallbackVote?.CoverageRatio,
+                        LearnedWinningVoteRatio = fallbackVote?.WinningVoteRatio,
+                        LearnedMeanConfidence = fallbackVote?.MeanConfidence,
+                        LearnedWinningRawClassId = fallbackVote?.WinningRawClassId,
+                        LearnedWinningRawClassName = fallbackVote?.WinningRawClassName,
+                        LearnedMappedLabel = fallbackVote?.WinningLabel,
+                        LearnedTopCompetingClasses = fallbackVote?.TopCompetingClasses ?? Array.Empty<RandLaCompetingClassSummary>(),
+                        GeometryPlausibilityStatus = fallbackVote?.WinningLabel == null
+                            ? null
+                            : RandLaGeometryPlausibility.Evaluate(fallbackVote.WinningLabel.Value, feature).Status,
+                        FallbackReason = "geometry door is unsupported by model door evidence",
+                        RandLaLabelSpace = prediction.LabelSpace,
+                        CheckpointArea = prediction.CheckpointArea,
+                        CheckpointSnapshot = prediction.CheckpointSnapshot,
+                        EvidenceSummary = "door rejected: geometry door has no matching model door evidence"
+                    });
+                    continue;
                 }
 
                 if (prediction != null &&
@@ -595,6 +605,123 @@ namespace PointCloudEngine.Pipeline.Stages
             label == SegmentLabel.WallCandidate ||
             label == SegmentLabel.FinishSurface ||
             label == SegmentLabel.FinishSurfaceCandidate;
+
+        private static bool IsModelPriorityLabel(SegmentLabel label) =>
+            label == SegmentLabel.Door ||
+            label == SegmentLabel.Beam ||
+            label == SegmentLabel.Wall ||
+            label == SegmentLabel.Window ||
+            label == SegmentLabel.Floor;
+
+        private static bool IsGeometryDoorOrWindowRejectedByModel(SegmentLabel geometryLabel, SegmentLabel learnedLabel) =>
+            (geometryLabel == SegmentLabel.Door && learnedLabel != SegmentLabel.Door) ||
+            (geometryLabel == SegmentLabel.Window && learnedLabel != SegmentLabel.Window);
+
+        private static SegmentClassification BuildModelPriorityClassification(
+            SegmentFeatures feature,
+            SegmentClassification tierB,
+            RandLaSegmentVote vote,
+            RandLaScenePrediction? prediction)
+        {
+            SegmentLabel learnedLabel = vote.WinningLabel!.Value;
+            RandLaGeometryPlausibilityResult plausibility =
+                RandLaGeometryPlausibility.Evaluate(learnedLabel, feature);
+            string fusionOutcome = BuildModelPriorityFusionOutcome(learnedLabel, tierB.Label);
+
+            return new SegmentClassification
+            {
+                SegmentIndex = feature.SegmentIndex,
+                Label = learnedLabel,
+                Confidence = vote.MeanConfidence,
+                Source = "randla",
+                FusionOutcome = fusionOutcome,
+                LearnedEvidenceStatus = vote.Status,
+                LearnedCoverageRatio = vote.CoverageRatio,
+                LearnedWinningVoteRatio = vote.WinningVoteRatio,
+                LearnedMeanConfidence = vote.MeanConfidence,
+                LearnedWinningRawClassId = vote.WinningRawClassId,
+                LearnedWinningRawClassName = vote.WinningRawClassName,
+                LearnedMappedLabel = vote.WinningLabel,
+                LearnedTopCompetingClasses = vote.TopCompetingClasses,
+                GeometryPlausibilityStatus = plausibility.Status,
+                FallbackReason = BuildModelPriorityFallbackReason(vote, plausibility),
+                RandLaLabelSpace = prediction?.LabelSpace,
+                CheckpointArea = prediction?.CheckpointArea,
+                CheckpointSnapshot = prediction?.CheckpointSnapshot,
+                EvidenceSummary = BuildModelPriorityEvidenceSummary(vote, tierB.Label, fusionOutcome, plausibility)
+            };
+        }
+
+        private static string BuildModelPriorityFusionOutcome(SegmentLabel learnedLabel, SegmentLabel geometryLabel)
+        {
+            if (learnedLabel == geometryLabel)
+            {
+                return "learned_priority_agreement";
+            }
+
+            if (geometryLabel == SegmentLabel.Door && learnedLabel != SegmentLabel.Door)
+            {
+                return "learned_door_rejects_geometry_door";
+            }
+
+            if (geometryLabel == SegmentLabel.Window && learnedLabel != SegmentLabel.Window)
+            {
+                return "learned_window_rejects_geometry_window";
+            }
+
+            if (learnedLabel == SegmentLabel.Window && IsWallLikeGeometry(geometryLabel))
+            {
+                return "learned_window_overrides_geometry_wall";
+            }
+
+            return learnedLabel switch
+            {
+                SegmentLabel.Door => "learned_door_priority_override",
+                SegmentLabel.Beam => "learned_beam_priority_override",
+                SegmentLabel.Wall => "learned_wall_priority_override",
+                SegmentLabel.Window => "learned_window_priority_override",
+                SegmentLabel.Floor => "learned_floor_priority_preserved",
+                _ => "learned_model_rejects_geometry_false_positive"
+            };
+        }
+
+        private static string? BuildModelPriorityFallbackReason(
+            RandLaSegmentVote vote,
+            RandLaGeometryPlausibilityResult plausibility)
+        {
+            var reasons = new List<string>();
+            if (!vote.Accepted)
+            {
+                reasons.Add(string.IsNullOrWhiteSpace(vote.RejectionReason)
+                    ? "model priority overrides acceptance gate"
+                    : $"model priority overrides acceptance gate: {vote.RejectionReason}");
+            }
+
+            if (!plausibility.IsPlausible)
+            {
+                reasons.Add($"model priority bypasses geometry plausibility: {plausibility.Reason}");
+            }
+
+            return reasons.Count == 0
+                ? null
+                : string.Join("; ", reasons);
+        }
+
+        private static string BuildModelPriorityEvidenceSummary(
+            RandLaSegmentVote vote,
+            SegmentLabel geometryLabel,
+            string fusionOutcome,
+            RandLaGeometryPlausibilityResult plausibility)
+        {
+            string decision = fusionOutcome switch
+            {
+                "learned_door_rejects_geometry_door" => "geometry door rejected",
+                "learned_window_rejects_geometry_window" => "geometry window rejected",
+                _ => "model label retained"
+            };
+
+            return $"model priority override: {decision}; outcome={fusionOutcome}; geometry_label={geometryLabel}; status={vote.Status}; accepted={vote.Accepted}; coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}; geometry_plausibility={plausibility.Status}";
+        }
 
         private static string BuildAcceptedRandLaFusionOutcome(SegmentLabel learnedLabel, SegmentLabel geometryLabel)
         {
@@ -1031,7 +1158,23 @@ namespace PointCloudEngine.Pipeline.Stages
             }
 
             string xyzPath = context.ResolveArtifactPath("semantic_labels.xyz");
-            SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
+            if (context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Integration &&
+                context.ReducedCloud != null &&
+                context.ReducedPointSegmentAssignments != null &&
+                context.RandLaPrediction != null)
+            {
+                SemanticFieldArtifactWriter.WriteIntegratedModelPriorityColoredXyz(
+                    xyzPath,
+                    context.ReducedCloud,
+                    context.ReducedPointSegmentAssignments,
+                    classifications,
+                    context.RandLaPrediction);
+            }
+            else
+            {
+                SemanticFieldArtifactWriter.WriteCandidateColoredXyz(xyzPath, context.Segments, classifications);
+            }
+
             context.Logger.Info($"  Saved semantic labels: {xyzPath}");
         }
 

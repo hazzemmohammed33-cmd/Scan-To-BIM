@@ -91,7 +91,7 @@ public sealed class SegmentClassificationStageFusionTests
         RandLaSegmentVote[] votes =
         {
             BelowVoteWindowVote(0),
-            AcceptedDoorVote(1)
+            UnavailableVote(1)
         };
 
         IReadOnlyList<SegmentClassification> results = BuildFinal(
@@ -103,7 +103,7 @@ public sealed class SegmentClassificationStageFusionTests
 
         Assert.Equal(SegmentLabel.Window, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("randla_window_authority", results[0].FusionOutcome);
+        Assert.Equal("learned_priority_agreement", results[0].FusionOutcome);
         Assert.Equal(SegmentLabel.Clutter, results[1].Label);
         Assert.Equal("geometry_window_without_learned_neighbor", results[1].FusionOutcome);
     }
@@ -282,7 +282,65 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Single(results);
         Assert.Equal(SegmentLabel.Door, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+        Assert.Equal("learned_door_priority_override", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_ModelDoorBypassesLowConfidenceAndGeometryPlausibility()
+    {
+        SegmentFeatures feature = DoorImplausibleWindowFeature(0, 0.0f);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Wall));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            BelowThresholdVote(0, SegmentLabel.Door, rawClassId: 6, rawClassName: "door")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Door, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_door_priority_override", results[0].FusionOutcome);
+        Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
+        Assert.Equal("implausible_geometry", results[0].GeometryPlausibilityStatus);
+        Assert.Contains("model priority overrides acceptance gate", results[0].FallbackReason);
+        Assert.Contains("model priority bypasses geometry plausibility", results[0].FallbackReason);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_ModelBeamBypassesLowConfidenceAndGeometryPlausibility()
+    {
+        SegmentFeatures feature = WallFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.FinishSurface));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            BelowThresholdVote(0, SegmentLabel.Beam, rawClassId: 3, rawClassName: "beam")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Beam, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_beam_priority_override", results[0].FusionOutcome);
+        Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
+        Assert.Equal("implausible_geometry", results[0].GeometryPlausibilityStatus);
     }
 
     [Fact]
@@ -308,7 +366,7 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Single(results);
         Assert.Equal(SegmentLabel.Beam, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+        Assert.Equal("learned_beam_priority_override", results[0].FusionOutcome);
     }
 
     [Fact]
@@ -334,7 +392,7 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Single(results);
         Assert.Equal(SegmentLabel.Floor, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("learned_accepted_after_geometry_check", results[0].FusionOutcome);
+        Assert.Equal("learned_floor_priority_preserved", results[0].FusionOutcome);
     }
 
     [Fact]
@@ -361,6 +419,33 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal(SegmentLabel.Floor, results[0].Label);
         Assert.Equal("tier_b", results[0].Source);
         Assert.Equal("geometry_fallback", results[0].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_RoutesGeometryDoorWithoutModelSupportToReview()
+    {
+        SegmentFeatures feature = WallFeature(0);
+        var context = Context(feature);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(feature, SegmentLabel.Door));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            UnavailableVote(0)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.ReviewRequired, results[0].Label);
+        Assert.Equal("fusion", results[0].Source);
+        Assert.Equal("geometry_door_without_model_support", results[0].FusionOutcome);
+        Assert.Equal("geometry door is unsupported by model door evidence", results[0].FallbackReason);
     }
 
     [Fact]
@@ -533,6 +618,30 @@ public sealed class SegmentClassificationStageFusionTests
         Status = "below_threshold",
         Accepted = false,
         RejectionReason = "winning vote ratio 0.50 below 0.60"
+    };
+
+    private static RandLaSegmentVote BelowThresholdVote(
+        int segmentIndex,
+        SegmentLabel label,
+        int rawClassId,
+        string rawClassName) => new()
+    {
+        SegmentIndex = segmentIndex,
+        SegmentPointCount = 100,
+        MatchedPredictionCount = 100,
+        MappedPredictionCount = 100,
+        CoverageRatio = 1.0f,
+        WinningRawClassId = rawClassId,
+        WinningRawClassName = rawClassName,
+        WinningLabel = label,
+        WinningVoteRatio = 0.35f,
+        MeanConfidence = 0.42f,
+        LabelSpace = "s3dis13",
+        CheckpointArea = "Area_1",
+        CheckpointSnapshot = "snap-26001",
+        Status = "below_threshold",
+        Accepted = false,
+        RejectionReason = "winning vote ratio 0.35 below 0.70"
     };
 
     private static RandLaSegmentVote AcceptedDoorVote(int segmentIndex) => new()

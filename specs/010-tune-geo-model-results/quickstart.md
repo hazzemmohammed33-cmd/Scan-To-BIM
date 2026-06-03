@@ -18,17 +18,20 @@ dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --f
 Expected result after implementation:
 
 - geometry-only door false positives do not become final doors
-- accepted model doors, beams, walls, and windows survive geometry disagreement
+- model doors, beams, walls, and windows survive geometry disagreement regardless of confidence or geometry plausibility
+- integration-mode XYZ visually preserves point-level model doors/beams/walls/windows/floors even when they lie inside a larger segment with a different segment-level label
 - floors from either source are preserved
-- occluded window uncertainty defaults to review unless strong non-color boundary evidence supports completion
+- occluded windows attempt completion first when indentation or non-color boundary evidence suggests a wider span
 - final provenance explains source policy, fallback, or review
 
 Expected focused provenance:
 
 - geometry-only door rejected by model wall: `fusion_outcome = learned_door_rejects_geometry_door`
 - geometry-only window rejected by model wall: `fusion_outcome = learned_window_rejects_geometry_window`
-- weak occluded window continuation: `fusion_outcome = occluded_window_span_review_required`, `fallback_reason = occluded_window_span_uncertain`
+- model door/beam priority: `fusion_outcome = learned_door_priority_override` or `learned_beam_priority_override`
+- model floor preservation: `fusion_outcome = learned_floor_priority_preserved`
 - strong boundary-supported occluded window continuation: `fusion_outcome = randla_window_anchor_geometry_completion`
+- weak/no-boundary occluded window continuation: `fusion_outcome = occluded_window_span_review_required`, `fallback_reason = occluded_window_span_uncertain`
 
 ## Build Validation
 
@@ -60,32 +63,24 @@ Expected evidence outcomes:
 - EC-004: floor remains floor in integration.
 - EC-006: model wall is not demoted to review.
 - EC-009: geometry-only false window does not override model wall.
-- EC-002: blind-covered window span is either strongly supported completion or review with occlusion reason.
+- EC-002: blind-covered window span attempts completion when indentation/boundary evidence is present; review is reserved for absent or unusable boundary evidence.
 
 If this optional smoke cannot run, record `not run: local data/worker unavailable` in the implementation summary instead of blocking the focused test/build validation.
 
-## Source-of-Truth Check
+## Priority Policy Check
 
-Before accepting any threshold or loosened-gate change, verify:
+Before accepting the change, verify code/config/docs agree that priority model labels bypass acceptance/plausibility vetoes while retaining audit metadata:
 
 ```powershell
-rg -n "MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence|Accepted|RandLa" PointCloudEngine config specs plans
+rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence" PointCloudEngine config specs plans
 ```
 
 Confirm code/config/docs agree on:
 
-- runtime owner
-- default values
-- config/CLI precedence, if affected
-- artifact impact and validation evidence
-
-For any validated model-favoring loosened gate, record the exact evidence:
-
-- affected class labels
-- previous gate value and proposed effective gate value
-- focused test names that justify the loosened path
-- optional smoke artifact path, or `not run: local data/worker unavailable`
-- expected final artifact impact, including source, fusion outcome, fallback reason, and evidence summary
+- final fusion is the runtime owner
+- acceptance/default values are retained as metadata but do not veto `Door`, `Beam`, `Wall`, or `Window`
+- artifact impact includes source, fusion outcome, fallback reason, evidence status, geometry plausibility status, and evidence summary
+- optional smoke artifact path is recorded, or `not run: local data/worker unavailable`
 
 ## Git Hygiene
 

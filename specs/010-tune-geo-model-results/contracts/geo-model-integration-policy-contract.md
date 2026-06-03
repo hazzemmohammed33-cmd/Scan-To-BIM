@@ -11,45 +11,42 @@ Final fusion consumes:
 - deterministic geometry/Tier-B segment classifications
 - learned/model segment votes with coverage, vote ratio, confidence, mapped label, acceptance status, and rejection reason
 - segment geometric features used by existing plausibility and completion checks
-- existing runtime acceptance-gate configuration
+- existing runtime acceptance-gate configuration for audit metadata, not for vetoing priority model labels
 
 ## Acceptance Gate Policy
 
-1. Existing runtime acceptance gates are the first authority for model-over-geometry decisions.
-2. If EC-001 through EC-009 cannot be corrected because the gate is too strict, implementation may add or adjust a model-favoring loosened gate only when:
-   - the affected class is explicit
-   - the loosened behavior is regression-tested
-   - final provenance indicates the model-favoring path
-   - canonical architecture and contract docs describe the behavior
-3. Room names and evidence-case IDs must not be used as runtime decision keys.
+1. Model labels for `Door`, `Beam`, `Wall`, and `Window` are authoritative over geometry regardless of runtime acceptance status, model confidence, or geometry-plausibility status.
+2. Runtime acceptance and geometry-plausibility statuses must remain in final provenance for audit, but they must not veto priority model labels.
+3. Geometry-only false `Door` labels must be rejected when the model does not identify the same segment as `Door`.
+4. Room names and evidence-case IDs must not be used as runtime decision keys.
 
 ## Global Class Policies
 
 ### Door
 
-- Geometry-only `Door` labels must be rejected when model evidence does not identify the same segment as a door through the accepted policy.
-- Model-detected doors must survive geometry misses or disagreements when model evidence passes the accepted policy.
+- Geometry-only `Door` labels must be rejected when model evidence does not identify the same segment as `Door`.
+- Model-detected doors must survive geometry misses or disagreements regardless of confidence, acceptance status, or geometry plausibility.
 
 ### Beam
 
-- Model-detected beams are authoritative when model evidence passes the accepted policy.
-- Geometry-only beams remain review-oriented unless accepted model evidence supports the structural label.
+- Model-detected beams are authoritative regardless of confidence, acceptance status, or geometry plausibility.
+- Geometry-only beams remain review-oriented unless model evidence supports the structural label.
 
 ### Floor
 
-- A segment classified as floor by either source must remain floor when that source passes the relevant runtime gate.
+- A segment classified as floor by either source must remain floor unless an explicit invalidation rule applies.
 - Floor preservation must happen before the segment can fall through to clutter.
 
 ### Wall
 
-- A model wall that passes the accepted policy must override geometry `ReviewRequired` for the same segment.
-- Review may still be used when model evidence is unavailable, below gate, or invalidated by a documented quality gate.
+- A model wall must override geometry `ReviewRequired` for the same segment regardless of confidence, acceptance status, or geometry plausibility.
+- Review may still be used when model evidence is unavailable.
 
 ### Window
 
-- Model window labels that pass the accepted policy override geometry disagreement.
-- Geometry-only window candidates must not override a model wall accepted for the same region.
-- Blind-covered or partially occluded spans default to review unless strong non-color boundary evidence supports completion.
+- Model window labels override geometry disagreement regardless of confidence, acceptance status, or geometry plausibility.
+- Geometry-only window candidates must not override a model wall for the same region.
+- Blind-covered or partially occluded spans are completion-first when indentation or non-color boundary evidence suggests a wider span; otherwise they fall back to review.
 
 ## Final Classification Provenance
 
@@ -68,27 +65,35 @@ fallback_reason
 evidence_summary
 ```
 
+The integration-mode visual XYZ artifact must also apply model priority at point
+level for `Door`, `Beam`, `Wall`, `Window`, and `Floor`. This is required because
+model-only views are point-level RandLA predictions, while fused CSV rows are
+segment-level decisions; model-priority points inside a larger wall segment must
+remain visible in integration-mode Rhino inspection.
+
 Expected new or revised outcomes should distinguish:
 
-- model/class-policy override: `learned_accepted_after_geometry_check`
+- model/class-policy override: `learned_*_priority_override`
+- model/source agreement under priority policy: `learned_priority_agreement`
 - geometry-only false door rejected: `learned_door_rejects_geometry_door`
 - geometry-only false window rejected: `learned_window_rejects_geometry_window`
-- floor preserved from either source through existing accepted learned evidence or `geometry_fallback`
-- review-first occluded window: `occluded_window_span_review_required`
-- validated model-favoring loosened gate, if introduced
+- model floor preserved: `learned_floor_priority_preserved`
+- geometry-only unsupported door rejected: `geometry_door_without_model_support`
+- occluded window completion: `randla_window_anchor_geometry_completion`
+- occluded window review fallback: `occluded_window_span_review_required`
 
-## Review-First Occluded Window Behavior
+## Completion-First Occluded Window Behavior
 
-A partially occluded window span may be completed only when all are true:
+A partially occluded window span should attempt completion when all are true:
 
 1. A credible model or geometry anchor exists.
-2. Strong non-color boundary evidence supports the missing span.
+2. Indentation or non-color boundary evidence supports the missing span.
 3. Completion remains within plausible window geometry.
 4. The final provenance names the boundary evidence.
 
-If those conditions are not met, final output must use `ReviewRequired` with an occlusion-related reason instead of inventing a confident full window.
+If those conditions are not met, final output must use `ReviewRequired` with an occlusion-related reason.
 
-Expected review-first fields:
+Expected review fallback fields:
 
 ```text
 label: ReviewRequired
@@ -108,7 +113,7 @@ Focused tests must cover:
 - floor preserved from either source
 - model wall overriding geometry review
 - geometry-only false window rejected over model wall
-- occluded window review-first behavior
+- occluded window completion-first behavior and review fallback
 - learned-unavailable fallback remains explicit
 
 Optional smoke validation should rerun the listed Area 1 evidence rooms when local data and the learned worker are available.

@@ -5,7 +5,7 @@
 
 ## Summary
 
-This feature tunes final geo-model integration so accepted learned/model evidence controls global class policy for doors, beams, walls, and windows, while floor labels from either source are preserved. The implementation will adjust the deterministic C# final fusion stage, keep the existing runtime acceptance gate as the first authority, and add regression anchors for the observed Area 1 failures. If those anchors prove the current gate is too strict, the plan allows a validated, explicitly documented loosening toward model-favoring behavior for the affected classes only. The blind-covered window case stays review-first unless strong non-color boundary evidence supports completion.
+This feature tunes final geo-model integration so learned/model evidence controls global class policy for doors, beams, walls, and windows regardless of confidence, runtime acceptance status, or geometry plausibility, while floor labels from either source are preserved. The implementation adjusts the deterministic C# final fusion stage, keeps acceptance/plausibility metadata for audit, and adds regression anchors for the observed Area 1 failures. The blind-covered window case is completion-first whenever indentation or non-color boundary evidence suggests a wider span, with review used only when boundary evidence is absent or unusable.
 
 ## Technical Context
 
@@ -24,11 +24,11 @@ This feature tunes final geo-model integration so accepted learned/model evidenc
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 - **Deterministic execution boundaries**: PASS. `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs` owns final label routing, conflict resolution, review fallback, and provenance. `PointCloudEngine/Classification/RandLaSegmentAggregator.cs` owns learned vote acceptance metadata. Tests in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs` validate the deterministic fusion behavior.
-- **Versioned handoff contracts**: PASS with required update. Final classification artifacts already expose source, outcome, learned evidence, geometry plausibility, fallback, and evidence summary fields. The feature must update the feature contract and canonical architecture for new or changed `FusionOutcome`, review reason, and model-favoring loosened gate behavior if introduced.
+- **Versioned handoff contracts**: PASS with required update. Final classification artifacts already expose source, outcome, learned evidence, geometry plausibility, fallback, and evidence summary fields. The feature must update the feature contract and canonical architecture for new or changed `FusionOutcome`, review reason, and model-priority gate-bypass behavior.
 - **Fail-fast quality gates**: PASS. Implementation must fail focused tests if source evidence, accepted-vote metadata, or expected fusion provenance is missing. Runtime prediction validation and segment-vote validation remain the upstream fail-fast guards.
 - **Canonical documentation**: REQUIRED. This changes final integration behavior and possibly thresholds/label-routing defaults, so `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated in the implementation change.
 - **Local/offline-safe operation**: PASS. Learned/model authority applies only when learned evidence is available and accepted. Geometry-only and learned-unavailable paths must remain explicit degraded/fallback behavior, not silently treated as accepted learned evidence.
-- **Runtime source-of-truth defaults**: PASS with required verification. Existing runtime acceptance gates are the starting source of truth. Any loosening must identify code/config owner, CLI/config precedence impact, artifact impact, and regression evidence before it becomes active.
+- **Runtime source-of-truth defaults**: PASS with required verification. Existing runtime acceptance gates remain source metadata, but no longer veto model-priority labels for doors, beams, walls, or windows.
 - **Analysis findings**: No `/speckit-analyze` findings exist yet because tasks are not generated at plan time. `/speckit-analyze` must run after `tasks.md` is created.
 
 ## Project Structure
@@ -82,16 +82,16 @@ plans/
 
 Research is captured in [research.md](./research.md). Key decisions:
 
-- Use existing runtime acceptance gates first, with any model-favoring loosened gate treated as a validated fallback decision.
+- Treat model labels for doors, beams, walls, and windows as authoritative over geometry; retain acceptance-gate and plausibility statuses only as audit metadata.
 - Apply source-preference behavior as global class policy, using EC-001 through EC-009 as regression anchors.
 - Implement policy in final fusion, not in the geometry classifier or learned worker.
 - Preserve floors from either source before they fall through to clutter.
-- Keep blind-covered window completion review-first unless strong non-color boundary support exists.
+- Use completion-first handling for blind-covered windows whenever indentation or non-color boundary support suggests a wider span.
 
 ## Phase 1: Design Outputs
 
 - [data-model.md](./data-model.md): source classification, accepted learned/model evidence, conflict resolution policy, review reason, and evidence case anchor entities.
-- [contracts/geo-model-integration-policy-contract.md](./contracts/geo-model-integration-policy-contract.md): final classification behavior, provenance, acceptance-gate handling, review-first window behavior, and validation requirements.
+- [contracts/geo-model-integration-policy-contract.md](./contracts/geo-model-integration-policy-contract.md): final classification behavior, provenance, acceptance-gate audit handling, completion-first window behavior, and validation requirements.
 - [quickstart.md](./quickstart.md): focused tests, build validation, optional Area 1 smoke workflow, and git hygiene.
 
 ## Implementation Strategy
@@ -103,26 +103,26 @@ Add failing focused tests before behavior changes for:
 - geometry-only door false positives becoming non-door when learned evidence does not support door
 - accepted learned/model door labels surviving geometry misses
 - accepted learned/model beam labels surviving geometry misses or geometry relabeling
-- accepted model wall overriding geometry review-required
-- geometry-only false window not overriding an accepted model wall
+- model wall overriding geometry review-required
+- geometry-only false window not overriding a model wall
 - floor labels from either source avoiding clutter fallback
 
 ### Track B: Fusion Policy Changes
 
 Adjust `BuildFinalClassifications` so it:
 
-- applies accepted model/learned votes globally for the affected classes through the existing runtime acceptance gate
+- applies model/learned votes globally for the affected classes regardless of existing runtime acceptance gate status
 - routes geometry-only door and false-window candidates away from final door/window when accepted learned evidence disagrees or does not support them
-- keeps accepted model doors, beams, walls, and windows from being demoted by geometry review/fallback
-- preserves floors from either source when the source passes the existing runtime acceptance gate
+- keeps model doors, beams, walls, and windows from being demoted by geometry review/fallback
+- preserves floors from either source unless an explicit invalidation rule applies
 - records explicit source, `FusionOutcome`, `FallbackReason`, `GeometryPlausibilityStatus`, and `EvidenceSummary` values for policy decisions
 
-### Track C: Occluded Window Review-First Handling
+### Track C: Occluded Window Completion-First Handling
 
 Keep existing anchor-constrained completion behavior conservative:
 
 - use completion only with strong non-color boundary evidence
-- otherwise produce review-required output with an occlusion reason for uncertain blind-covered spans
+- otherwise produce review-required output with an occlusion reason for blind-covered spans without usable boundary evidence
 - do not promote by color evidence alone or proximity alone
 
 ### Track D: Docs And Runtime Source-of-Truth
@@ -150,7 +150,7 @@ Update contracts, quickstart, and canonical architecture with:
 - **Fail-fast quality gates**: PASS. Missing or malformed learned predictions continue to reject learned evidence; tests and optional smoke output validate final label routing.
 - **Canonical documentation**: PASS with required implementation task. Master architecture update is part of the generated task list.
 - **Local/offline-safe operation**: PASS. No external dependency is introduced; geometry-only and learned-unavailable fallbacks remain explicit.
-- **Runtime source-of-truth defaults**: PASS with required implementation task. Existing gates remain authoritative unless a validated, documented loosened gate is introduced for affected classes.
+- **Runtime source-of-truth defaults**: PASS with required implementation task. Existing gates remain documented provenance, but model-priority labels for doors, beams, walls, and windows bypass them by policy.
 
 ## Complexity Tracking
 

@@ -1,6 +1,6 @@
 import { Canvas, extend, type ThreeElement, useFrame, useThree } from '@react-three/fiber'
 import { Eye, EyeOff, Focus, Minus, Plus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { ViewerMode, XyzPointCloud } from '../domain/models.ts'
@@ -19,14 +19,34 @@ interface PointCloudViewerProps {
   loading?: boolean
 }
 
-const isometricDirection: [number, number, number] = [1.35, -1.55, 0.92]
-const viewDirections = {
-  home: isometricDirection,
-  top: [0, 0, 1.8],
-  front: [0, -1.8, 0.35],
-  right: [1.8, 0, 0.35],
-  back: [0, 1.8, 0.35],
-} satisfies Record<string, [number, number, number]>
+const homeOrientation = { yaw: 42, pitch: 24 }
+const snapOrientations = {
+  home: homeOrientation,
+  top: { yaw: 42, pitch: 82 },
+  front: { yaw: 0, pitch: 10 },
+  right: { yaw: 90, pitch: 10 },
+  back: { yaw: 180, pitch: 10 },
+} satisfies Record<string, GizmoOrientation>
+
+interface GizmoOrientation {
+  yaw: number
+  pitch: number
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
+
+function viewDirectionFromOrientation({ yaw, pitch }: GizmoOrientation): [number, number, number] {
+  const yawRadians = THREE.MathUtils.degToRad(yaw)
+  const pitchRadians = THREE.MathUtils.degToRad(pitch)
+  const horizontal = Math.cos(pitchRadians)
+  return [
+    Math.sin(yawRadians) * horizontal,
+    -Math.cos(yawRadians) * horizontal,
+    Math.sin(pitchRadians),
+  ]
+}
 
 function Scene({
   cloud,
@@ -122,41 +142,61 @@ function Scene({
 }
 
 function ViewGizmo({
-  onSelectView,
+  orientation,
+  onOrientationChange,
 }: {
-  onSelectView: (direction: [number, number, number]) => void
+  orientation: GizmoOrientation
+  onOrientationChange: (orientation: GizmoOrientation) => void
 }) {
-  const dragStart = useRef<{ x: number; y: number } | null>(null)
+  const dragStart = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null)
+  const wasDragging = useRef(false)
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    dragStart.current = { x: event.clientX, y: event.clientY }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    wasDragging.current = false
+    dragStart.current = {
+      x: event.clientX,
+      y: event.clientY,
+      yaw: orientation.yaw,
+      pitch: orientation.pitch,
+    }
+  }
+
+  const rotateDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const start = dragStart.current
+    if (!start) {
+      return
+    }
+
+    const deltaX = event.clientX - start.x
+    const deltaY = event.clientY - start.y
+    if (Math.hypot(deltaX, deltaY) > 5) {
+      wasDragging.current = true
+    }
+
+    onOrientationChange({
+      yaw: start.yaw + deltaX * 0.45,
+      pitch: clamp(start.pitch - deltaY * 0.35, -65, 82),
+    })
   }
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (!dragStart.current) {
-      return
+    if (dragStart.current) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
     }
-
-    const deltaX = event.clientX - dragStart.current.x
-    const deltaY = event.clientY - dragStart.current.y
     dragStart.current = null
+    window.setTimeout(() => {
+      wasDragging.current = false
+    }, 0)
+  }
 
-    if (Math.abs(deltaY) > Math.abs(deltaX) && deltaY < -12) {
-      onSelectView(viewDirections.top)
+  const snapTo = (nextOrientation: GizmoOrientation) => (event: MouseEvent<HTMLButtonElement>) => {
+    if (wasDragging.current) {
+      event.preventDefault()
       return
     }
-
-    if (deltaX > 12) {
-      onSelectView(viewDirections.right)
-      return
-    }
-
-    if (deltaX < -12) {
-      onSelectView(viewDirections.back)
-      return
-    }
-
-    onSelectView(viewDirections.front)
+    onOrientationChange(nextOrientation)
   }
 
   return (
@@ -164,22 +204,43 @@ function ViewGizmo({
       className="view-gizmo"
       role="group"
       aria-label="Viewport orientation control"
-      onPointerDown={startDrag}
-      onPointerUp={finishDrag}
+      style={
+        {
+          '--gizmo-yaw': `${orientation.yaw}deg`,
+          '--gizmo-pitch': `${-orientation.pitch}deg`,
+        } as CSSProperties
+      }
     >
-      <button type="button" className="gizmo-face gizmo-top" onClick={() => onSelectView(viewDirections.top)}>
-        TOP
-      </button>
-      <button type="button" className="gizmo-face gizmo-front" onClick={() => onSelectView(viewDirections.front)}>
-        FRONT
-      </button>
-      <button type="button" className="gizmo-face gizmo-right" onClick={() => onSelectView(viewDirections.right)}>
-        R
-      </button>
-      <button type="button" className="gizmo-home" title="Isometric view" onClick={() => onSelectView(viewDirections.home)}>
+      <span className="gizmo-ring" />
+      <div
+        className="gizmo-cube-scene"
+        onPointerDown={startDrag}
+        onPointerMove={rotateDrag}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+      >
+        <div className="gizmo-cube">
+          <button type="button" className="gizmo-cube-face face-front" onClick={snapTo(snapOrientations.front)}>
+            FRONT
+          </button>
+          <button type="button" className="gizmo-cube-face face-top" onClick={snapTo(snapOrientations.top)}>
+            TOP
+          </button>
+          <button type="button" className="gizmo-cube-face face-right" onClick={snapTo(snapOrientations.right)}>
+            RIGHT
+          </button>
+          <button type="button" className="gizmo-cube-face face-left" onClick={snapTo(snapOrientations.back)}>
+            LEFT
+          </button>
+          <button type="button" className="gizmo-cube-face face-back" onClick={snapTo(snapOrientations.back)}>
+            BACK
+          </button>
+          <span className="gizmo-cube-face face-bottom" />
+        </div>
+      </div>
+      <button type="button" className="gizmo-home" title="Isometric view" onClick={snapTo(snapOrientations.home)}>
         HOME
       </button>
-      <span className="gizmo-ring" />
       <span className="gizmo-cardinal north">N</span>
       <span className="gizmo-cardinal east">E</span>
       <span className="gizmo-cardinal south">S</span>
@@ -192,7 +253,13 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
   const [pointSize, setPointSize] = useState(2)
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
-  const [viewDirection, setViewDirection] = useState<[number, number, number]>(isometricDirection)
+  const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
+  const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
+
+  const updateOrientation = (nextOrientation: GizmoOrientation) => {
+    setOrientation(nextOrientation)
+    setResetToken((value) => value + 1)
+  }
 
   return (
     <section className="viewer" aria-label={`${mode} point cloud viewer`}>
@@ -223,8 +290,7 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
             type="button"
             title="Reset view"
             onClick={() => {
-              setViewDirection(isometricDirection)
-              setResetToken((value) => value + 1)
+              updateOrientation(homeOrientation)
             }}
           >
             <Focus size={15} />
@@ -249,10 +315,8 @@ export function PointCloudViewer({ cloud, mode, loading = false }: PointCloudVie
           </Canvas>
         )}
         <ViewGizmo
-          onSelectView={(direction) => {
-            setViewDirection(direction)
-            setResetToken((value) => value + 1)
-          }}
+          orientation={orientation}
+          onOrientationChange={updateOrientation}
         />
         {loading && <div className="viewer-message">LOADING XYZ PREVIEW</div>}
         {!loading && !cloud && <div className="viewer-message">NO XYZ PREVIEW AVAILABLE</div>}

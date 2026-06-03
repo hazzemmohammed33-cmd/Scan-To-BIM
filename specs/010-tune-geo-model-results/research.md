@@ -1,24 +1,24 @@
 # Research: Tune Geo-Model Integration Results
 
-## Decision: Keep Existing Runtime Acceptance Gates As The First Authority
+## Decision: Model Priority Bypasses Runtime Acceptance Gates
 
-**Rationale**: The spec clarification chose the existing runtime gate first. The current learned vote acceptance path already records coverage, winning vote ratio, mean confidence, mapped label, and acceptance status in `RandLaSegmentVote`. Reusing that gate preserves the constitution's runtime source-of-truth rule and keeps threshold behavior auditable.
-
-**Alternatives considered**:
-
-- Always trust model labels regardless of confidence: rejected as too risky for global policy.
-- Add new per-class thresholds immediately: deferred until regression anchors prove the current gate blocks known corrections.
-
-## Decision: Allow A Validated Model-Favoring Loosened Gate Only If Needed
-
-**Rationale**: The user explicitly allowed loosening toward model-favoring behavior if the existing gate fails the evidence cases. That loosening must be explicit, class-limited, regression-tested, and documented against code/config/default sources.
-
-**Required validation evidence**: Record affected class labels, previous gate value, proposed effective gate value, focused test names, optional smoke artifact path or `not run: local data/worker unavailable`, and expected final artifact impact including source, fusion outcome, fallback reason, and evidence summary.
+**Rationale**: The updated clarification requires model labels to override geometry for `Door`, `Beam`, `Wall`, and `Window` regardless of confidence. The current learned vote path still records coverage, winning vote ratio, mean confidence, mapped label, and acceptance status in `RandLaSegmentVote`; final fusion must preserve those fields for audit, but must not let them veto priority model labels.
 
 **Alternatives considered**:
 
-- Hard-code a lower confidence threshold in the spec: rejected because planning must verify runtime defaults first.
-- Route all blocked cases to review: rejected because the feature goal is to recover known correct model labels when evidence is good enough.
+- Keep gates as vetoes: rejected because hallway 5 showed accepted model doors still blocked by geometry plausibility.
+- Add new per-class thresholds: rejected because the clarified policy is model authority, not threshold tuning.
+
+## Decision: Use Explicit Priority Override Provenance Instead Of A Loosened Gate
+
+**Rationale**: A loosened numeric gate is weaker than the clarified rule. The implementation should use explicit priority outcomes for model `Door`, `Beam`, `Wall`, and `Window` labels while retaining the original acceptance status and rejection reason in the artifact.
+
+**Required validation evidence**: Record affected class labels, focused test names, optional smoke artifact path or `not run: local data/worker unavailable`, and expected final artifact impact including source, fusion outcome, fallback reason, acceptance status, geometry plausibility status, and evidence summary.
+
+**Alternatives considered**:
+
+- Hard-code a lower confidence threshold in the spec: rejected because confidence no longer controls priority labels.
+- Route all blocked cases to review: rejected because the feature goal is to recover model labels even when geometry disagrees.
 
 ## Decision: Apply Global Class Policy, Not Room-Specific Fixes
 
@@ -40,20 +40,20 @@
 
 ## Decision: Preserve Floors From Either Source
 
-**Rationale**: EC-004 shows a floor found by the model but lost in integration. Floors are foundational scene elements, and losing them to clutter reduces downstream BIM usefulness. Preservation should happen when either source passes the existing runtime acceptance gate unless an explicit invalidation rule applies.
+**Rationale**: EC-004 shows a floor found by the model but lost in integration. Floors are foundational scene elements, and losing them to clutter reduces downstream BIM usefulness. Preservation should happen when either source identifies floor unless an explicit invalidation rule applies.
 
 **Alternatives considered**:
 
 - Model-only floor authority: rejected because geometry floor detection is also strong in local deterministic fallback.
 - Geometry-only floor authority: rejected because the observed failure is model-found floor missed by geometry.
 
-## Decision: Keep Occluded Window Completion Review-First
+## Decision: Use Completion-First Occluded Window Handling
 
-**Rationale**: EC-002 is genuinely ambiguous because blinds obscure the window and neither source sees the full span. Review-first behavior avoids inventing confident geometry while still allowing completion when strong non-color side/boundary evidence exists.
+**Rationale**: The updated clarification requires completion-first behavior when indentation suggests a boundary. EC-002 remains color-ambiguous, so completion must be driven by indentation or non-color boundary evidence rather than by blind/window color.
 
 **Alternatives considered**:
 
-- Completion-first window expansion: rejected as too risky for early tasks.
+- Review-first window expansion: rejected because it no longer matches the clarification target.
 - No completion in this feature: rejected because the existing window-anchor work can support strong-evidence completion and the user wants this case analyzed.
 
 ## Decision: Regression Anchors Plus Focused Synthetic Tests
@@ -73,8 +73,8 @@
 
 ## Runtime Source-of-Truth Check: 2026-06-03
 
-**Decision**: No loosened model-favoring gate was required for the focused implementation. Existing runtime acceptance gates remain the active source of truth.
+**Decision**: A priority model gate bypass is required for the focused implementation. Existing runtime acceptance gates remain artifact metadata, not the active veto for priority labels.
 
-**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs` passes those values into `RandLaSegmentAggregator` and the window-anchor evidence checks.
+**Rationale**: `PointCloudEngine/Pipeline/PipelineConfig.cs` defines `RandLaInferenceConfig.MinimumCoverageRatio = 0.50f`, `MinimumWinningVoteRatio = 0.70f`, and `MinimumMeanConfidence = 0.70f`. The hallway 5 artifact showed priority model labels can be present while integration still falls back because the old plausibility path vetoed them. Final fusion must now bypass acceptance/plausibility vetoes for `Door`, `Beam`, `Wall`, and `Window` labels and record the bypass in provenance.
 
-**Alternatives considered**: A model-favoring loosened gate remains available for a later validated change if evidence cases cannot pass under the current defaults, but this implementation did not need one.
+**Alternatives considered**: A model-favoring loosened numeric gate was rejected because it would still leave threshold debate in a path that now has a class-authority policy.

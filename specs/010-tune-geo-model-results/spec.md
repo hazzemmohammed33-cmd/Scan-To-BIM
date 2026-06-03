@@ -9,26 +9,26 @@
 
 ### Session 2026-06-03
 
-- Q: What should define an accepted high-confidence model result for model-over-geometry overrides? -> A: Use the existing runtime acceptance gate first; if it blocks the known corrections, planning may loosen it toward model-favoring behavior with validation.
-- Q: How should the blind-covered window case be resolved when neither classifier sees the full span? -> A: Use review-first behavior; complete the span only when strong non-color boundary evidence supports it.
+- Q: What should define an accepted high-confidence model result for model-over-geometry overrides? -> A: Model labels always override geometry for doors, beams, walls, and windows, regardless of confidence.
+- Q: How should the blind-covered window case be resolved when neither classifier sees the full span? -> A: Completion-first; infer the full window span whenever indentation suggests a boundary.
 - Q: Should source-preference fixes be global policy or limited to the listed evidence cases? -> A: Apply global class policy for affected labels; EC-001 through EC-009 are regression anchors.
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Prefer Reliable Model Classifications In Conflicts (Priority: P1)
 
-As a pipeline reviewer, I need the integrated classification to trust high-confidence model results over conflicting geometric classifications for doors, beams, walls, and windows as global class policy, so repeated geometry-only false positives do not degrade the final output.
+As a pipeline reviewer, I need the integrated classification to trust model results over conflicting geometric classifications for doors, beams, walls, and windows as global class policy, so repeated geometry-only false positives do not degrade the final output.
 
 **Why this priority**: The most frequent observed failures are integration choices that preserve geometry classifier mistakes even when the model classifier has the more plausible result.
 
-**Independent Test**: Can be tested by rerunning the listed Area 1 evidence cases as regression anchors and verifying that integrated labels match the model where the model provides a confident door, beam, wall, or window decision and the geometry classifier conflicts.
+**Independent Test**: Can be tested by rerunning the listed Area 1 evidence cases as regression anchors and verifying that integrated labels match the model where the model provides a door, beam, wall, or window decision and the geometry classifier conflicts, regardless of confidence or geometry-plausibility status.
 
 **Acceptance Scenarios**:
 
 1. **Given** a wall segment that the geometry classifier labels as a door and the model classifier does not label as a door, **When** the integrated result is produced, **Then** the segment is not classified as a door.
 2. **Given** a beam span that the model classifier detects and the geometry classifier misses or truncates, **When** the integrated result is produced, **Then** the full model-detected beam span is retained.
-3. **Given** a wall that the model classifier labels as wall and the geometry classifier labels as review required, **When** the integrated result is produced, **Then** the integrated label is wall when the model confidence is accepted as high enough.
-4. **Given** a geometry-only window candidate where the model confidently identifies the same region as wall, **When** the integrated result is produced, **Then** the region remains wall rather than becoming a false window.
+3. **Given** a wall that the model classifier labels as wall and the geometry classifier labels as review required, **When** the integrated result is produced, **Then** the integrated label is wall.
+4. **Given** a geometry-only window candidate where the model identifies the same region as wall, **When** the integrated result is produced, **Then** the region remains wall rather than becoming a false window.
 
 ---
 
@@ -59,8 +59,8 @@ As a pipeline reviewer, I need partially occluded windows with blinds to be eval
 **Acceptance Scenarios**:
 
 1. **Given** a window partially covered by wall-colored blinds, **When** the visible color evidence is incomplete, **Then** the integrated result considers non-color boundary evidence before deciding the final window span.
-2. **Given** a visible vertical side indentation suggesting a wider window boundary than the detected colored span, **When** strong non-color boundary evidence supports completion, **Then** the integrated result may complete the missing span.
-3. **Given** neither source can confidently recover a full window span or boundary evidence is weak, **When** integration runs, **Then** the result avoids inventing a confident full window and instead marks the uncertain span for review with an occlusion reason.
+2. **Given** a visible vertical side indentation suggesting a wider window boundary than the detected colored span, **When** integration runs, **Then** the integrated result attempts to complete the missing span using that boundary evidence before falling back to review.
+3. **Given** neither source can recover a full window span and no indentation or boundary evidence exists, **When** integration runs, **Then** the result marks the uncertain span for review with an occlusion reason.
 
 ---
 
@@ -85,23 +85,23 @@ As the implementation planner, I need later tasks to start with the least risky 
 - Geometry classifier emits a false window over a model wall.
 - Model classifier and geometry classifier both miss a partially occluded window span.
 - Floor appears in only one source and would otherwise become clutter in integration.
-- Source confidence is below the existing runtime acceptance gate; integrated output should prefer review over a misleading confident label.
+- Source confidence is below the existing runtime acceptance gate; integrated output still follows model labels for doors, beams, walls, and windows while preserving confidence and rejection metadata for audit.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: The integrated classifier MUST retain source-level evidence sufficient to determine whether a final label came from the model classifier, the geometry classifier, both, or review fallback.
-- **FR-002**: As global class policy, the integrated classifier MUST reject geometry-only door labels when the model classifier does not identify the same segment as a door through the existing runtime acceptance gate.
-- **FR-003**: As global class policy, the integrated classifier MUST preserve model-detected door labels when geometry misses or disagrees and the model result meets the existing runtime acceptance gate.
-- **FR-004**: As global class policy, the integrated classifier MUST treat model beam detections that meet the existing runtime acceptance gate as authoritative over geometry classification, including when geometry misses, truncates, or relabels the beam.
-- **FR-005**: As global class policy, the integrated classifier MUST classify a region as floor when either source identifies it as floor through the existing runtime acceptance gate, unless a stronger configured exclusion rule marks the region invalid.
-- **FR-006**: As global class policy, the integrated classifier MUST prefer a model wall label that meets the existing runtime acceptance gate over a geometry review-required label for the same segment.
-- **FR-007**: As global class policy, the integrated classifier MUST prefer model window labels that meet the existing runtime acceptance gate over geometry disagreement and MUST reject geometry-only window labels when the model identifies the same region as wall through the existing runtime acceptance gate.
+- **FR-002**: As global class policy, the integrated classifier MUST reject geometry-only door labels when the model classifier does not identify the same segment as a door.
+- **FR-003**: As global class policy, the integrated classifier MUST preserve model-detected door labels when geometry misses or disagrees, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
+- **FR-004**: As global class policy, the integrated classifier MUST treat model beam detections as authoritative over geometry classification, including when geometry misses, truncates, or relabels the beam, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
+- **FR-005**: As global class policy, the integrated classifier MUST classify a region as floor when either source identifies it as floor, unless a stronger configured exclusion rule marks the region invalid.
+- **FR-006**: As global class policy, the integrated classifier MUST prefer a model wall label over a geometry review-required label for the same segment, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
+- **FR-007**: As global class policy, the integrated classifier MUST prefer model window labels over geometry disagreement and MUST reject geometry-only window labels when the model identifies the same region as wall, regardless of model confidence, runtime acceptance status, or geometry plausibility status.
 - **FR-008**: For partially occluded windows, the integrated classifier MUST evaluate non-color boundary evidence before relying on color-based window rejection.
-- **FR-009**: For partially occluded windows where full span recovery is uncertain, the integrated output MUST default to review required with an occlusion-related reason and MUST complete the span only when strong non-color boundary evidence supports completion.
-- **FR-010**: Review-required output MUST be reserved for unresolved or low-confidence conflicts and MUST NOT override a model decision for wall, door, beam, or window that passes the existing runtime acceptance gate.
-- **FR-013**: If the existing runtime acceptance gate prevents the listed evidence corrections, the plan MAY propose a validated model-favoring loosened gate, but the loosened behavior MUST be explicit, regression-tested, and limited to the affected classes.
+- **FR-009**: For partially occluded windows, the integrated output MUST attempt completion first whenever indentation or non-color boundary evidence suggests a wider span; if no boundary evidence exists, it MUST mark the uncertain span for review with an occlusion-related reason.
+- **FR-010**: Review-required output MUST be reserved for unresolved conflicts where the model does not provide a door, beam, wall, or window label and MUST NOT override model decisions for those labels.
+- **FR-013**: Model-priority behavior for doors, beams, walls, and windows MUST bypass runtime acceptance and geometry-plausibility vetoes while preserving those statuses in final provenance for audit.
 - **FR-014**: The listed evidence cases MUST be used as regression anchors for validating the global policy, not as room-specific special cases.
 - **FR-011**: Regression validation MUST cover the evidence cases listed in this specification before implementation is considered complete.
 - **FR-012**: Later task generation MUST order implementation from least risky repeated conflict-resolution changes first, then preservation fixes, then exploratory occluded-window span completion.
@@ -135,9 +135,9 @@ Image grids are interpreted from bottom right clockwise: real scan, model classi
 - **SC-001**: 100% of listed geometry-only door false positives in EC-001, EC-003, and EC-007 are absent from the integrated classification after the feature is applied.
 - **SC-002**: 100% of listed model-detected doors and beams in EC-001, EC-005, and EC-008 are present in the integrated classification after the feature is applied.
 - **SC-003**: The floor region in EC-004 is preserved as floor in the integrated classification after the feature is applied.
-- **SC-004**: The model wall in EC-006 is no longer demoted to review required when the model result meets the existing runtime acceptance gate.
+- **SC-004**: The model wall in EC-006 is no longer demoted to review required.
 - **SC-005**: EC-009 no longer promotes geometry-only false window detections over confident model wall classifications.
-- **SC-006**: EC-002 produces an explicit review-required span with an occlusion reason unless strong non-color boundary evidence supports a more complete window span.
+- **SC-006**: EC-002 attempts full window span completion when indentation or non-color boundary evidence suggests a wider span, and uses explicit review-required output only when boundary evidence is absent or unusable.
 - **SC-007**: No listed evidence case regresses from a correct integrated classification to clutter or review required unless the result is explicitly marked as low-confidence review.
 
 ## Constitution Alignment *(mandatory)*
@@ -152,9 +152,8 @@ Image grids are interpreted from bottom right clockwise: real scan, model classi
 ## Assumptions
 
 - The current branch `010-tune-geo-model-results` is the active feature branch for this specification.
-- The existing runtime acceptance gate is the initial authority for deciding when model labels can override geometry; this spec does not set a new numeric threshold.
-- If the existing runtime acceptance gate is too strict for the listed evidence cases, a later plan may loosen it toward model-favoring behavior only with explicit validation.
-- The model classifier is treated as more reliable than the geometry classifier for doors, beams, high-confidence walls, and window-vs-wall decisions described in the evidence cases.
+- Model labels are authoritative over geometry for doors, beams, walls, and windows regardless of confidence or geometry plausibility, with confidence and rejection metadata retained for audit.
+- The model classifier is treated as more reliable than the geometry classifier for doors, beams, walls, and window-vs-wall decisions described in the evidence cases.
 - Geometry classification remains useful for floors and for non-color structural cues around partially occluded windows.
 - Additional user notes may extend this feature later, but the first validation slice is bounded to EC-001 through EC-009 while the source-preference behavior applies globally to the affected classes.
 - Task generation will occur after clarification and will order fixes by lowest implementation risk first.
