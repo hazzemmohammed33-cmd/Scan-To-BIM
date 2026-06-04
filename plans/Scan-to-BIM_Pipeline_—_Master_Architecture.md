@@ -96,11 +96,16 @@ room root in `Input/`. After a refresh, raw preview may reload that uploaded
 source through authenticated
 `GET /v1/scan-storage/input?areaName=...&roomName=...`, which streams the first
 available `.xyz` or `.txt` in `Input/` and exposes its UI source label through
-`X-Scan-Source`. Processed previews may also reload directly from
-`GET /v1/scan-storage/artifact?areaName=...&roomName=...&kind=...`, which maps
-known Studio artifact kinds to files under `IntegratedMode/`; this keeps refresh
-and API-restart recovery independent of the in-memory job repository. The
-classified color index is derived from the integrated run's
+`X-Scan-Source`. For uploaded rooms with a known backend job id, including job
+ids restored from persisted Studio workspace state, processed previews first
+load the exact API-published job artifact from
+`GET /v1/jobs/{id}/artifacts/{kind}/content` so the classified viewer remains
+tied to the integrated run that produced the artifact list. Name-based scan
+storage reload from
+`GET /v1/scan-storage/artifact?areaName=...&roomName=...&kind=...` is a fallback
+for refresh/API-restart recovery and demo-style persisted rooms; it maps known
+Studio artifact kinds to files under `IntegratedMode/`. The classified color
+index is derived from the integrated run's
 `segment_classifications.csv` `label,palette_r,palette_g,palette_b` columns.
 Studio upload jobs send explicit integrated-mode intent instead of relying on
 API-only defaults: `ClassificationMode=integration`,
@@ -111,8 +116,12 @@ RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
 maps those form fields through the same `PipelineConfig.FromArgs` path used by
 CLI runs, so `config/pipeline_runtime.yaml` remains the runtime source of truth
 when a Studio field is omitted and explicit Studio values behave like CLI
-overrides. The runtime YAML loader accepts the checked-in `randla_*` key names
-for endpoint and learned acceptance gates.
+overrides. API upload jobs also run the same local RandLA sidecar availability
+flow as `PipelineRunner`: reuse a compatible worker when present, probe the
+predict route, auto-launch the configured loopback worker when absent, and mark
+learned inference degraded only after that startup/polling flow fails. The
+runtime YAML loader accepts the checked-in `randla_*` key names for endpoint and
+learned acceptance gates.
 Deleting a scan from the Studio UI calls the authenticated
 `DELETE /v1/scan-storage?areaName=...&roomName=...` endpoint, which removes that
 room root, including both `Input/` and `IntegratedMode/`, after validating the
@@ -214,6 +223,11 @@ coverage, vote, and confidence thresholds decide whether the model label can
 relabel the whole geometry segment. Geometry plausibility remains audit metadata
 for accepted priority labels. Rejected or missing learned evidence falls back to
 `RuleBasedSegmentClassifier`.
+When a priority non-clutter RandLA winner passes coverage and confidence but is
+mixed below the strict winning-vote gate, integration keeps that model label as
+a soft model-priority result instead of routing the geo segment to
+`ReviewRequired`. Accepted RandLA `Clutter` remains fallback evidence only and
+must not trigger occluded-window review by proximity to a learned window anchor.
 For the active S3DIS 13-class RandLA label space, architectural openings are
 first-class project labels: raw `window` maps to `Window`, and raw `door` maps
 to `Door`. Furniture and board raw classes remain preserved in learned evidence

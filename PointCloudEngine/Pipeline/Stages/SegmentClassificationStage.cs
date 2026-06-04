@@ -247,7 +247,11 @@ namespace PointCloudEngine.Pipeline.Stages
                     votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? vote) &&
                     vote.WinningLabel.HasValue)
                 {
-                    if (vote.Accepted &&
+                    bool modelPriorityAccepted =
+                        vote.Accepted ||
+                        IsSoftModelPriorityVote(vote, context.Config.RandLa);
+
+                    if (modelPriorityAccepted &&
                         BoardCompletion.TryComplete(feature, vote, out BoardCompletionEvidence boardEvidence))
                     {
                         results.Add(new SegmentClassification
@@ -274,7 +278,7 @@ namespace PointCloudEngine.Pipeline.Stages
                         continue;
                     }
 
-                    if (vote.Accepted &&
+                    if (modelPriorityAccepted &&
                         (IsModelPriorityLabel(vote.WinningLabel.Value) ||
                          IsGeometryDoorOrWindowRejectedByModel(tierB.Label, vote.WinningLabel.Value)))
                     {
@@ -506,6 +510,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (prediction != null &&
                     votesBySegment != null &&
                     randLaWindowEvidenceAnchors.Count > 0 &&
+                    !HasAcceptedClutterVote(fallbackVote) &&
                     IsWindowCompletionCandidateLabel(tierB.Label) &&
                     TryFindWindowAnchorCompletionSupport(
                         feature,
@@ -544,6 +549,7 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (prediction != null &&
                     votesBySegment != null &&
                     randLaWindowEvidenceAnchors.Count > 0 &&
+                    !HasAcceptedClutterVote(fallbackVote) &&
                     IsWindowCompletionCandidateLabel(tierB.Label) &&
                     IsNearRandLaWindowEvidence(feature, randLaWindowEvidenceAnchors, thresholds))
                 {
@@ -619,6 +625,17 @@ namespace PointCloudEngine.Pipeline.Stages
             learnedLabel != SegmentLabel.Clutter &&
             ((geometryLabel == SegmentLabel.Door && learnedLabel != SegmentLabel.Door) ||
              (geometryLabel == SegmentLabel.Window && learnedLabel != SegmentLabel.Window));
+
+        private static bool IsSoftModelPriorityVote(RandLaSegmentVote vote, RandLaInferenceConfig config) =>
+            vote.WinningLabel.HasValue &&
+            IsModelPriorityLabel(vote.WinningLabel.Value) &&
+            vote.WinningLabel.Value != SegmentLabel.Clutter &&
+            vote.CoverageRatio >= config.MinimumCoverageRatio &&
+            vote.MeanConfidence >= config.MinimumMeanConfidence &&
+            vote.WinningVoteRatio >= 0.30f;
+
+        private static bool HasAcceptedClutterVote(RandLaSegmentVote? vote) =>
+            vote?.Accepted == true && vote.WinningLabel == SegmentLabel.Clutter;
 
         private static SegmentClassification BuildModelPriorityClassification(
             SegmentFeatures feature,
@@ -697,6 +714,11 @@ namespace PointCloudEngine.Pipeline.Stages
             if (!plausibility.IsPlausible)
             {
                 reasons.Add($"accepted model segment label retained; geometry plausibility audit: {plausibility.Reason}");
+            }
+
+            if (!vote.Accepted && !string.IsNullOrWhiteSpace(vote.RejectionReason))
+            {
+                reasons.Add($"soft model-priority label retained below strict vote gate: {vote.RejectionReason}");
             }
 
             return reasons.Count == 0

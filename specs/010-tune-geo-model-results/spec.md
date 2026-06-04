@@ -16,6 +16,7 @@
 ### Session 2026-06-04
 
 - Q: How strongly should accepted RandLA labels influence integrated output? -> A: Favor non-clutter RandLA labels for beam, window, column, and door as final geo-segment labels; lower default vote/confidence gates to `0.55` and `0.60`.
+- Q: What should integration do when RandLA's top non-clutter label is high-confidence but mixed below the strict vote gate? -> A: Keep the non-clutter priority label as a soft model-priority result; accepted `Clutter` must not force nearby window regions into review.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -107,6 +108,7 @@ As the implementation planner, I need later tasks to start with the least risky 
 - **FR-010**: Review-required output MUST be reserved for unresolved conflicts where the model does not provide a door, beam, column, wall, or window label and MUST NOT override model decisions for those labels.
 - **FR-013**: Integrated semantic XYZ artifacts MUST be colored from final classifications over geometry segment point sets; point-level RandLA labels MUST remain limited to model-mode inspection artifacts and MUST NOT create blotchy integrated boundaries.
 - **FR-015**: Model-priority behavior for doors, beams, columns, walls, and windows MUST use the runtime acceptance gate defined by `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence`; the checked-in integration defaults favor RandLA with coverage `0.50`, vote `0.55`, and confidence `0.60`, while `Clutter` does not get priority override authority.
+- **FR-017**: When the RandLA top label for a geo segment is a non-clutter priority label with coverage and confidence passing the configured gates but a mixed winning-vote ratio below the strict gate, integration MUST retain that top model label as a soft model-priority final label instead of demoting the segment to `ReviewRequired`; accepted `Clutter` evidence MUST NOT by itself trigger occluded-window review for nearby geometry.
 - **FR-016**: Region growing MUST keep clearly horizontal surfaces and clearly vertical surfaces in separate geo segments by default, so large wall faces do not absorb beam/soffit surfaces before model votes are aggregated.
 - **FR-014**: The listed evidence cases MUST be used as regression anchors for validating the global policy, not as room-specific special cases.
 - **FR-011**: Regression validation MUST cover the evidence cases listed in this specification before implementation is considered complete.

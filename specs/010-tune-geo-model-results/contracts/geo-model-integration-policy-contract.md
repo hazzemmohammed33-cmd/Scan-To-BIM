@@ -24,6 +24,7 @@ Final fusion consumes:
 4. Room names and evidence-case IDs must not be used as runtime decision keys.
 5. Integrated visual/output boundaries must come from geometry segmentation, not model point-level prediction boundaries.
 6. Geometry segmentation must not merge clearly horizontal beam/soffit surfaces into clearly vertical wall surfaces when the orientation boundary gate is enabled.
+7. If the top RandLA label is a non-clutter priority class and coverage plus confidence pass, integration may retain that model label as a soft priority result even when the segment is mixed below the strict winning-vote gate; accepted `Clutter` must not trigger occluded-window review by proximity alone.
 
 ## Global Class Policies
 
@@ -51,6 +52,7 @@ Final fusion consumes:
 ### Window
 
 - Model window labels override geometry disagreement when the segment-level model vote is accepted.
+- Mixed but confident model window winners may still become final windows through soft model-priority routing instead of review.
 - Geometry-only window candidates must not override a model wall for the same region.
 - Blind-covered or partially occluded spans are completion-first when indentation or non-color boundary evidence suggests a wider span; otherwise they fall back to review.
 

@@ -103,9 +103,37 @@ public sealed class SegmentClassificationStageFusionTests
 
         Assert.Equal(SegmentLabel.Window, results[0].Label);
         Assert.Equal("randla", results[0].Source);
-        Assert.Equal("randla_window_authority", results[0].FusionOutcome);
+        Assert.Equal("learned_priority_agreement", results[0].FusionOutcome);
         Assert.Equal(SegmentLabel.Clutter, results[1].Label);
         Assert.Equal("geometry_window_without_learned_neighbor", results[1].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PreservesSoftRandLaWindowWhenVoteIsMixedButConfident()
+    {
+        SegmentFeatures mixedWindowWall = WindowFeature(0, 0.0f);
+        var context = Context(mixedWindowWall);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(mixedWindowWall, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction(pointCount: 1);
+        RandLaSegmentVote[] votes =
+        {
+            BelowThresholdWindowVote(0, voteRatio: 0.35f, meanConfidence: 0.82f)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Single(results);
+        Assert.Equal(SegmentLabel.Window, results[0].Label);
+        Assert.Equal("randla", results[0].Source);
+        Assert.Equal("learned_window_overrides_geometry_wall", results[0].FusionOutcome);
+        Assert.Equal("below_threshold", results[0].LearnedEvidenceStatus);
+        Assert.Contains("soft model-priority", results[0].FallbackReason);
     }
 
     [Fact]
@@ -135,6 +163,37 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal(SegmentLabel.ReviewRequired, results[1].Label);
         Assert.Equal("fusion", results[1].Source);
         Assert.Equal("occluded_window_span_review_required", results[1].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_AcceptedRandLaClutterNearWindowDoesNotBecomeOcclusionReview()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures clutterBackedContinuation = BlindCoveredContinuationFeature(1, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, clutterBackedContinuation);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(clutterBackedContinuation, SegmentLabel.FinishSurfaceCandidate));
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            AcceptedVote(1, SegmentLabel.Clutter, rawClassId: 12, rawClassName: "clutter")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.FinishSurfaceCandidate, results[1].Label);
+        Assert.Equal("tier_b", results[1].Source);
+        Assert.Equal("geometry_fallback", results[1].FusionOutcome);
+        Assert.Equal("accepted", results[1].LearnedEvidenceStatus);
+        Assert.Equal(SegmentLabel.Clutter, results[1].LearnedMappedLabel);
     }
 
     [Fact]
@@ -696,6 +755,29 @@ public sealed class SegmentClassificationStageFusionTests
         Status = "below_threshold",
         Accepted = false,
         RejectionReason = "winning vote ratio 0.50 below 0.60"
+    };
+
+    private static RandLaSegmentVote BelowThresholdWindowVote(
+        int segmentIndex,
+        float voteRatio,
+        float meanConfidence) => new()
+    {
+        SegmentIndex = segmentIndex,
+        SegmentPointCount = 100,
+        MatchedPredictionCount = 100,
+        MappedPredictionCount = 100,
+        CoverageRatio = 1.0f,
+        WinningRawClassId = 5,
+        WinningRawClassName = "window",
+        WinningLabel = SegmentLabel.Window,
+        WinningVoteRatio = voteRatio,
+        MeanConfidence = meanConfidence,
+        LabelSpace = "s3dis13",
+        CheckpointArea = "Area_1",
+        CheckpointSnapshot = "snap-26001",
+        Status = "below_threshold",
+        Accepted = false,
+        RejectionReason = $"winning vote ratio {voteRatio:F2} below 0.55"
     };
 
     private static RandLaSegmentVote BelowThresholdVote(

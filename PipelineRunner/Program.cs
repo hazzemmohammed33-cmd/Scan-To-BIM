@@ -344,7 +344,7 @@ namespace PipelineRunner
                     tierAConfidenceThreshold = context.Config.TierAConfidenceThreshold,
                     tierAThresholdControlsRandLaMeanConfidence = false,
                     geometryPlausibilityGate = "audit_only_for_priority_model_labels",
-                    fallbackPolicy = "model_priority_for_door_beam_wall_window_else_tier_b_for_nonpriority_or_unavailable_invalid_evidence"
+                    fallbackPolicy = "soft_model_priority_for_non_clutter_door_beam_column_wall_window_else_tier_b_for_nonpriority_or_unavailable_invalid_evidence"
                 },
                 learnedInferenceDegraded = context.LearnedInferenceDegraded,
                 learnedInferenceDegradedReason = context.LearnedInferenceDegradedReason,

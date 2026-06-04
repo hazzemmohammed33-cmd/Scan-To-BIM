@@ -92,7 +92,7 @@ namespace PointCloudPipeline.Api.Jobs
                 });
 
                 var executor = new PipelineExecutor(stages);
-                await MarkSidecarAvailabilityAsync(context, cancellationToken);
+                ApiRandLaSidecarManager.EnsureSidecarAvailable(context);
                 executor.Execute(context);
 
                 PopulateArtifacts(job, context);
@@ -136,32 +136,5 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("preflight_json", "preflight.json");
         }
 
-        private async Task MarkSidecarAvailabilityAsync(PipelineContext context, CancellationToken cancellationToken)
-        {
-            if (!context.Config.ShouldAttemptRandLa)
-            {
-                return;
-            }
-
-            try
-            {
-                Uri predictionEndpoint = context.Config.RandLaEndpoint;
-                Uri healthEndpoint = new Uri(predictionEndpoint, "/health");
-                using var client = new HttpClient
-                {
-                    Timeout = TimeSpan.FromSeconds(2)
-                };
-
-                using HttpResponseMessage response = await client.GetAsync(healthEndpoint, cancellationToken);
-                context.SidecarAvailable = response.IsSuccessStatusCode;
-                context.SidecarBackend = context.SidecarAvailable ? "api-health" : null;
-            }
-            catch (Exception ex)
-            {
-                context.SidecarAvailable = false;
-                context.LearnedInferenceDegraded = true;
-                context.LearnedInferenceDegradedReason = $"worker health check failed: {ex.Message}";
-            }
-        }
     }
 }

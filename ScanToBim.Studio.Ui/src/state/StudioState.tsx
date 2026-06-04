@@ -196,8 +196,9 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       const folder = folders.find((entry) => entry.id === room?.folderId)
       const segmented = artifacts.find((artifact) => artifact.kind === 'segmented_xyz')
       const classified = artifacts.find((artifact) => artifact.kind === 'semantic_candidates.xyz')
-      const segmentedJobId = segmented ? artifactJobId(segmented) : null
-      const classifiedJobId = classified ? artifactJobId(classified) : null
+      const persistedJobId = backendJobIdsByRoom[roomId] ?? null
+      const segmentedJobId = segmented ? artifactJobId(segmented) ?? persistedJobId : persistedJobId
+      const classifiedJobId = classified ? artifactJobId(classified) ?? persistedJobId : persistedJobId
 
       if (room) {
         const areaName = folder?.name.trim() || room.floor || 'Area'
@@ -208,12 +209,17 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
 
         if (segmented) {
           source.attachArtifactLoader(roomId, 'segmented', async () => {
+            if (segmentedJobId) {
+              try {
+                return await pipelineApiClient.getArtifactText(segmentedJobId, 'segmented_xyz')
+              } catch {
+                // Fall back to scan storage for legacy persisted rooms and renamed folders.
+              }
+            }
+
             try {
               return await pipelineApiClient.getScanArtifactText(areaName, roomName, 'segmented_xyz')
             } catch (error) {
-              if (segmentedJobId) {
-                return pipelineApiClient.getArtifactText(segmentedJobId, 'segmented_xyz')
-              }
               throw error
             }
           })
@@ -221,19 +227,24 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
 
         if (classified) {
           source.attachArtifactLoader(roomId, 'classified', async () => {
+            if (classifiedJobId) {
+              try {
+                return await pipelineApiClient.getArtifactText(classifiedJobId, 'semantic_candidates.xyz')
+              } catch {
+                // Fall back to scan storage for legacy persisted rooms and renamed folders.
+              }
+            }
+
             try {
               return await pipelineApiClient.getScanArtifactText(areaName, roomName, 'semantic_candidates.xyz')
             } catch (error) {
-              if (classifiedJobId) {
-                return pipelineApiClient.getArtifactText(classifiedJobId, 'semantic_candidates.xyz')
-              }
               throw error
             }
           })
         }
       }
     }
-  }, [artifactsByRoom, folders, rooms, source])
+  }, [artifactsByRoom, backendJobIdsByRoom, folders, rooms, source])
 
   const addActivity = useCallback((message: string, level: ActivityEntry['level'] = 'info') => {
     setActivity((entries) => [
