@@ -36,3 +36,8 @@ classification:
 
 export:
   mode: ifc   # ifc | revit | both
+
+bim_export:
+  config_path: config/bim_export.yaml
+  project_context_path: config/project_context.json
+  final_export_min_confidence: 0.85

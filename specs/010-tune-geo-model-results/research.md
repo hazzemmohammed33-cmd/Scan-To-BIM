@@ -146,3 +146,22 @@
 **Rationale**: The user's current threshold failure and stale beam behavior both point at job-launch/config drift, not just final fusion policy.
 
 **Alternatives considered**: Document-only cleanup was rejected because the UI/API request path itself needs contract parity tests.
+
+## Runtime Source-of-Truth Check: 2026-06-05
+
+**Decision**: Plane-compatible region growing is owned by `PointCloudEngine/Pipeline/PipelineConfig.cs`, `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`, `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`, and `PipelineRunner/Program.cs`. The checked-in defaults are enabled plane-boundary gating with `PlaneOffsetThreshold = 0.05f`; CLI overrides are `--segment-plane-boundary` and `--segment-plane-offset-threshold`.
+
+**Validation evidence**:
+
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests"` passed: 30 tests.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests` passed: 23 tests.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "ApiCreateJobRequestTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"` passed: 31 tests.
+- `dotnet build .\PipelineRunner\PipelineRunner.csproj` passed with 0 warnings and 0 errors.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"` passed: 58 tests.
+- `npm test -- --run` passed: 5 files, 16 tests.
+- `npm run build` passed; Vite reported a non-blocking large chunk warning.
+- Area 1 smoke was not run: local source data and RandLA worker availability are operator-dependent.
+
+**Rationale**: The new `PlaneOffsetThreshold` runtime setting is a segmentation boundary gate, separate from existing door/window classification evidence fields such as `PlaneOffsetM`, `OpeningPlaneOffsetEvidenceMinM`, and `WindowNeighborMaxPlaneOffsetM`.
+
+**Alternatives considered**: Treating the existing door/window plane-offset evidence as the segmentation gate was rejected because those values apply after segmentation during classification, while the observed failure happens before RandLA vote aggregation.

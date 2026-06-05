@@ -101,6 +101,8 @@ namespace PointCloudEngine.Pipeline
             bool segmentOrientationBoundary = true;
             float segmentOrientationHorizontalNormalZMin = 0.65f;
             float segmentOrientationVerticalNormalZMax = 0.45f;
+            bool segmentPlaneBoundary = true;
+            float segmentPlaneOffsetThreshold = 0.05f;
             bool postAssignEnabled = false;
             int postAssignK = 12;
             float postAssignMinNormalDot = 0.88f;
@@ -146,6 +148,7 @@ namespace PointCloudEngine.Pipeline
             string? sourceScanId = null;
             string layoutRulesPath = Path.Combine("config", "layout_rules.yaml");
             string bimExportConfigPath = Path.Combine("config", "bim_export.yaml");
+            string projectContextPath = Path.Combine("config", "project_context.json");
             string? projectTransformPath = null;
             float finalExportMinConfidence = 0.85f;
 
@@ -211,6 +214,7 @@ namespace PointCloudEngine.Pipeline
                 ref sourceScanId,
                 ref layoutRulesPath,
                 ref bimExportConfigPath,
+                ref projectContextPath,
                 ref projectTransformPath,
                 ref finalExportMinConfidence,
                 ref randLaLabelSpace,
@@ -267,6 +271,12 @@ namespace PointCloudEngine.Pipeline
                     case "--segment-vertical-normal-z-max":
                         segmentOrientationVerticalNormalZMax = ParseFloat(ReadNext(args, ref i, arg), arg);
                         break;
+                    case "--segment-plane-boundary":
+                        segmentPlaneBoundary = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
+                        break;
+                    case "--segment-plane-offset-threshold":
+                        segmentPlaneOffsetThreshold = ParseFloat(ReadNext(args, ref i, arg), arg);
+                        break;
                     case "--post-assign":
                         postAssignEnabled = ParseOptionalBoolFlag(args, ref i, defaultWhenNoValue: true);
                         break;
@@ -302,6 +312,9 @@ namespace PointCloudEngine.Pipeline
                         break;
                     case "--bim-export-config":
                         bimExportConfigPath = ReadNext(args, ref i, arg);
+                        break;
+                    case "--project-context":
+                        projectContextPath = ReadNext(args, ref i, arg);
                         break;
                     case "--project-transform":
                         projectTransformPath = ReadNext(args, ref i, arg);
@@ -482,6 +495,7 @@ namespace PointCloudEngine.Pipeline
                 segmentColorThreshold,
                 segmentOrientationHorizontalNormalZMin,
                 segmentOrientationVerticalNormalZMax,
+                segmentPlaneOffsetThreshold,
                 postAssignK,
                 postAssignMinNormalDot,
                 sorMeanK,
@@ -590,6 +604,8 @@ namespace PointCloudEngine.Pipeline
                     EnableOrientationBoundary = segmentOrientationBoundary,
                     OrientationHorizontalNormalZMin = segmentOrientationHorizontalNormalZMin,
                     OrientationVerticalNormalZMax = segmentOrientationVerticalNormalZMax,
+                    EnablePlaneBoundary = segmentPlaneBoundary,
+                    PlaneOffsetThreshold = segmentPlaneOffsetThreshold,
                     PostAssignEnabled = postAssignEnabled,
                     PostAssignNeighborK = postAssignK,
                     PostAssignMinNormalDot = postAssignMinNormalDot,
@@ -651,6 +667,7 @@ namespace PointCloudEngine.Pipeline
                 BimExport = new BimExportConfig
                 {
                     ConfigPath = bimExportConfigPath,
+                    ProjectContextPath = projectContextPath,
                     ProjectTransformPath = projectTransformPath,
                     FinalExportMinConfidence = finalExportMinConfidence
                 },
@@ -724,6 +741,7 @@ namespace PointCloudEngine.Pipeline
             ref string? sourceScanId,
             ref string layoutRulesPath,
             ref string bimExportConfigPath,
+            ref string projectContextPath,
             ref string? projectTransformPath,
             ref float finalExportMinConfidence,
             ref string randLaLabelSpace,
@@ -771,6 +789,11 @@ namespace PointCloudEngine.Pipeline
             if (!string.IsNullOrWhiteSpace(options.BimExport?.ConfigPath))
             {
                 bimExportConfigPath = options.BimExport.ConfigPath;
+            }
+
+            if (!string.IsNullOrWhiteSpace(options.BimExport?.ProjectContextPath))
+            {
+                projectContextPath = options.BimExport.ProjectContextPath;
             }
 
             if (!string.IsNullOrWhiteSpace(options.BimExport?.ProjectTransformPath))
@@ -1442,6 +1465,7 @@ namespace PointCloudEngine.Pipeline
             float segmentColorThreshold,
             float segmentOrientationHorizontalNormalZMin,
             float segmentOrientationVerticalNormalZMax,
+            float segmentPlaneOffsetThreshold,
             int postAssignK,
             float postAssignMinNormalDot,
             int sorMeanK,
@@ -1479,6 +1503,8 @@ namespace PointCloudEngine.Pipeline
                 throw new ArgumentException("--segment-vertical-normal-z-max must be in the range [0, 1].");
             if (segmentOrientationHorizontalNormalZMin <= segmentOrientationVerticalNormalZMax)
                 throw new ArgumentException("--segment-horizontal-normal-z-min must be greater than --segment-vertical-normal-z-max.");
+            if (!float.IsFinite(segmentPlaneOffsetThreshold) || segmentPlaneOffsetThreshold <= 0f)
+                throw new ArgumentException("--segment-plane-offset-threshold must be greater than 0.");
             if (postAssignK <= 0)
                 throw new ArgumentException("--post-assign-k must be greater than 0.");
             if (postAssignMinNormalDot < 0f || postAssignMinNormalDot > 1f)
@@ -1586,6 +1612,8 @@ namespace PointCloudEngine.Pipeline
     internal sealed class RuntimeBimExportOptions
     {
         public string? ConfigPath { get; set; }
+
+        public string? ProjectContextPath { get; set; }
 
         public string? ProjectTransformPath { get; set; }
 
@@ -1741,6 +1769,8 @@ namespace PointCloudEngine.Pipeline
         public bool EnableOrientationBoundary { get; init; } = true;
         public float OrientationHorizontalNormalZMin { get; init; } = 0.65f;
         public float OrientationVerticalNormalZMax { get; init; } = 0.45f;
+        public bool EnablePlaneBoundary { get; init; } = true;
+        public float PlaneOffsetThreshold { get; init; } = 0.05f;
 
         /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
         public bool PostAssignEnabled { get; init; }
@@ -1799,6 +1829,7 @@ namespace PointCloudEngine.Pipeline
     public sealed class BimExportConfig
     {
         public string ConfigPath { get; init; } = Path.Combine("config", "bim_export.yaml");
+        public string ProjectContextPath { get; init; } = Path.Combine("config", "project_context.json");
         public string? ProjectTransformPath { get; init; }
         public float FinalExportMinConfidence { get; init; } = 0.85f;
     }

@@ -131,13 +131,15 @@ Expected evidence outcomes:
 - EC-001, EC-005, EC-008: model doors/beams are retained in integration.
 - EC-001 beam/soffit bands remain separate geo segments when their normals are clearly horizontal against vertical wall faces.
 - Adjacent but offset wall/soffit or wall/beam-like surfaces remain separate geo segment IDs when they exceed the default plane compatibility gates.
-- Door rectification: successful integration runs with final `Door` labels write `*_door_completion.json` and `*_door_completion.xyz` as separate review/BIM aids; the batch runner does not append synthetic rectangle points into `*-integrationMode.xyz`.
+- Door evidence: successful integration runs with final `Door` labels retain those labels in semantic artifacts, but post-fusion `*_door_completion.json` / `*_door_completion.xyz` artifacts are retired. Door family placement belongs in the AI Revit review/action-plan path, not classification-side synthetic point generation.
 - EC-004: floor remains floor in integration.
 - EC-006: model wall is not demoted to review.
 - EC-009: geometry-only false window does not override model wall.
 - EC-002: blind-covered window span attempts completion when indentation/boundary evidence is present; review is reserved for absent or unusable boundary evidence.
 
 If this optional smoke cannot run, record `not run: local data/worker unavailable` in the implementation summary instead of blocking the focused test/build validation.
+
+Implementation note 2026-06-05: Area 1 evidence smoke was not run; local source data and RandLA worker availability are operator-dependent. Focused segmentation, fusion, API, artifact, and Studio validations passed instead.
 
 ## Priority Policy Check
 
@@ -166,3 +168,14 @@ git status --short
 ```
 
 Do not stage generated `.tmp/` outputs, nested RandLA checkouts, checkpoint binaries, TensorBoard logs, or unrelated user changes.
+
+## Implementation Validation 2026-06-05
+
+- `dotnet build .\PipelineRunner\PipelineRunner.csproj`: passed with 0 warnings and 0 errors.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests"`: passed 30 tests.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter SegmentClassificationStageFusionTests`: passed 23 tests.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "ApiCreateJobRequestTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"`: passed 31 tests.
+- `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"`: passed 58 tests.
+- `npm test -- --run` in `ScanToBim.Studio.Ui`: passed 5 files and 16 tests.
+- `npm run build` in `ScanToBim.Studio.Ui`: passed; Vite reported a non-blocking large chunk warning.
+- Optional Area 1 smoke: not run; local data/worker unavailable or not confirmed in this implementation pass.

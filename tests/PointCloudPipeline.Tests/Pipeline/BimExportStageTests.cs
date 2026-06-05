@@ -57,14 +57,54 @@ public sealed class BimExportStageTests
             new BimExportStage().Execute(context);
 
             Assert.True(File.Exists(context.BimHandoffPath));
+            Assert.True(File.Exists(context.AiRevitReviewPath));
             Assert.True(File.Exists(context.IfcExportPath));
 
             string handoff = File.ReadAllText(context.BimHandoffPath!);
+            string aiReview = File.ReadAllText(context.AiRevitReviewPath!);
             string ifc = File.ReadAllText(context.IfcExportPath!);
             Assert.Contains("\"artifact_type\": \"bim_handoff\"", handoff);
             Assert.Contains("\"ifc_entity\": \"IfcSlab\"", handoff);
+            Assert.Contains("\"artifact_type\": \"ai_revit_review_handoff\"", aiReview);
+            Assert.Contains("\"allowed_actions\"", aiReview);
+            Assert.Contains("\"create_floor\"", aiReview);
+            Assert.Contains("\"skipped_summary\"", aiReview);
             Assert.Contains("ISO-10303-21", ifc);
             Assert.Contains("IFCSLAB", ifc);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BimExportStage_RevitModeWritesAiReviewWithoutIfc()
+    {
+        string outputDirectory = Path.Combine(Path.GetTempPath(), "scan-to-bim-ai-revit-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outputDirectory);
+        try
+        {
+            PipelineContext context = CreateContext(outputDirectory, ExportMode.Revit);
+            context.SegmentFeatures = new[]
+            {
+                WallFeature(12)
+            };
+            context.SegmentClassifications = new[]
+            {
+                Classification(12, SegmentLabel.Wall, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            Assert.True(File.Exists(context.AiRevitReviewPath));
+            Assert.False(File.Exists(context.IfcExportPath));
+
+            string aiReview = File.ReadAllText(context.AiRevitReviewPath!);
+            Assert.Contains("\"rule_status\": \"strong_wall_candidate\"", aiReview);
+            Assert.Contains("\"kind\": \"wall_centerline_from_box\"", aiReview);
+            Assert.Contains("\"needs_user_confirmation\"", aiReview);
+            Assert.Contains("\"source\": \"project_transform_pending\"", aiReview);
         }
         finally
         {
@@ -100,7 +140,7 @@ public sealed class BimExportStageTests
             entry.Warnings.Contains("promoted_from_ceiling_candidate"));
     }
 
-    private static PipelineContext CreateContext(string? outputDirectory = null)
+    private static PipelineContext CreateContext(string? outputDirectory = null, ExportMode exportMode = ExportMode.Ifc)
     {
         return new PipelineContext(
             new PipelineConfig
@@ -115,7 +155,7 @@ public sealed class BimExportStageTests
                 {
                     FinalExportMinConfidence = 0.85f
                 },
-                ExportMode = ExportMode.Ifc
+                ExportMode = exportMode
             },
             new ConsolePipelineLogger());
     }
@@ -138,6 +178,28 @@ public sealed class BimExportStageTests
             CentroidY = 1.5f,
             CentroidZ = 1.4f,
             AreaM2 = 12,
+            Planarity = 0.9f,
+            Verticality = 0.9f
+        };
+
+    private static SegmentFeatures WallFeature(int index) =>
+        new()
+        {
+            SegmentIndex = index,
+            PointCount = 100,
+            MinX = 0,
+            MinY = 0,
+            MinZ = 0,
+            MaxX = 4,
+            MaxY = 0.2f,
+            MaxZ = 2.8f,
+            SizeX = 4,
+            SizeY = 0.2f,
+            SizeZ = 2.8f,
+            CentroidX = 2,
+            CentroidY = 0.1f,
+            CentroidZ = 1.4f,
+            AreaM2 = 0.8f,
             Planarity = 0.9f,
             Verticality = 0.9f
         };

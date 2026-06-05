@@ -22,6 +22,7 @@ namespace PointCloudEngine.Pipeline.Stages
             context.Logger.Info($"  Curvature threshold: {config.CurvatureThreshold}");
             context.Logger.Info($"  Color boundary: {(config.EnableColorBoundary ? $"{config.ColorBoundaryThreshold:F1} RGB distance" : "disabled")}");
             context.Logger.Info($"  Orientation boundary: {(config.EnableOrientationBoundary ? $"horizontal |Nz| >= {config.OrientationHorizontalNormalZMin:F2}, vertical |Nz| <= {config.OrientationVerticalNormalZMax:F2}" : "disabled")}");
+            context.Logger.Info($"  Plane boundary: {(config.EnablePlaneBoundary ? $"{config.PlaneOffsetThreshold:F3} m local offset" : "disabled")}");
             context.Logger.Info($"  Cluster size: {config.MinClusterSize} (min) / {config.MaxClusterSize:N0} (max)");
             context.Logger.Info($"  Post-assign: {(config.PostAssignEnabled ? "enabled" : "disabled")}");
             if (config.PostAssignEnabled)
@@ -42,6 +43,8 @@ namespace PointCloudEngine.Pipeline.Stages
                 enableOrientationBoundary: config.EnableOrientationBoundary,
                 horizontalNormalZMin: config.OrientationHorizontalNormalZMin,
                 verticalNormalZMax: config.OrientationVerticalNormalZMax,
+                enablePlaneBoundary: config.EnablePlaneBoundary,
+                planeOffsetThreshold: config.PlaneOffsetThreshold,
                 kdTree: context.GetOrCreateReducedCloudSpatialIndex());
 
             PostAssignMetrics? postMetrics = null;

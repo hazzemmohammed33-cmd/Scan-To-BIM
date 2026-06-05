@@ -16,7 +16,7 @@ contract layered on top of the deterministic C# geometry pipeline.
 6. `RegionGrowingStage` segments the reduced cloud and now preserves the reduced-point-to-segment assignment map. It enforces a default orientation boundary so clearly horizontal surfaces are not grown into clearly vertical surfaces.
 7. `PcaFeatureExtractionStage` computes deterministic segment descriptors for Tier-B fallback.
 8. `SegmentClassificationStage` runs in one of three explicit modes: `integration`, `geometry`, or `model`. Integration exports one reduced-scene bundle, calls the local RandLA worker once, aggregates point predictions back to existing geometry segments, and applies deterministic fusion policy. Non-clutter model labels for `Door`, `Beam`, `Column`, `Wall`, and `Window` may relabel whole geometry segments only when the segment vote passes configured RandLA coverage, vote, and confidence thresholds. Geometry mode skips RandLA and emits deterministic Tier-B labels only. Model mode emits RandLA-only segment and point-color artifacts without applying Tier-B fallback or geometry plausibility as final label authority.
-9. `BimExportStage` creates the v1 IFC handoff artifacts when export mode includes IFC. It maps high-confidence structural classifications to coarse axis-aligned IFC4 solids and writes both `*_bim_handoff.json` and `*_building.ifc`. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold.
+9. `BimExportStage` creates BIM handoff artifacts for IFC and AI-assisted Revit review. It maps high-confidence structural classifications to coarse axis-aligned solids, writes the compatibility `*_bim_handoff.json` and `*_building.ifc` when export mode includes IFC, and always writes `*_ai_revit_review.json` when BIM candidates can be built. The AI Revit review artifact consumes `config/project_context.json` by default, or the path passed with `--project-context`, so level names, category creation rules, size thresholds, default Revit types, AI merge/inference policy, and coordinate-transform status are explicit project context instead of hardcoded converter assumptions. The v1 mapper supports direct `Wall`, `Floor`, `Ceiling`, and `Column` labels plus the current surface handoff labels `FinishSurface`, `WallCandidate`, `FloorCandidate`, and `CeilingCandidate` when they meet the final export threshold; the AI Revit review v1 output promotes only wall, floor, and ceiling creation candidates and routes unsupported or risky geometry to review/skip summaries.
 
 ## Learned-Model Boundary
 
@@ -157,6 +157,22 @@ id and downloads `building.ifc` through
 React Studio surface; the Revit Bridge screen remains a visual mock and is not a
 deployable Revit add-in.
 
+The backend also publishes `ai_revit_review.json` for local AI/Revit add-in
+handoff. This artifact is intentionally different from `bim_handoff.json`: it is
+compact, project-aware, and action-plan-oriented. It contains Revit-ready
+candidates, bounded allowed actions, coordinate-transform status, AI policy,
+candidate rule status, inferred-geometry placeholders, and skipped summaries
+instead of a raw list of every skipped segment.
+The optional local AI planning bridge is `ml/ollama_revit_sidecar.py`, served
+with `python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port
+8765`. It exposes `GET /health` and `POST /ai/plan-from-compact`, uses local
+Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`) with
+`OLLAMA_REVIT_MODEL` (default `qwen3:8b`), and returns only a validated action
+plan containing `message_to_user`, `needs_user_confirmation`, and bounded
+actions. If Ollama is disabled or unavailable, the integrated pipeline still
+keeps the compact `*_ai_revit_review.json` artifact as the handoff source of
+truth; no trusted action-plan artifact should be fabricated.
+
 ### Current Backend Status
 
 The repository now ships a validated learned RandLA bridge.
@@ -217,6 +233,14 @@ large wall faces from absorbing horizontal beam/soffit bands before model votes
 are aggregated back to geo segments. The split can be disabled with
 `--segment-orientation-boundary false`, or tuned with
 `--segment-horizontal-normal-z-min` and `--segment-vertical-normal-z-max`.
+Region growing also applies a local plane-offset boundary by default. A neighbor
+can join a growing region only when the local tangent-plane offset
+`abs(dot(neighbor - current, current_normal))` is at or below `0.05 m`, after the
+normal-angle gate has also passed. This prevents touching or nearly touching
+surfaces on different planes from becoming one geo segment before RandLA coverage,
+vote, and confidence are aggregated. The plane gate can be disabled with
+`--segment-plane-boundary false`, or tuned with
+`--segment-plane-offset-threshold`.
 
 For priority model labels (`Door`, `Beam`, `Column`, `Wall`, and `Window`), the configured
 coverage, vote, and confidence thresholds decide whether the model label can
@@ -320,6 +344,10 @@ Key settings:
 - `--segment-orientation-boundary`
 - `--segment-horizontal-normal-z-min`
 - `--segment-vertical-normal-z-max`
+- `--segment-plane-boundary`
+- `--segment-plane-offset-threshold`
+- `bim_export.project_context_path`
+- `--project-context`
 - `sidecar.randla_multiblock_profile`
 - `sidecar.randla_multiblock_coverage_target`
 - `sidecar.randla_multiblock_max_blocks`
@@ -337,11 +365,10 @@ When classification runs, the pipeline writes:
 
 - `*_segment_classifications.csv`
 - `*_semantic_labels.xyz`
-- `*_door_completion.json`
-- `*_door_completion.xyz`
 - `*_scene_bundle/`
 - `*_preflight.json`
 - `*_bim_handoff.json`
+- `*_ai_revit_review.json`
 - `*_building.ifc`
 
 The IFC artifact is a v1 geometric handoff. It exports structural segments that
@@ -350,6 +377,22 @@ solids. Current surface/candidate labels are recorded with promotion warnings
 when mapped into IFC. Unsupported labels, review-required labels, and
 low-confidence classifications are recorded as skipped segments in
 `*_bim_handoff.json`; they are not silently promoted into IFC.
+
+`*_ai_revit_review.json` is the v1 AI handoff for Revit planning. It is built
+directly from final segment classifications plus segment feature bounds, not
+from the IFC export candidate filter. It combines the active classification
+result with `project_context.json`, emitting
+wall centerline-from-box candidates, floor/ceiling profile-from-box candidates,
+target Revit category/type/level defaults, rule status, source segment IDs,
+AI policy flags, and a compact skipped summary. Local AI should review this file
+and return a bounded action plan (`create_wall`, `create_floor`,
+`create_ceiling`, `merge_wall_fragments`, `ignore`, or `review`) rather than
+attempting to create Revit elements directly. The deterministic Revit layer is
+the only owner of model creation after user confirmation.
+For local Ollama planning, run `ml.ollama_revit_sidecar` and post this compact
+artifact to `/ai/plan-from-compact`. The sidecar constrains Qwen/Ollama output
+with the action-plan schema and rejects unknown actions, unknown source IDs, or
+plans that do not require user confirmation.
 
 Model-only runs also write:
 
@@ -360,14 +403,12 @@ this reduced-scene fusion path. Full-room projection is optional diagnostic or
 presentation output only; if projection blurs labels across surfaces, review the
 reduced-scene semantic output and JSON/CSV provenance first.
 
-`*_door_completion.json` is a post-fusion BIM/review aid for final `Door`
-segments. It does not mutate raw or reduced scan points. The rectifier snaps each
-door candidate into a vertical rectangular extent in its dominant wall plane and
-may snap the bottom edge to the detected floor plane when the gap is small.
-`*_door_completion.xyz` contains synthetic purple filled-rectangle points for
-Rhino inspection and downstream door-candidate handoff. The batch mode runner
-keeps those filled rectangle points as a separate artifact and does not append
-them into the primary integration `<area>-<room>-integrationMode.xyz` preview.
+Post-fusion door-completion artifacts are retired. `Door` remains a semantic
+classification label for model/geometry review, but the pipeline no longer
+generates synthetic filled door rectangles or `*_door_completion.json` /
+`*_door_completion.xyz`. Future door family placement should be owned by the AI
+Revit review/action-plan path and the deterministic Revit creation layer, not by
+mutating or inventing scan points inside classification.
 
 For side-by-side room batches, use `execution/run_classification_modes.ps1`.
 Given an input root containing S3DIS-style room folders, it writes:
@@ -378,13 +419,25 @@ Given an input root containing S3DIS-style room folders, it writes:
 <OutputRoot>/<Area>/<Room>/geometrical run/
 ```
 
+Before launching `PipelineRunner`, the mode runner probes Python candidates and
+uses the first interpreter that can import NumPy and SciPy for
+`ml/scan_quality_preflight.py`. This avoids failing preflight because the active
+shell points at a stale or incompatible `.venv`; pass `-PythonExe` to prefer a
+specific interpreter, and the script will fall back only if that candidate cannot
+run the preflight imports.
+
 Each mode folder receives the pipeline artifacts for that mode, and the script
 renames the primary viewable XYZ to `<area>-<room>-<mode>Mode.xyz` when the
 run succeeds, for example `area1-conference2-integrationMode.xyz`. The source
 semantic-label XYZ is moved rather than copied so the mode folder does not keep
 both `*_semantic_labels.xyz` and a second primary view file.
-Door completion previews remain separate from the primary integration view so
-the integrated semantic artifact shows only geometry-segment-bounded points.
+The batch runner forwards the segment plane-boundary controls, including
+`-SegmentPlaneBoundary` and `-SegmentPlaneOffsetThreshold`, to the pipeline
+runner for all three modes.
+By default, the batch mode runner requests `--export-mode revit`, so mode runs
+emit the AI Revit review artifact and do not emit the compatibility
+`*_bim_handoff.json` / `*_building.ifc` pair unless an operator explicitly uses
+`-ExportMode ifc` or `-ExportMode both`.
 For real executions, the script stops existing TCP listeners/connections on the
 configured learned endpoint port before the first learned mode. This keeps the
 `8002` model-only validation workflow from accidentally reusing a stale worker;

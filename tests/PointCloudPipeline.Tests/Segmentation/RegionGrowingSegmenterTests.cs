@@ -58,6 +58,59 @@ public sealed class RegionGrowingSegmenterTests
         Assert.Single(result.Clusters);
     }
 
+    [Fact]
+    public void Segment_SplitsAdjacentNonCoplanarSurfacesByPlaneOffset()
+    {
+        var points = new List<PointWithNormal>
+        {
+            Vertical(0.00f, 0.00f, 0.00f),
+            Vertical(0.04f, 0.00f, 0.00f),
+            Vertical(0.12f, 0.00f, 0.00f),
+            Vertical(0.16f, 0.00f, 0.00f)
+        };
+
+        RegionGrowingResult result = RegionGrowingSegmenter.Segment(
+            points,
+            kNeighbors: 4,
+            angleThresholdDegrees: 5.0f,
+            minClusterSize: 1,
+            maxClusterSize: 100,
+            curvatureThreshold: 1.0f,
+            enableColorBoundary: false,
+            enableOrientationBoundary: false,
+            enablePlaneBoundary: true,
+            planeOffsetThreshold: 0.05f);
+
+        Assert.Equal(2, result.Clusters.Count);
+        Assert.Contains(result.Clusters, cluster => cluster.All(p => p.X <= 0.04f));
+        Assert.Contains(result.Clusters, cluster => cluster.All(p => p.X >= 0.12f));
+    }
+
+    [Fact]
+    public void Segment_CanDisablePlaneBoundaryForLegacyBehavior()
+    {
+        var points = new List<PointWithNormal>
+        {
+            Vertical(0.00f, 0.00f, 0.00f),
+            Vertical(0.04f, 0.00f, 0.00f),
+            Vertical(0.12f, 0.00f, 0.00f),
+            Vertical(0.16f, 0.00f, 0.00f)
+        };
+
+        RegionGrowingResult result = RegionGrowingSegmenter.Segment(
+            points,
+            kNeighbors: 4,
+            angleThresholdDegrees: 5.0f,
+            minClusterSize: 1,
+            maxClusterSize: 100,
+            curvatureThreshold: 1.0f,
+            enableColorBoundary: false,
+            enableOrientationBoundary: false,
+            enablePlaneBoundary: false);
+
+        Assert.Single(result.Clusters);
+    }
+
     private static PointWithNormal Vertical(float x, float y, float z) =>
         new(x, y, z, nx: 1f, ny: 0f, nz: 0f, curvature: 0f);
 

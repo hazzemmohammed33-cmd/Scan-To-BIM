@@ -17,10 +17,10 @@
 
 **Purpose**: Confirm the active feature context and runtime owners before editing.
 
-- [ ] T001 Inspect active feature context and preserve the current Spec Kit plan reference in `AGENTS.md`
-- [ ] T002 Inspect current region-growing merge logic and defaults in `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`, `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`, and `PointCloudEngine/Pipeline/PipelineConfig.cs`
-- [ ] T003 [P] Inspect current focused segmentation and fusion regression coverage in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs` and `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
-- [ ] T004 [P] Inspect current Studio/API upload and diagnostic paths in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`, `ScanToBim.Studio.Ui/src/api/pipelineApi.ts`, and `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
+- [X] T001 Inspect active feature context and preserve the current Spec Kit plan reference in `AGENTS.md`
+- [X] T002 Inspect current region-growing merge logic and defaults in `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`, `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`, and `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- [X] T003 [P] Inspect current focused segmentation and fusion regression coverage in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs` and `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T004 [P] Inspect current Studio/API upload and diagnostic paths in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`, `ScanToBim.Studio.Ui/src/api/pipelineApi.ts`, and `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
 
 ---
 
@@ -30,15 +30,15 @@
 
 **CRITICAL**: No user story implementation should begin until this phase is complete.
 
-- [ ] T005 Add failing plane-offset non-coplanar segmentation regression coverage in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs`
-- [ ] T006 Add failing CLI/config parsing tests for plane-boundary enablement and `0.05 m` default offset in `tests/PointCloudPipeline.Tests/Pipeline/PipelineConfigTests.cs`
-- [ ] T007 [P] Add failing AreaRunner command coverage for emitted plane-boundary CLI/default behavior in `tests/PointCloudPipeline.Tests/Pipeline/AreaRunnerCommandTests.cs`
-- [ ] T008 Add failing model-vs-geometry conflict tests for door, beam, column, wall, and window priority in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
-- [ ] T009 Add failing preservation and occlusion regression tests for floor, model-detected elements, and occluded-window fallback in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
-- [ ] T010 [P] Add failing API request mapping tests for integrated-mode upload defaults in `tests/PointCloudPipeline.Tests/Pipeline/ApiCreateJobRequestTests.cs`
-- [ ] T011 [P] Add failing Studio upload option tests in `ScanToBim.Studio.Ui/src/api/pipelineApi.test.ts`
-- [ ] T012 [P] Add failing Studio evidence/preflight diagnostic tests in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.test.ts`
-- [ ] T013 Run focused failing-test baseline for engine tests with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests"` and record status in `specs/010-tune-geo-model-results/research.md`
+- [X] T005 Add failing plane-offset non-coplanar segmentation regression coverage in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs`
+- [X] T006 Add failing CLI/config parsing tests for plane-boundary enablement and `0.05 m` default offset in `tests/PointCloudPipeline.Tests/Pipeline/PipelineConfigTests.cs`
+- [X] T007 [P] Add failing AreaRunner command coverage for emitted plane-boundary CLI/default behavior in `tests/PointCloudPipeline.Tests/Pipeline/AreaRunnerCommandTests.cs`
+- [X] T008 Add failing model-vs-geometry conflict tests for door, beam, column, wall, and window priority in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T009 Add failing preservation and occlusion regression tests for floor, model-detected elements, and occluded-window fallback in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T010 [P] Add failing API request mapping tests for integrated-mode upload defaults in `tests/PointCloudPipeline.Tests/Pipeline/ApiCreateJobRequestTests.cs`
+- [X] T011 [P] Add failing Studio upload option tests in `ScanToBim.Studio.Ui/src/api/pipelineApi.test.ts`
+- [X] T012 [P] Add failing Studio evidence/preflight diagnostic tests in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.test.ts`
+- [X] T013 Run focused failing-test baseline for engine tests with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests"` and record status in `specs/010-tune-geo-model-results/research.md`
 
 **Checkpoint**: Foundational tests describe the expected segmentation, fusion, API, and Studio behavior before implementation.
 
@@ -52,18 +52,18 @@
 
 ### Tests for User Story 1
 
-- [ ] T014 [P] [US1] Verify plane-offset regression fails before implementation in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs`
-- [ ] T015 [P] [US1] Verify priority conflict regressions fail before implementation in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T014 [P] [US1] Verify plane-offset regression fails before implementation in `tests/PointCloudPipeline.Tests/Segmentation/RegionGrowingSegmenterTests.cs`
+- [X] T015 [P] [US1] Verify priority conflict regressions fail before implementation in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] Add local tangent-plane offset neighbor gating using `abs(dot(neighbor - current, current_normal))` to `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`
-- [ ] T017 [US1] Add region-growing plane-boundary settings, defaults, CLI flags, and validation to `PointCloudEngine/Pipeline/PipelineConfig.cs`
-- [ ] T018 [US1] Pass plane-boundary configuration into segmentation and log effective values in `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`
-- [ ] T019 [US1] Update runner summary output for effective plane-boundary settings in `PipelineRunner/Program.cs`
-- [ ] T020 [US1] Implement accepted RandLA priority routing for door, beam, column, wall, and window conflicts in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T021 [US1] Ensure final fusion provenance records `source`, `fusion_outcome`, `learned_evidence_status`, `geometry_plausibility_status`, `fallback_reason`, and `evidence_summary` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T022 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests"` and confirm US1 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
+- [X] T016 [US1] Add local tangent-plane offset neighbor gating using `abs(dot(neighbor - current, current_normal))` to `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs`
+- [X] T017 [US1] Add region-growing plane-boundary settings, defaults, CLI flags, and validation to `PointCloudEngine/Pipeline/PipelineConfig.cs`
+- [X] T018 [US1] Pass plane-boundary configuration into segmentation and log effective values in `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs`
+- [X] T019 [US1] Update runner summary output for effective plane-boundary settings in `PipelineRunner/Program.cs`
+- [X] T020 [US1] Implement accepted RandLA priority routing for door, beam, column, wall, and window conflicts in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T021 [US1] Ensure final fusion provenance records `source`, `fusion_outcome`, `learned_evidence_status`, `geometry_plausibility_status`, `fallback_reason`, and `evidence_summary` in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T022 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests"` and confirm US1 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
 
 **Checkpoint**: MVP behavior is functional: non-coplanar surfaces are split before RandLA aggregation, and accepted model evidence wins priority conflicts over geometry.
 
@@ -77,15 +77,15 @@
 
 ### Tests for User Story 2
 
-- [ ] T023 [P] [US2] Verify floor preservation regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
-- [ ] T024 [P] [US2] Verify model-detected door/beam/window preservation regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T023 [P] [US2] Verify floor preservation regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T024 [P] [US2] Verify model-detected door/beam/window preservation regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
 
 ### Implementation for User Story 2
 
-- [ ] T025 [US2] Implement floor preservation from model or geometry source in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T026 [US2] Keep accepted model door, beam, column, and window preservation from falling through to clutter or review in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T027 [US2] Update classification artifact writing expectations for preservation provenance in `tests/PointCloudPipeline.Tests/IO/SegmentClassificationArtifactWriterTests.cs`
-- [ ] T028 [US2] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "SegmentClassificationStageFusionTests|SegmentClassificationArtifactWriterTests"` and confirm US2 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
+- [X] T025 [US2] Implement floor preservation from model or geometry source in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T026 [US2] Keep accepted model door, beam, column, and window preservation from falling through to clutter or review in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T027 [US2] Update classification artifact writing expectations for preservation provenance in `tests/PointCloudPipeline.Tests/IO/SegmentClassificationArtifactWriterTests.cs`
+- [X] T028 [US2] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "SegmentClassificationStageFusionTests|SegmentClassificationArtifactWriterTests"` and confirm US2 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
 
 **Checkpoint**: User Story 2 is independently functional and does not regress US1.
 
@@ -99,15 +99,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T029 [P] [US3] Verify completion-first occluded-window regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
-- [ ] T030 [P] [US3] Verify review-fallback occluded-window regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T029 [P] [US3] Verify completion-first occluded-window regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
+- [X] T030 [P] [US3] Verify review-fallback occluded-window regression coverage in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`
 
 ### Implementation for User Story 3
 
-- [ ] T031 [US3] Implement non-color boundary/indentation completion-first routing for occluded windows in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T032 [US3] Record occluded-window completion and review fallback provenance in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
-- [ ] T033 [US3] Validate door/window completion artifact separation remains unchanged in `tests/PointCloudPipeline.Tests/Pipeline/PipelineRunnerSummaryTests.cs`
-- [ ] T034 [US3] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "SegmentClassificationStageFusionTests|PipelineRunnerSummaryTests"` and confirm US3 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
+- [X] T031 [US3] Implement non-color boundary/indentation completion-first routing for occluded windows in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T032 [US3] Record occluded-window completion and review fallback provenance in `PointCloudEngine/Pipeline/Stages/SegmentClassificationStage.cs`
+- [X] T033 [US3] Validate door/window completion artifact separation remains unchanged in `tests/PointCloudPipeline.Tests/Pipeline/PipelineRunnerSummaryTests.cs`
+- [X] T034 [US3] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "SegmentClassificationStageFusionTests|PipelineRunnerSummaryTests"` and confirm US3 regressions pass using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
 
 **Checkpoint**: User Story 3 is independently functional and preserves US1/US2 conflict and preservation behavior.
 
@@ -121,9 +121,9 @@
 
 ### Implementation for User Story 4
 
-- [ ] T035 [US4] Verify task ordering follows segmentation guard, conflict routing, preservation, occluded-window completion, Studio/API parity, then docs in `specs/010-tune-geo-model-results/tasks.md`
-- [ ] T036 [US4] Verify each implementation phase references an evidence case or focused regression sample and records per-EC pass/fail expectations in `specs/010-tune-geo-model-results/tasks.md`
-- [ ] T037 [US4] Reconcile task wording with quickstart validation commands in `specs/010-tune-geo-model-results/quickstart.md`
+- [X] T035 [US4] Verify task ordering follows segmentation guard, conflict routing, preservation, occluded-window completion, Studio/API parity, then docs in `specs/010-tune-geo-model-results/tasks.md`
+- [X] T036 [US4] Verify each implementation phase references an evidence case or focused regression sample and records per-EC pass/fail expectations in `specs/010-tune-geo-model-results/tasks.md`
+- [X] T037 [US4] Reconcile task wording with quickstart validation commands in `specs/010-tune-geo-model-results/quickstart.md`
 
 **Checkpoint**: User Story 4 is satisfied by the task plan itself and can be reviewed without running pipeline code.
 
@@ -133,15 +133,15 @@
 
 **Purpose**: Keep uploaded Studio jobs aligned with the same runtime defaults and artifact evidence as CLI integrated runs.
 
-- [ ] T038 [P] Add integrated-mode request fields and validation mapping in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`
-- [ ] T039 [P] Ensure API job artifact publication includes integrated classification, model inspection, and preflight artifact kinds in `PointCloudPipeline.Api/Jobs/PipelineJobProcessor.cs`
-- [ ] T040 [P] Add Studio upload option fields for `ClassificationMode`, `ScanQualityThresholdsPath`, `RandLaEndpoint`, `RandLaMinCoverage`, `RandLaMinVote`, and `RandLaMinConfidence` in `ScanToBim.Studio.Ui/src/api/pipelineApi.ts`
-- [ ] T041 [P] Submit explicit integrated-mode defaults from Studio state in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`
-- [ ] T042 Implement Studio classification evidence summary parsing from `segment_classifications.csv` in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
-- [ ] T043 Implement Studio preflight metric diagnostics from `preflight_json` in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
-- [ ] T044 Verify classified preview remains backed by `semantic_candidates.xyz` rather than `model_semantic_labels.xyz` in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`
-- [ ] T045 Run API/engine parity tests with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "ApiCreateJobRequestTests|PipelineConfigTests|AreaRunnerCommandTests"` using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
-- [ ] T046 Run Studio tests with `npm test` and `npm run build` in `ScanToBim.Studio.Ui/package.json`
+- [X] T038 [P] Add integrated-mode request fields and validation mapping in `PointCloudPipeline.Api/Jobs/CreateJobRequest.cs`
+- [X] T039 [P] Ensure API job artifact publication includes integrated classification, model inspection, and preflight artifact kinds in `PointCloudPipeline.Api/Jobs/PipelineJobProcessor.cs`
+- [X] T040 [P] Add Studio upload option fields for `ClassificationMode`, `ScanQualityThresholdsPath`, `RandLaEndpoint`, `RandLaMinCoverage`, `RandLaMinVote`, and `RandLaMinConfidence` in `ScanToBim.Studio.Ui/src/api/pipelineApi.ts`
+- [X] T041 [P] Submit explicit integrated-mode defaults from Studio state in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`
+- [X] T042 Implement Studio classification evidence summary parsing from `segment_classifications.csv` in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
+- [X] T043 Implement Studio preflight metric diagnostics from `preflight_json` in `ScanToBim.Studio.Ui/src/viewModels/studioViewModels.ts`
+- [X] T044 Verify classified preview remains backed by `semantic_candidates.xyz` rather than `model_semantic_labels.xyz` in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`
+- [X] T045 Run API/engine parity tests with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "ApiCreateJobRequestTests|PipelineConfigTests|AreaRunnerCommandTests"` using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
+- [X] T046 Run Studio tests with `npm test` and `npm run build` in `ScanToBim.Studio.Ui/package.json`
 
 ---
 
@@ -149,15 +149,15 @@
 
 **Purpose**: Documentation, full validation, and repository hygiene.
 
-- [ ] T047 Update canonical pipeline architecture for plane-boundary segmentation defaults, CLI/config behavior, fusion precedence, Studio/API integrated-mode options, and artifact provenance in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- [ ] T048 [P] Update feature contract details for any final implementation naming changes in `specs/010-tune-geo-model-results/contracts/geo-model-integration-policy-contract.md`
-- [ ] T049 [P] Update Studio contract details for any final request field or diagnostic naming changes in `specs/010-tune-geo-model-results/contracts/studio-integrated-mode-contract.md`
-- [ ] T050 [P] Update quickstart validation commands and expected outcomes after implementation in `specs/010-tune-geo-model-results/quickstart.md`
-- [ ] T051 Run full engine build with `dotnet build .\PipelineRunner\PipelineRunner.csproj` using `PipelineRunner/PipelineRunner.csproj`
-- [ ] T052 Run focused engine regression suite with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"` using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
-- [ ] T053 Optionally run Area 1 evidence smoke with `.\execution\run_classification_modes.ps1 -Area Area_1 -Rooms conferenceRoom_1,conferenceRoom_2,hallway_1,hallway_2,hallway_4,hallway_5,office_1,office_10` and record per-EC pass/fail results, artifact path, or `not run: local data/worker unavailable` in `specs/010-tune-geo-model-results/quickstart.md`
-- [ ] T054 Run source-of-truth scan for RandLA and plane-boundary defaults with `rg -n "MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence|PlaneOffset|plane offset|segment-plane|segment-orientation-boundary" PointCloudEngine config specs plans` and reconcile findings in `specs/010-tune-geo-model-results/research.md`
-- [ ] T055 Confirm generated `.tmp/`, RandLA checkouts, checkpoint binaries, TensorBoard logs, and smoke artifacts are not staged with `git status --short` and record cleanup notes in `specs/010-tune-geo-model-results/quickstart.md`
+- [X] T047 Update canonical pipeline architecture for plane-boundary segmentation defaults, CLI/config behavior, fusion precedence, Studio/API integrated-mode options, and artifact provenance in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [X] T048 [P] Update feature contract details for any final implementation naming changes in `specs/010-tune-geo-model-results/contracts/geo-model-integration-policy-contract.md`
+- [X] T049 [P] Update Studio contract details for any final request field or diagnostic naming changes in `specs/010-tune-geo-model-results/contracts/studio-integrated-mode-contract.md`
+- [X] T050 [P] Update quickstart validation commands and expected outcomes after implementation in `specs/010-tune-geo-model-results/quickstart.md`
+- [X] T051 Run full engine build with `dotnet build .\PipelineRunner\PipelineRunner.csproj` using `PipelineRunner/PipelineRunner.csproj`
+- [X] T052 Run focused engine regression suite with `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter "RegionGrowingSegmenterTests|PipelineConfigTests|AreaRunnerCommandTests|SegmentClassificationStageFusionTests|ApiCreateJobRequestTests|SegmentClassificationArtifactWriterTests|PipelineRunnerSummaryTests"` using `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
+- [X] T053 Optionally run Area 1 evidence smoke with `.\execution\run_classification_modes.ps1 -Area Area_1 -Rooms conferenceRoom_1,conferenceRoom_2,hallway_1,hallway_2,hallway_4,hallway_5,office_1,office_10` and record per-EC pass/fail results, artifact path, or `not run: local data/worker unavailable` in `specs/010-tune-geo-model-results/quickstart.md`
+- [X] T054 Run source-of-truth scan for RandLA and plane-boundary defaults with `rg -n "MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence|PlaneOffset|plane offset|segment-plane|segment-orientation-boundary" PointCloudEngine config specs plans` and reconcile findings in `specs/010-tune-geo-model-results/research.md`
+- [X] T055 Confirm generated `.tmp/`, RandLA checkouts, checkpoint binaries, TensorBoard logs, and smoke artifacts are not staged with `git status --short` and record cleanup notes in `specs/010-tune-geo-model-results/quickstart.md`
 
 ---
 

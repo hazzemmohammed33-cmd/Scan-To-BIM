@@ -132,6 +132,7 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("semantic_candidates.xyz", "semantic_labels.xyz");
             AddArtifactIfExists("model_semantic_labels.xyz", "model_semantic_labels.xyz");
             AddArtifactIfExists("bim_handoff.json", "bim_handoff.json");
+            AddArtifactIfExists("ai_revit_review.json", "ai_revit_review.json");
             AddArtifactIfExists("building.ifc", "building.ifc");
             AddArtifactIfExists("preflight_json", "preflight.json");
         }

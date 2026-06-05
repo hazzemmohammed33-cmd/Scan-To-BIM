@@ -108,6 +108,48 @@ public sealed class PipelineConfigTests
         Assert.Equal(0.35f, config.RegionGrowing.OrientationVerticalNormalZMax);
     }
 
+    [Fact]
+    public void FromArgs_ParsesSegmentPlaneBoundaryOptions()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[]
+            {
+                "--segment-plane-boundary",
+                "false",
+                "--segment-plane-offset-threshold",
+                "0.08"
+            },
+            workspace.RoomPath);
+
+        Assert.False(config.RegionGrowing.EnablePlaneBoundary);
+        Assert.Equal(0.08f, config.RegionGrowing.PlaneOffsetThreshold);
+    }
+
+    [Fact]
+    public void FromArgs_UsesSegmentPlaneBoundaryDefaults()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
+
+        Assert.True(config.RegionGrowing.EnablePlaneBoundary);
+        Assert.Equal(0.05f, config.RegionGrowing.PlaneOffsetThreshold);
+    }
+
+    [Fact]
+    public void FromArgs_ParsesProjectContextPath()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(
+            new[] { "--project-context", "config/custom_project_context.json" },
+            workspace.RoomPath);
+
+        Assert.Equal("config/custom_project_context.json", config.BimExport.ProjectContextPath);
+    }
+
     [Theory]
     [InlineData("integration", ClassificationMode.Integration)]
     [InlineData("geo", ClassificationMode.Geometry)]
@@ -184,6 +226,17 @@ public sealed class PipelineConfigTests
             () => PipelineConfig.FromArgs(new[] { option, value }, workspace.RoomPath));
 
         Assert.Contains("range [0, 1]", ex.Message);
+    }
+
+    [Fact]
+    public void FromArgs_RejectsInvalidSegmentPlaneOffsetThreshold()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(
+            () => PipelineConfig.FromArgs(new[] { "--segment-plane-offset-threshold", "0" }, workspace.RoomPath));
+
+        Assert.Contains("must be greater than 0", ex.Message);
     }
 
     [Fact]

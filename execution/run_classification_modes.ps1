@@ -11,7 +11,11 @@ param(
     [string]$PythonExe = "python",
     [string]$ScanQualityThresholds = ".\config\scan_quality_thresholds_evaluation.yaml",
     [string]$RandLaEndpoint = "http://127.0.0.1:8002/predict_randla",
+    [ValidateSet("ifc", "revit", "both")]
+    [string]$ExportMode = "revit",
     [float]$VoxelSize = 0.02,
+    [bool]$SegmentPlaneBoundary = $true,
+    [double]$SegmentPlaneOffsetThreshold = 0.05,
     [switch]$KeepExistingRandLaWorker,
     [switch]$DryRun,
     [switch]$ContinueOnError,
@@ -141,8 +145,11 @@ function Invoke-ModeRun {
         "--input-format", $InputFormat,
         "--output-dir", $ModeFolder,
         "--classification-mode", $Mode,
-        "--python-exe", $PythonExe,
-        "--scan-quality-thresholds", $ScanQualityThresholds
+        "--python-exe", $script:ResolvedPythonExe,
+        "--scan-quality-thresholds", $ScanQualityThresholds,
+        "--export-mode", $ExportMode,
+        "--segment-plane-boundary", $SegmentPlaneBoundary.ToString().ToLowerInvariant(),
+        "--segment-plane-offset-threshold", $SegmentPlaneOffsetThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     )
 
     if ($Mode -ne "geometry") {
@@ -268,6 +275,74 @@ function Get-EndpointPort {
     throw "Could not resolve port from RandLaEndpoint: $Endpoint"
 }
 
+function Test-PreflightPython {
+    param([string]$Candidate)
+
+    if ([string]::IsNullOrWhiteSpace($Candidate)) {
+        return $false
+    }
+
+    try {
+        $probe = & $Candidate -c "import sys, numpy, scipy; print(sys.executable)" 2>$null
+        return $LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($probe | Select-Object -First 1))
+    } catch {
+        return $false
+    }
+}
+
+function Get-PythonLauncherCandidates {
+    $paths = New-Object System.Collections.Generic.List[string]
+    try {
+        $output = & py -0p 2>$null
+        foreach ($line in $output) {
+            if ($line -match "([A-Za-z]:\\.+python\.exe)$") {
+                $paths.Add($matches[1])
+            }
+        }
+    } catch {
+    }
+
+    return $paths
+}
+
+function Resolve-PreflightPython {
+    param([string]$RequestedPythonExe)
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($RequestedPythonExe)) {
+        $candidates.Add($RequestedPythonExe)
+    }
+
+    $repoVenv = Join-Path $repoRoot ".venv\Scripts\python.exe"
+    if (Test-Path $repoVenv) {
+        $candidates.Add($repoVenv)
+    }
+
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -ne $pythonCommand) {
+        $candidates.Add($pythonCommand.Source)
+    }
+
+    foreach ($launcherCandidate in Get-PythonLauncherCandidates) {
+        $candidates.Add($launcherCandidate)
+    }
+
+    $seen = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($candidate in $candidates) {
+        if ([string]::IsNullOrWhiteSpace($candidate) -or -not $seen.Add($candidate)) {
+            continue
+        }
+
+        if (Test-PreflightPython -Candidate $candidate) {
+            return $candidate
+        }
+
+        Write-Warning "Python candidate cannot import numpy/scipy for preflight and will be skipped: $candidate"
+    }
+
+    throw "No usable Python interpreter found for scan-quality preflight. Install numpy and scipy in a Python 3.11/3.13 environment, or pass -PythonExe with an absolute python.exe path that can import numpy and scipy."
+}
+
 $repoRoot = Resolve-RepoRoot
 Set-Location $repoRoot
 
@@ -283,6 +358,7 @@ if (-not (Test-Path $script:ResolvedProjectPath)) {
 
 $resolvedInputRoot = [System.IO.Path]::GetFullPath($InputRoot)
 $resolvedOutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+$script:ResolvedPythonExe = Resolve-PreflightPython -RequestedPythonExe $PythonExe
 if (-not (Test-Path $resolvedInputRoot)) {
     throw "InputRoot not found: $resolvedInputRoot"
 }
@@ -299,6 +375,10 @@ Write-Host "Dry run: $($DryRun.IsPresent)"
 Write-Host "Force rerun existing artifacts: $($Force.IsPresent)"
 Write-Host "Stop on first error: $($StopOnError.IsPresent)"
 Write-Host "RandLA endpoint: $RandLaEndpoint"
+Write-Host "Preflight Python: $script:ResolvedPythonExe"
+Write-Host "Export mode: $ExportMode"
+Write-Host "Segment plane boundary: $SegmentPlaneBoundary"
+Write-Host "Segment plane offset threshold: $($SegmentPlaneOffsetThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture))"
 
 if (-not $DryRun -and -not $KeepExistingRandLaWorker) {
     $randLaPort = Get-EndpointPort -Endpoint $RandLaEndpoint

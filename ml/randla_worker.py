@@ -461,7 +461,13 @@ def _run_custom_tf1_xyzrgb_bridge(
 
 def _build_tf1_bridge_command(conda_exe: Path, tf1_env: str) -> List[str]:
     current_env = os.environ.get("CONDA_DEFAULT_ENV", "")
-    if current_env and current_env.lower() == tf1_env.lower():
+    current_executable = Path(sys.executable).resolve()
+    executable_parts = {part.lower() for part in current_executable.parts}
+    if (
+        current_env
+        and current_env.lower() == tf1_env.lower()
+        and tf1_env.lower() in executable_parts
+    ):
         return [sys.executable]
 
     resolved_conda = conda_exe

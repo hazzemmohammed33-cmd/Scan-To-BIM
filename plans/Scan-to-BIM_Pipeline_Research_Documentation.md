@@ -339,7 +339,7 @@ Integrated mode writes point-level semantic label artifacts where model-priority
 
 ### 8.4 Door and Window Completion
 
-Feature 010 gives special attention to doors and windows. The policy requires door evidence handling and blind-covered window completion behavior before final review/export classification [10]. The segment classification stage writes door completion artifacts and semantic outputs that support later inspection [4].
+Feature 010 gives special attention to doors and windows. The current policy preserves door evidence as semantic classification output and keeps blind-covered window completion behavior before final review/export classification [10]. The former post-fusion door completion JSON/XYZ artifacts have been retired; the segment classification stage now writes semantic outputs without synthetic door rectangle artifacts [4].
 
 The current implementation should be understood as semantic completion and audit support, not proof of final production BIM door/window family placement. That distinction matters for evaluation and export scope.
 
@@ -362,13 +362,13 @@ The pipeline is organized around staged artifacts. Each stage consumes explicit 
 | Scene interop export | Reduced cloud, segments, assignments, RGB | Scene bundle | Reduced cloud and assignments | RGB CSV | `SceneInteropArtifactWriter` | RandLA sidecar | Bundle metadata | [6] |
 | RandLA prediction | Scene bundle, runtime config | Point predictions | Sidecar endpoint and valid response | Diagnostics/timing | Python sidecar via C# client | Aggregator | Schema, count, label-space, confidence validation | [5][11] |
 | Aggregation | Point predictions, segment assignments | Segment learned evidence | Predictions and assignments | Rejection reasons | `RandLaSegmentAggregator` | Fusion/model-only classifications | Coverage/vote/confidence gates | [5][16] |
-| Fusion | Geometry classifications, learned evidence, policy | Final classifications, semantic labels, completion artifacts | Geometry output | Learned evidence | `SegmentClassificationStage` | BIM export, API artifacts, UI | Policy tests and artifact checks | [4][10][15] |
+| Fusion | Geometry classifications, learned evidence, policy | Final classifications and semantic labels | Geometry output | Learned evidence | `SegmentClassificationStage` | BIM export, API artifacts, UI | Policy tests and artifact checks | [4][10][15] |
 | BIM export | Classifications, segment features, export config | IFC and BIM handoff artifacts | Classifications/features | Export mode | `BimExportStage` | API/UI/downloads | Candidate mapping and confidence gates | [23] |
 | API job artifact registration | Output directory and known suffixes | Job artifacts | Job id/output root | Upload flow | API job processor | UI/download clients | Artifact existence/type mapping | [14] |
 
 ### 9.1 Artifact Naming and Consumption
 
-The artifact schema defines suffixes for ingest, cleaning, door completion, HVAC fits, BIM handoff, `building.ifc`, and Revit QA-related outputs [23]. API code maps known artifact names such as `segment_classifications.csv`, `semantic_labels.xyz`, `model_semantic_labels.xyz`, and `building.ifc` into downloadable job artifacts [14].
+The artifact schema defines suffixes for ingest, cleaning, HVAC fits, BIM handoff, `building.ifc`, and Revit QA-related outputs [23]. Door completion artifact suffixes are retired. API code maps known artifact names such as `segment_classifications.csv`, `semantic_labels.xyz`, `model_semantic_labels.xyz`, and `building.ifc` into downloadable job artifacts [14].
 
 ### 9.2 Required vs Optional Boundaries
 

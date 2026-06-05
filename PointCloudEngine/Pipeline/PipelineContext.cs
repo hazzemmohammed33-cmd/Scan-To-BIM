@@ -49,9 +49,9 @@ namespace PointCloudEngine.Pipeline
         public string? LayoutGraphPath { get; set; }
         public string? SpaceCandidatesPath { get; set; }
         public string? OpeningCandidatesPath { get; set; }
-        public string? DoorCompletionPath { get; set; }
         public string? HvacFitsPath { get; set; }
         public string? BimHandoffPath { get; set; }
+        public string? AiRevitReviewPath { get; set; }
         public string? IfcExportPath { get; set; }
         public string? RevitBimQaPath { get; set; }
 

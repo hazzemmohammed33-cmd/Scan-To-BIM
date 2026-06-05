@@ -20,6 +20,23 @@ public sealed class AreaRunnerCommandTests
         Assert.Contains("--randla-request-timeout", source);
         Assert.Contains("--randla-max-points-per-pass", source);
         Assert.Contains("--randla-min-vote", source);
+        Assert.Contains("--segment-plane-boundary", source);
+        Assert.Contains("--segment-plane-offset-threshold", source);
+    }
+
+    [Fact]
+    public void RunClassificationModesScript_ExposesSegmentPlaneBoundaryOptions()
+    {
+        string source = File.ReadAllText(FindRepositoryFile("execution", "run_classification_modes.ps1"));
+
+        Assert.Contains("[string]$ExportMode = \"revit\"", source);
+        Assert.Contains("--export-mode", source);
+        Assert.Contains("Export mode:", source);
+        Assert.Contains("[bool]$SegmentPlaneBoundary = $true", source);
+        Assert.Contains("[double]$SegmentPlaneOffsetThreshold = 0.05", source);
+        Assert.Contains("--segment-plane-boundary", source);
+        Assert.Contains("--segment-plane-offset-threshold", source);
+        Assert.Contains("Segment plane offset threshold:", source);
     }
 
     private static string FindRepositoryFile(params string[] relativeParts)

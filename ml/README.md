@@ -38,6 +38,73 @@ Current implementation note:
 - the worker now supports both the validated learned `custom_tf1_xyzrgb_bridge` and the explicit fallback `experimental_geometry_bridge`
 - the C# scene export can now emit `scene.rgb.csv` plus `rgb_available=true` metadata when the reduced cloud carries RGB
 
+## Ollama Revit AI bridge
+
+`ollama_revit_sidecar.py` is the local action-planning bridge for the compact
+`*_ai_revit_review.json` artifact emitted by the integrated pipeline. It does
+not create Revit elements. It asks a local Ollama model for a bounded action
+plan, then revalidates the returned actions and source IDs before responding.
+
+Default model:
+
+- `qwen3:8b`
+
+Environment overrides:
+
+- `OLLAMA_URL` (default `http://127.0.0.1:11434`)
+- `OLLAMA_REVIT_MODEL` (default `qwen3:8b`)
+
+Start Ollama and pull the model:
+
+```powershell
+ollama pull qwen3:8b
+```
+
+Run the bridge from the repository root:
+
+```powershell
+python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port 8765
+```
+
+Health check:
+
+```powershell
+curl http://127.0.0.1:8765/health
+```
+
+Primary endpoint:
+
+```text
+POST /ai/plan-from-compact
+```
+
+Send the full contents of an integrated run's compact handoff, for example:
+
+```text
+.tmp/mode_runs/conferenceRoom_1/conferenceRoom_1/integration run/conferenceRoom_1_ai_revit_review.json
+```
+
+The response schema is:
+
+```json
+{
+  "message_to_user": "Review summary",
+  "needs_user_confirmation": true,
+  "actions": [
+    {
+      "action": "create_wall",
+      "source_ids": ["segment_000001"],
+      "confidence": 0.95,
+      "reason": "Full-height wall candidate.",
+      "parameters": {}
+    }
+  ]
+}
+```
+
+The sidecar rejects malformed model output, unknown actions, unknown source IDs,
+or any plan with `needs_user_confirmation: false`.
+
 ## Scan-quality preflight
 
 `scan_quality_preflight.py` is the active T2 quality gate for semantic handoff paths. The C# runner invokes it after Stage 1 density reduction against the persisted `*_reduced.xyz` artifact when classification or model export needs `preflight.json`. Structural-only C# runs skip this Python dependency.

@@ -102,27 +102,13 @@ Expected new or revised outcomes should distinguish:
 - occluded window completion: `randla_window_anchor_geometry_completion`
 - occluded window review fallback: `occluded_window_span_review_required`
 
-## Post-Fusion Door Rectification Artifact
+## Retired Post-Fusion Door Rectification Artifact
 
-After final fusion, each final `Door` segment may produce a conservative
-rectangular completion candidate. This is an artifact-level BIM/review aid, not
-a mutation of raw/reduced scan points or final segment labels.
-
-Required outputs:
-
-```text
-*_door_completion.json
-*_door_completion.xyz
-```
-
-`*_door_completion.json` must record the source segment index, source/fusion
-metadata, original extent, completed extent, dominant wall-plane axis, completed
-corners, bottom floor snap distance, review status, and completion reason.
-`*_door_completion.xyz` must visualize synthetic filled rectangles using the
-door color so Rhino review can compare the completed panel against the semantic
-point cloud and downstream BIM handoff can consume a rectangular door candidate.
-The batch runner must keep this as a separate artifact and must not append it to
-the primary integration-mode semantic XYZ.
+Post-fusion door rectification artifacts are retired. Final `Door` labels remain
+semantic classifications in CSV/XYZ outputs, but classification must not generate
+synthetic filled door rectangles, `*_door_completion.json`, or
+`*_door_completion.xyz`. Door family placement and fragment merging belong in
+the AI Revit review/action-plan path and deterministic Revit creation layer.
 
 ## Completion-First Occluded Window Behavior
 

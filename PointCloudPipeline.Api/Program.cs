@@ -442,6 +442,7 @@ static bool TryGetArtifactSuffix(string kind, out string? suffix)
         "model_semantic_labels.xyz" => "model_semantic_labels.xyz",
         "preflight_json" => "preflight.json",
         "bim_handoff.json" => "bim_handoff.json",
+        "ai_revit_review.json" => "ai_revit_review.json",
         "building.ifc" => "building.ifc",
         _ => null
     };

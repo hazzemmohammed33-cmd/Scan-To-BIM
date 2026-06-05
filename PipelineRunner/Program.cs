@@ -25,7 +25,7 @@ namespace PipelineRunner
     ///   6. Region growing segmentation
     ///   7. PCA feature preparation
     ///   8. Optional semantic segment classification (flag)
-    ///   9. IFC handoff export when export mode includes IFC
+    ///   9. BIM handoff export for IFC and AI-assisted Revit review
     ///
     /// Archived:
     ///   - old RANSAC Stage 5
@@ -119,6 +119,8 @@ namespace PipelineRunner
             logger.Info($"  Segment K: {config.RegionGrowing.KNeighbors}");
             logger.Info($"  Segment angle threshold: {config.RegionGrowing.AngleThresholdDegrees} degrees");
             logger.Info($"  Segment color boundary: {(config.RegionGrowing.EnableColorBoundary ? $"{config.RegionGrowing.ColorBoundaryThreshold:F1} RGB distance" : "disabled")}");
+            logger.Info($"  Segment orientation boundary: {(config.RegionGrowing.EnableOrientationBoundary ? $"horizontal |Nz| >= {config.RegionGrowing.OrientationHorizontalNormalZMin:F2}, vertical |Nz| <= {config.RegionGrowing.OrientationVerticalNormalZMax:F2}" : "disabled")}");
+            logger.Info($"  Segment plane boundary: {(config.RegionGrowing.EnablePlaneBoundary ? $"{config.RegionGrowing.PlaneOffsetThreshold:F3} m local offset" : "disabled")}");
             logger.Info($"  PCA feature extraction: {(config.FeatureExtraction.EnablePcaFeatureExtraction ? "enabled" : "disabled")}");
             logger.Info($"  Classification mode: {config.FeatureExtraction.ClassificationMode}");
             logger.Info($"  Preflight thresholds: {config.Preflight.ScanQualityThresholdsPath}");
@@ -156,6 +158,7 @@ namespace PipelineRunner
             logger.Info($"  Export mode: {config.ExportMode}");
             logger.Info($"  Layout rules: {config.Layout.RulesPath}");
             logger.Info($"  BIM export config: {config.BimExport.ConfigPath}");
+            logger.Info($"  Project context: {config.BimExport.ProjectContextPath}");
             logger.Info($"  Project transform: {(string.IsNullOrWhiteSpace(config.BimExport.ProjectTransformPath) ? "<identity/default>" : config.BimExport.ProjectTransformPath)}");
             logger.Info($"  Final export minimum confidence: {config.BimExport.FinalExportMinConfidence:F2}");
             logger.Info(config.DenseBimNet.Enabled
@@ -163,7 +166,7 @@ namespace PipelineRunner
                 : "  Active classifier path: RandLA scene worker + geometric-rule fallback");
             if (config.ExportMode == ExportMode.Revit || config.ExportMode == ExportMode.Both)
             {
-                logger.Info("  Revit authoring remains Phase-2; IFC handoff export is active when mode includes IFC.");
+                logger.Info("  Revit authoring remains Phase-2; AI Revit review handoff is emitted for confirmed downstream drawing.");
             }
 
             logger.Info(string.Empty);
@@ -178,9 +181,9 @@ namespace PipelineRunner
             context.LayoutGraphPath = context.ResolveArtifactPath(ArtifactSchemas.LayoutGraphSuffix);
             context.SpaceCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.SpaceCandidatesSuffix);
             context.OpeningCandidatesPath = context.ResolveArtifactPath(ArtifactSchemas.OpeningCandidatesSuffix);
-            context.DoorCompletionPath = context.ResolveArtifactPath(ArtifactSchemas.DoorCompletionSuffix);
             context.HvacFitsPath = context.ResolveArtifactPath(ArtifactSchemas.HvacFitsSuffix);
             context.BimHandoffPath = context.ResolveArtifactPath(ArtifactSchemas.BimHandoffSuffix);
+            context.AiRevitReviewPath = context.ResolveArtifactPath(ArtifactSchemas.AiRevitReviewSuffix);
             context.IfcExportPath = context.ResolveArtifactPath(ArtifactSchemas.IfcBuildingSuffix);
             context.RevitBimQaPath = context.ResolveArtifactPath(ArtifactSchemas.RevitBimQaSuffix);
         }
@@ -306,6 +309,7 @@ namespace PipelineRunner
                     registrationMode = context.Config.Registration.Mode.ToString(),
                     layoutRulesPath = context.Config.Layout.RulesPath,
                     bimExportConfigPath = context.Config.BimExport.ConfigPath,
+                    projectContextPath = context.Config.BimExport.ProjectContextPath,
                     projectTransformPath = context.Config.BimExport.ProjectTransformPath,
                     finalExportMinConfidence = context.Config.BimExport.FinalExportMinConfidence
                 },
@@ -318,9 +322,9 @@ namespace PipelineRunner
                     context.LayoutGraphPath,
                     context.SpaceCandidatesPath,
                     context.OpeningCandidatesPath,
-                    context.DoorCompletionPath,
                     context.HvacFitsPath,
                     context.BimHandoffPath,
+                    context.AiRevitReviewPath,
                     context.IfcExportPath,
                     context.RevitBimQaPath
                 },

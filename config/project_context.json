@@ -1,0 +1,48 @@
+{
+  "project_name": "Conference Room 1",
+  "units": "meters",
+  "target_tool": "Revit",
+  "levels": [
+    {
+      "name": "Level 1",
+      "elevation_m": 0.0
+    },
+    {
+      "name": "Level 2",
+      "elevation_m": 3.2
+    }
+  ],
+  "default_level": "Level 1",
+  "category_rules": {
+    "Wall": {
+      "create": true,
+      "min_height_m": 1.8,
+      "min_length_m": 0.8,
+      "max_thickness_m": 0.4,
+      "default_revit_type": "Basic Wall",
+      "default_thickness_m": 0.2
+    },
+    "Floor": {
+      "create": true,
+      "min_area_m2": 2.0,
+      "default_revit_type": "Generic Floor"
+    },
+    "Ceiling": {
+      "create": true,
+      "min_area_m2": 2.0,
+      "default_revit_type": "Generic Ceiling"
+    }
+  },
+  "ai_policy": {
+    "allow_merge_wall_fragments": true,
+    "allow_inferred_geometry": false,
+    "prefer_review_for_ambiguous": true,
+    "ask_before_drawing": true
+  },
+  "coordinates": {
+    "coordinate_system": "local_survey_origin",
+    "local_to_project": "identity",
+    "source": "project_transform_pending",
+    "allow_local_placement_for_demo": true
+  }
+}

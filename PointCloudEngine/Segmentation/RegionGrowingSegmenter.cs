@@ -29,6 +29,8 @@ namespace PointCloudEngine.Segmentation
             bool enableOrientationBoundary = true,
             float horizontalNormalZMin = 0.65f,
             float verticalNormalZMax = 0.45f,
+            bool enablePlaneBoundary = true,
+            float planeOffsetThreshold = 0.05f,
             KdTree? kdTree = null)
         {
             int pointCount = pointsWithNormals.Count;
@@ -126,6 +128,12 @@ namespace PointCloudEngine.Segmentation
                             continue;
                         }
 
+                        if (enablePlaneBoundary &&
+                            IsPlaneBoundary(currentPoint, neighbor, planeOffsetThreshold))
+                        {
+                            continue;
+                        }
+
                         unassigned[neighborIndex] = false;
                         currentIndices.Add(neighborIndex);
 
@@ -198,6 +206,23 @@ namespace PointCloudEngine.Segmentation
             return distance > threshold;
         }
 
+        private static bool IsPlaneBoundary(
+            PointWithNormal current,
+            PointWithNormal neighbor,
+            float threshold)
+        {
+            if (!float.IsFinite(threshold) || threshold <= 0f)
+            {
+                return false;
+            }
+
+            float dx = neighbor.X - current.X;
+            float dy = neighbor.Y - current.Y;
+            float dz = neighbor.Z - current.Z;
+            float offset = MathF.Abs(dx * current.Nx + dy * current.Ny + dz * current.Nz);
+            return offset > threshold;
+        }
+
         public static RegionGrowingResult SegmentWithStats(
             List<PointWithNormal> pointsWithNormals,
             int kNeighbors = 30,
@@ -209,7 +234,9 @@ namespace PointCloudEngine.Segmentation
             float colorBoundaryThreshold = 25.0f,
             bool enableOrientationBoundary = true,
             float horizontalNormalZMin = 0.65f,
-            float verticalNormalZMax = 0.45f)
+            float verticalNormalZMax = 0.45f,
+            bool enablePlaneBoundary = true,
+            float planeOffsetThreshold = 0.05f)
         {
             Console.WriteLine("  Region Growing Segmenter (Curvature-based):");
             Console.WriteLine($"    K neighbors      : {kNeighbors}");
@@ -217,6 +244,7 @@ namespace PointCloudEngine.Segmentation
             Console.WriteLine($"    Curvature thresh : {curvatureThreshold}");
             Console.WriteLine($"    Color boundary   : {(enableColorBoundary ? $"{colorBoundaryThreshold:F1} RGB distance" : "disabled")}");
             Console.WriteLine($"    Orientation split: {(enableOrientationBoundary ? $"horizontal |Nz|>={horizontalNormalZMin:F2}, vertical |Nz|<={verticalNormalZMax:F2}" : "disabled")}");
+            Console.WriteLine($"    Plane boundary   : {(enablePlaneBoundary ? $"{planeOffsetThreshold:F3} m local offset" : "disabled")}");
             Console.WriteLine($"    Cluster size     : {minClusterSize} (min) / {maxClusterSize:N0} (max)");
             Console.WriteLine($"    Input points     : {pointsWithNormals.Count:N0}");
 
@@ -232,7 +260,9 @@ namespace PointCloudEngine.Segmentation
                 colorBoundaryThreshold,
                 enableOrientationBoundary,
                 horizontalNormalZMin,
-                verticalNormalZMax);
+                verticalNormalZMax,
+                enablePlaneBoundary,
+                planeOffsetThreshold);
             stopwatch.Stop();
 
             int clusteredPoints = 0;
