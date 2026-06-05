@@ -65,6 +65,21 @@
 - Screenshot-only verification: rejected as manual and not repeatable.
 - Full Area 1 smoke as the only gate: rejected because learned worker/data availability may vary locally.
 
+## Decision: Add Plane-Offset Compatibility To Region Growing
+
+**Rationale**: The 2026-06-05 clarification identifies an upstream segmentation failure: adjacent surfaces that touch or nearly touch but lie on different planes are being merged into one geo segment, causing segment-level RandLA coverage to relabel both surfaces as one class. Region growing must therefore require both normal-angle compatibility and plane-offset/coplanarity compatibility before accepting a neighbor into the same segment. The checked-in defaults are maximum normal-angle difference `5 deg` and maximum plane offset `0.05 m`.
+
+**Runtime owner**: `PointCloudEngine/Segmentation/RegionGrowingSegmenter.cs` owns the merge decision; `PointCloudEngine/Pipeline/PipelineConfig.cs` owns CLI/config defaults and validation; `PointCloudEngine/Pipeline/Stages/RegionGrowingStage.cs` owns effective-value logging.
+
+**Plane-offset calculation**: Use a deterministic local tangent-plane check during neighbor acceptance. For a candidate edge from the current accepted point to an unassigned neighbor, compute the absolute point-to-plane distance of the neighbor along the current point normal, `abs(dot(neighbor - current, current_normal))`; reject the merge when that distance exceeds the configured plane-offset threshold. Keep the normal-angle gate as the separate orientation compatibility check. This favors a local coplanarity boundary that is cheap, deterministic, and testable without fitting a whole growing-region plane at every queue step.
+
+**Alternatives considered**:
+
+- Tighten normal angle only: rejected because same-or-similar normal surfaces on offset planes can still merge when close enough.
+- Split mixed segments only after region growing: rejected as a useful safety net but too late for clean segment-level RandLA coverage.
+- Solve only in fusion by lowering RandLA coverage: rejected because the root segment geometry would still be wrong and could regress other labels.
+- Fit a running plane for the full growing segment on every neighbor candidate: rejected for the first implementation because it is more expensive and introduces order-dependent fit updates that are harder to reason about than a local tangent-plane gate.
+
 ## Analysis Gate: 2026-06-03
 
 **Decision**: Latest `/speckit-analyze` found no HIGH or CRITICAL issues. Implementation may proceed after recording the three LOW follow-ups in this research/quickstart/tasks cleanup.

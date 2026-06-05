@@ -14,7 +14,7 @@ Final fusion consumes:
 - learned/model segment votes with coverage, vote ratio, confidence, mapped label, acceptance status, and rejection reason
 - segment geometric features used by existing plausibility and completion checks
 - existing runtime acceptance-gate configuration that defines whether model evidence may relabel a geo segment
-- region-growing geometry segments that preserve clear vertical/horizontal orientation boundaries by default
+- region-growing geometry segments that preserve clear vertical/horizontal orientation boundaries and adjacent non-coplanar plane boundaries by default
 
 ## Acceptance Gate Policy
 
@@ -24,7 +24,20 @@ Final fusion consumes:
 4. Room names and evidence-case IDs must not be used as runtime decision keys.
 5. Integrated visual/output boundaries must come from geometry segmentation, not model point-level prediction boundaries.
 6. Geometry segmentation must not merge clearly horizontal beam/soffit surfaces into clearly vertical wall surfaces when the orientation boundary gate is enabled.
-7. If the top RandLA label is a non-clutter priority class and coverage plus confidence pass, integration may retain that model label as a soft priority result even when the segment is mixed below the strict winning-vote gate; accepted `Clutter` must not trigger occluded-window review by proximity alone.
+7. Geometry segmentation must not merge neighboring surfaces into one segment unless both normal-angle compatibility and plane-offset/coplanarity compatibility pass. Checked-in defaults are maximum normal-angle difference `5 deg` and maximum plane offset `0.05 m`.
+8. If the top RandLA label is a non-clutter priority class and coverage plus confidence pass, integration may retain that model label as a soft priority result even when the segment is mixed below the strict winning-vote gate; accepted `Clutter` must not trigger occluded-window review by proximity alone.
+
+## Region-Growing Boundary Policy
+
+Region growing is the upstream owner of geo segment identity. Before final fusion aggregates RandLA point evidence to a segment, the segmenter must reject neighboring surface merges that exceed either configured gate:
+
+```text
+normal_angle_threshold_degrees: 5
+plane_offset_threshold_m: 0.05
+plane_offset_method: local tangent-plane point-to-plane distance
+```
+
+The local tangent-plane distance is `abs(dot(neighbor - current, current_normal))` for each candidate region-growing neighbor edge. The effective values must be visible through config/CLI parsing and pipeline logs or smoke summaries. A regression sample with adjacent but non-coplanar surfaces must retain distinct geo segment IDs before integrated RandLA voting.
 
 ## Global Class Policies
 
@@ -144,5 +157,6 @@ Focused tests must cover:
 - geometry-only false window rejected over model wall
 - occluded window completion-first behavior and review fallback
 - learned-unavailable fallback remains explicit
+- non-coplanar adjacent surfaces remain separate segments before RandLA vote aggregation
 
 Optional smoke validation should rerun the listed Area 1 evidence rooms when local data and the learned worker are available.

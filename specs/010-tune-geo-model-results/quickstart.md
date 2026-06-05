@@ -21,6 +21,7 @@ Expected result after implementation:
 - model doors, beams, columns, walls, and windows survive geometry disagreement when their segment-level non-clutter votes pass configured coverage, vote, and confidence thresholds
 - integration-mode XYZ keeps geometry segment boundaries and colors each segment from the final classification; point-level model labels remain model-mode inspection only
 - region growing separates clearly horizontal and vertical surfaces by default so beam/soffit bands are not absorbed into wall segments before fusion
+- region growing separates adjacent non-coplanar surfaces that exceed either the `5 deg` normal-angle default or the `0.05 m` plane-offset default before RandLA votes are aggregated
 - floors from either source are preserved
 - occluded windows attempt completion first when indentation or non-color boundary evidence suggests a wider span
 - final provenance explains source policy, fallback, or review
@@ -129,6 +130,7 @@ Expected evidence outcomes:
 - EC-001, EC-003, EC-007: geometry-only door false positives are absent from integration.
 - EC-001, EC-005, EC-008: model doors/beams are retained in integration.
 - EC-001 beam/soffit bands remain separate geo segments when their normals are clearly horizontal against vertical wall faces.
+- Adjacent but offset wall/soffit or wall/beam-like surfaces remain separate geo segment IDs when they exceed the default plane compatibility gates.
 - Door rectification: successful integration runs with final `Door` labels write `*_door_completion.json` and `*_door_completion.xyz` as separate review/BIM aids; the batch runner does not append synthetic rectangle points into `*-integrationMode.xyz`.
 - EC-004: floor remains floor in integration.
 - EC-006: model wall is not demoted to review.
@@ -142,7 +144,7 @@ If this optional smoke cannot run, record `not run: local data/worker unavailabl
 Before accepting the change, verify code/config/docs agree that priority model labels use the configured segment vote gates while retaining audit metadata:
 
 ```powershell
-rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|learned_column_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence" PointCloudEngine config specs plans
+rg -n "priority_override|learned_door_priority_override|learned_beam_priority_override|learned_column_priority_override|geometry_door_without_model_support|MinimumCoverageRatio|MinimumWinningVoteRatio|MinimumMeanConfidence|PlaneOffset|plane offset|segment-plane" PointCloudEngine config specs plans
 ```
 
 Confirm code/config/docs agree on:
@@ -151,6 +153,7 @@ Confirm code/config/docs agree on:
 - coverage, vote, and confidence defaults control whether model `Door`, `Beam`, `Wall`, or `Window` labels can relabel geo segments
 - integration semantic XYZ uses geo segment boundaries, not point-level RandLA priority coloring
 - region growing orientation-boundary defaults are documented and can be tuned with `--segment-orientation-boundary`, `--segment-horizontal-normal-z-min`, and `--segment-vertical-normal-z-max`
+- region growing plane-compatibility defaults are documented, validated, logged, and can be tuned or disabled through the implementation's configured CLI/config surface; checked-in defaults are normal angle `5 deg` and plane offset `0.05 m`
 - artifact impact includes source, fusion outcome, fallback reason, evidence status, geometry plausibility status, and evidence summary
 - optional smoke artifact path is recorded, or `not run: local data/worker unavailable`
 

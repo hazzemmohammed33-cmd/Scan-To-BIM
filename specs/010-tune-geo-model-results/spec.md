@@ -18,6 +18,11 @@
 - Q: How strongly should accepted RandLA labels influence integrated output? -> A: Favor non-clutter RandLA labels for beam, window, column, and door as final geo-segment labels; lower default vote/confidence gates to `0.55` and `0.60`.
 - Q: What should integration do when RandLA's top non-clutter label is high-confidence but mixed below the strict vote gate? -> A: Keep the non-clutter priority label as a soft model-priority result; accepted `Clutter` must not force nearby window regions into review.
 
+### Session 2026-06-05
+
+- Q: What rule should prevent separate planes from being merged into one geo segment before RandLA votes are aggregated? -> A: Require both normal-angle compatibility and plane-offset/coplanarity compatibility before merging neighboring segment surfaces.
+- Q: What default gates should define plane-compatible region merging? -> A: Use balanced defaults: maximum normal-angle difference `5 deg` and maximum plane offset `0.05 m`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Prefer Reliable Model Classifications In Conflicts (Priority: P1)
@@ -91,6 +96,7 @@ As the implementation planner, I need later tasks to start with the least risky 
 - Model classifier and geometry classifier both miss a partially occluded window span.
 - Floor appears in only one source and would otherwise become clutter in integration.
 - Source coverage, vote ratio, or confidence is below the existing runtime acceptance gate; integrated output keeps geometry-segment fallback behavior and preserves rejection metadata for audit.
+- Neighboring surfaces touch or nearly touch but lie on different planes; region growing must keep them as separate geo segments before segment-level RandLA label aggregation.
 
 ## Requirements *(mandatory)*
 
@@ -110,6 +116,7 @@ As the implementation planner, I need later tasks to start with the least risky 
 - **FR-015**: Model-priority behavior for doors, beams, columns, walls, and windows MUST use the runtime acceptance gate defined by `--randla-min-coverage`, `--randla-min-vote`, and `--randla-min-confidence`; the checked-in integration defaults favor RandLA with coverage `0.50`, vote `0.55`, and confidence `0.60`, while `Clutter` does not get priority override authority.
 - **FR-017**: When the RandLA top label for a geo segment is a non-clutter priority label with coverage and confidence passing the configured gates but a mixed winning-vote ratio below the strict gate, integration MUST retain that top model label as a soft model-priority final label instead of demoting the segment to `ReviewRequired`; accepted `Clutter` evidence MUST NOT by itself trigger occluded-window review for nearby geometry.
 - **FR-016**: Region growing MUST keep clearly horizontal surfaces and clearly vertical surfaces in separate geo segments by default, so large wall faces do not absorb beam/soffit surfaces before model votes are aggregated.
+- **FR-018**: Region growing MUST merge neighboring surface regions only when both normal-angle compatibility and plane-offset/coplanarity compatibility pass the configured segmentation gates, so nearby surfaces on different planes do not form one geo segment before RandLA coverage, vote, and confidence are aggregated; checked-in defaults MUST use maximum normal-angle difference `5 deg` and maximum plane offset `0.05 m`.
 - **FR-014**: The listed evidence cases MUST be used as regression anchors for validating the global policy, not as room-specific special cases.
 - **FR-011**: Regression validation MUST cover the evidence cases listed in this specification before implementation is considered complete.
 - **FR-012**: Later task generation MUST order implementation from least risky repeated conflict-resolution changes first, then preservation fixes, then exploratory occluded-window span completion.
@@ -147,6 +154,7 @@ Image grids are interpreted from bottom right clockwise: real scan, model classi
 - **SC-005**: EC-009 no longer promotes geometry-only false window detections over confident model wall classifications.
 - **SC-006**: EC-002 attempts full window span completion when indentation or non-color boundary evidence suggests a wider span, and uses explicit review-required output only when boundary evidence is absent or unusable.
 - **SC-007**: No listed evidence case regresses from a correct integrated classification to clutter or review required unless the result is explicitly marked as low-confidence review.
+- **SC-008**: In a regression sample containing adjacent but non-coplanar surfaces that exceed either the `5 deg` normal-angle default or the `0.05 m` plane-offset default, region growing outputs distinct geo segment IDs for the surfaces before integrated RandLA voting is applied.
 
 ## Constitution Alignment *(mandatory)*
 

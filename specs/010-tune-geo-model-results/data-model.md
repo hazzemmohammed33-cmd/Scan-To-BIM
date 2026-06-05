@@ -84,6 +84,28 @@ Represents the final per-segment classification emitted by fusion.
 - Final output must preserve floor from either source unless an explicit invalidation rule applies.
 - Integrated semantic XYZ must render final classifications on geometry segment point sets; point-level model boundaries are model-mode inspection only.
 
+## Plane-Compatible Geo Segment
+
+Represents a deterministic region-growing segment whose member points have passed spatial neighborhood, normal-angle, color/orientation, and plane-offset compatibility gates before segment-level classification or RandLA vote aggregation.
+
+**Fields**
+
+- `segment_index`
+- `point_indices`
+- `normal_angle_threshold_degrees`
+- `plane_offset_threshold_m`
+- `plane_boundary_enabled`
+- `local_tangent_plane_evidence`
+- `split_reason` when a neighbor is rejected across a non-coplanar boundary
+
+**Validation Rules**
+
+- Neighboring surface points or subregions may merge only when both the normal-angle gate and plane-offset/coplanarity gate pass.
+- Plane-offset/coplanarity is evaluated as the absolute neighbor point distance along the current accepted point normal, `abs(dot(neighbor - current, current_normal))`, before the neighbor joins the segment.
+- Checked-in defaults use maximum normal-angle difference `5 deg` and maximum plane offset `0.05 m`.
+- Segments that exceed either gate must keep distinct geo segment IDs before segment-level RandLA coverage, vote, and confidence are aggregated.
+- Effective segmentation gate values must be loggable/reportable so validation can prove which defaults or CLI overrides produced the segment IDs.
+
 ## Studio Integrated Job Options
 
 Represents the request options Studio sends when creating a backend integrated-mode upload job.
