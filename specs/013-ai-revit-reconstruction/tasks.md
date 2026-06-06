@@ -11,12 +11,12 @@
 
 **Purpose**: Confirm current bridge files, sample artifacts, local model dependency, and validation commands before feature work.
 
-- [ ] T001 Confirm `ml/ollama_revit_sidecar.py` exposes `/health`, `/ai/plan-from-compact`, `/ai/plan-from-handoff`, and `/ai/plan-file`, and document current liveness versus readiness behavior
-- [ ] T002 [P] Confirm `config/project_context.json` contains Level 1/Level 2, wall/floor/ceiling category rules, AI policy, and coordinate policy
-- [ ] T003 [P] Confirm sample handoff exists at `.tmp/mode_runs/conferenceRoom_1/conferenceRoom_1/integration run/conferenceRoom_1_ai_revit_review.json`
-- [ ] T004 [P] Confirm Ollama `qwen3:8b` local dependency and planning-readiness commands in `specs/013-ai-revit-reconstruction/quickstart.md`
-- [ ] T005 Run Python compile check for `ml/ollama_revit_sidecar.py`
-- [ ] T006 Run focused .NET BIM export tests in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
+- [X] T001 Confirm `ml/ollama_revit_sidecar.py` exposes `/health`, `/ai/plan-from-compact`, `/ai/plan-from-handoff`, and `/ai/plan-file`, and document current liveness versus readiness behavior
+- [X] T002 [P] Confirm `config/project_context.json` contains Level 1/Level 2, wall/floor/ceiling category rules, AI policy, and coordinate policy
+- [X] T003 [P] Confirm sample handoff exists at `.tmp/mode_runs/conferenceRoom_1/conferenceRoom_1/integration run/conferenceRoom_1_ai_revit_review.json`
+- [X] T004 [P] Confirm Ollama `qwen3:8b` local dependency and planning-readiness commands in `specs/013-ai-revit-reconstruction/quickstart.md`
+- [X] T005 Run Python compile check for `ml/ollama_revit_sidecar.py`
+- [X] T006 Run focused .NET BIM export tests in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
 
 ---
 
@@ -26,14 +26,14 @@
 
 **CRITICAL**: No user story work should begin until this phase is complete.
 
-- [ ] T007 Create action-plan validation models or helpers for `*_ai_revit_action_plan.json` in `execution/revit_execution_preview.py`
-- [ ] T008 Create projection helper functions for wall centerlines and horizontal profiles in `execution/revit_execution_preview.py`
-- [ ] T009 Create preview artifact writer for `*_revit_execution_preview.json` in `execution/revit_execution_preview.py`
-- [ ] T010 [P] Add decision-only AI response examples to `specs/013-ai-revit-reconstruction/contracts/ai-action-plan-contract.md`
-- [ ] T011 [P] Add preview rejection examples for invalid actions in `specs/013-ai-revit-reconstruction/contracts/revit-execution-preview-contract.md`
-- [ ] T012 [P] Add preliminary canonical contract intent for decision-only AI, sidecar hydration, fallback handoff, action-plan, and preview artifacts in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- [ ] T013 Add deterministic validation for unknown action, duplicate source ID, missing confirmation, missing geometry, and non-finite coordinate in `execution/revit_execution_preview.py`
-- [ ] T014 Add local-coordinate policy validation using action-plan coordinate status in `execution/revit_execution_preview.py`
+- [X] T007 Create action-plan validation models or helpers for `*_ai_revit_action_plan.json` in `execution/revit_execution_preview.py`
+- [X] T008 Create projection helper functions for wall centerlines and horizontal profiles in `execution/revit_execution_preview.py`
+- [X] T009 Create preview artifact writer for `*_revit_execution_preview.json` in `execution/revit_execution_preview.py`
+- [X] T010 [P] Add decision-only AI response examples to `specs/013-ai-revit-reconstruction/contracts/ai-action-plan-contract.md`
+- [X] T011 [P] Add preview rejection examples for invalid actions in `specs/013-ai-revit-reconstruction/contracts/revit-execution-preview-contract.md`
+- [X] T012 [P] Add preliminary canonical contract intent for decision-only AI, sidecar hydration, fallback handoff, action-plan, and preview artifacts in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [X] T013 Add deterministic validation for unknown action, duplicate source ID, missing confirmation, missing geometry, and non-finite coordinate in `execution/revit_execution_preview.py`
+- [X] T014 Add local-coordinate policy validation using action-plan coordinate status in `execution/revit_execution_preview.py`
 
 **Checkpoint**: Action-plan and preview foundations are ready; user stories can begin.
 
@@ -47,17 +47,17 @@
 
 ### Tests for User Story 1
 
-- [ ] T015 [US1] Add or update project-context emission test in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
-- [ ] T016 [US1] Add or update disabled-category and threshold-failed review/skip tests in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
-- [ ] T017 [US1] Add or update same-handoff-different-context test in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
+- [X] T015 [US1] Add or update project-context emission test in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
+- [X] T016 [US1] Add or update disabled-category and threshold-failed review/skip tests in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
+- [X] T017 [US1] Add or update same-handoff-different-context test in `tests/PointCloudPipeline.Tests/Pipeline/BimExportStageTests.cs`
 
 ### Implementation for User Story 1
 
-- [ ] T018 [US1] Verify `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs` reads `PointCloudEngine/Bim/RevitProjectContext.cs` instead of hidden hardcoded Revit defaults
-- [ ] T019 [US1] Ensure accepted wall candidates include centerline, height, thickness, source IDs, target level, target type, rule status, confidence, and reason in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
-- [ ] T020 [US1] Ensure accepted floor/ceiling candidates include profile bounds, elevation, thickness, source IDs, target level, target type, rule status, confidence, and reason in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
-- [ ] T021 [US1] Ensure unsupported/rejected segment summaries remain compact in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
-- [ ] T022 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter BimExportStageTests`
+- [X] T018 [US1] Verify `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs` reads `PointCloudEngine/Bim/RevitProjectContext.cs` instead of hidden hardcoded Revit defaults
+- [X] T019 [US1] Ensure accepted wall candidates include centerline, height, thickness, source IDs, target level, target type, rule status, confidence, and reason in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
+- [X] T020 [US1] Ensure accepted floor/ceiling candidates include profile bounds, elevation, thickness, source IDs, target level, target type, rule status, confidence, and reason in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
+- [X] T021 [US1] Ensure unsupported/rejected segment summaries remain compact in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs`
+- [X] T022 [US1] Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter BimExportStageTests`
 
 **Checkpoint**: User Story 1 is independently testable through `*_ai_revit_review.json`.
 
@@ -71,30 +71,30 @@
 
 ### Tests for User Story 2
 
-- [ ] T023 [US2] Add Python unit tests for `AiDecisionPlan` decision-only schema in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T024 [US2] Add Python unit test rejecting or ignoring model-authored nested `parameters` in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T025 [US2] Add Python unit tests for final action-plan hydration, inferred-span metadata, and coordinate-status propagation from compact candidates in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T026 [US2] Add Python unit tests for strong wall/floor/ceiling preservation after a valid model decision response in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T027 [US2] Add Python unit tests for duplicate source conflict resolution in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T028 [US2] Add Python unit tests proving sidecar liveness without Ollama/model readiness, unavailable/empty/truncated/malformed output, and unknown IDs save no trusted action plan while preserving the compact review handoff in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T029 [US2] Add Python unit tests for `/ai/plan-file` output path naming and `schema_version`/`artifact_type` stamping in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T023 [US2] Add Python unit tests for `AiDecisionPlan` decision-only schema in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T024 [US2] Add Python unit test rejecting or ignoring model-authored nested `parameters` in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T025 [US2] Add Python unit tests for final action-plan hydration, inferred-span metadata, and coordinate-status propagation from compact candidates in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T026 [US2] Add Python unit tests for strong wall/floor/ceiling preservation after a valid model decision response in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T027 [US2] Add Python unit tests for duplicate source conflict resolution in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T028 [US2] Add Python unit tests proving sidecar liveness without Ollama/model readiness, unavailable/empty/truncated/malformed output, and unknown IDs save no trusted action plan while preserving the compact review handoff in `tests/ml/test_ollama_revit_sidecar.py`
+- [X] T029 [US2] Add Python unit tests for `/ai/plan-file` output path naming and `schema_version`/`artifact_type` stamping in `tests/ml/test_ollama_revit_sidecar.py`
 
 ### Implementation for User Story 2
 
-- [ ] T030 [US2] Add `AiActionDecision` and `AiDecisionPlan` Pydantic models in `ml/ollama_revit_sidecar.py`
-- [ ] T031 [US2] Change `_ollama_plan_payload` in `ml/ollama_revit_sidecar.py` to request the decision-only schema instead of the full `RevitActionPlan` schema
-- [ ] T032 [US2] Shrink `_model_handoff_view` in `ml/ollama_revit_sidecar.py` to candidate summaries without nested Revit geometry or projection payloads
-- [ ] T033 [US2] Implement candidate lookup by `source_id` in `ml/ollama_revit_sidecar.py`
-- [ ] T034 [US2] Implement deterministic action-parameter hydration from compact candidates in `ml/ollama_revit_sidecar.py`
-- [ ] T035 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_wall_candidate` to `create_wall` after valid model decision response
-- [ ] T036 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_floor_candidate` to `create_floor` after valid model decision response
-- [ ] T037 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_ceiling_candidate` to `create_ceiling` after valid model decision response
-- [ ] T038 [US2] Remove or disable model-free deterministic fallback plan saving from `ml/ollama_revit_sidecar.py`
-- [ ] T039 [US2] Make `/health` in `ml/ollama_revit_sidecar.py` report planning readiness from Ollama connectivity and configured-model availability, and return visible model-unavailable or model-invalid errors when planning is not ready
-- [ ] T040 [US2] Ensure `ml/ollama_revit_sidecar.py` validates unknown source IDs and unknown actions before returning final plans
-- [ ] T041 [US2] Ensure `ml/ollama_revit_sidecar.py` writes `*_ai_revit_action_plan.json` from `/ai/plan-file` only after model response and hydration validation succeed
-- [ ] T042 [US2] Run `/ai/plan-file` against `.tmp/mode_runs/conferenceRoom_1/conferenceRoom_1/integration run/conferenceRoom_1_ai_revit_review.json` and verify `schema_version`, `artifact_type`, 4 `create_wall`, 1 `create_floor`, and 1 `create_ceiling`
-- [ ] T043 [US2] Update `ml/README.md` with required Ollama behavior, decision-only output, hydration, expected action counts, and no-model/no-plan failure behavior
+- [X] T030 [US2] Add `AiActionDecision` and `AiDecisionPlan` Pydantic models in `ml/ollama_revit_sidecar.py`
+- [X] T031 [US2] Change `_ollama_plan_payload` in `ml/ollama_revit_sidecar.py` to request the decision-only schema instead of the full `RevitActionPlan` schema
+- [X] T032 [US2] Shrink `_model_handoff_view` in `ml/ollama_revit_sidecar.py` to candidate summaries without nested Revit geometry or projection payloads
+- [X] T033 [US2] Implement candidate lookup by `source_id` in `ml/ollama_revit_sidecar.py`
+- [X] T034 [US2] Implement deterministic action-parameter hydration from compact candidates in `ml/ollama_revit_sidecar.py`
+- [X] T035 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_wall_candidate` to `create_wall` after valid model decision response
+- [X] T036 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_floor_candidate` to `create_floor` after valid model decision response
+- [X] T037 [US2] Ensure `ml/ollama_revit_sidecar.py` maps `strong_ceiling_candidate` to `create_ceiling` after valid model decision response
+- [X] T038 [US2] Remove or disable model-free deterministic fallback plan saving from `ml/ollama_revit_sidecar.py`
+- [X] T039 [US2] Make `/health` in `ml/ollama_revit_sidecar.py` report planning readiness from Ollama connectivity and configured-model availability, and return visible model-unavailable or model-invalid errors when planning is not ready
+- [X] T040 [US2] Ensure `ml/ollama_revit_sidecar.py` validates unknown source IDs and unknown actions before returning final plans
+- [X] T041 [US2] Ensure `ml/ollama_revit_sidecar.py` writes `*_ai_revit_action_plan.json` from `/ai/plan-file` only after model response and hydration validation succeed
+- [X] T042 [US2] Run `/ai/plan-file` against `.tmp/mode_runs/conferenceRoom_1/conferenceRoom_1/integration run/conferenceRoom_1_ai_revit_review.json` and verify `schema_version`, `artifact_type`, 4 `create_wall`, 1 `create_floor`, and 1 `create_ceiling`
+- [X] T043 [US2] Update `ml/README.md` with required Ollama behavior, decision-only output, hydration, expected action counts, and no-model/no-plan failure behavior
 
 **Checkpoint**: User Story 2 is independently testable through sidecar-authored `*_ai_revit_action_plan.json`.
 
@@ -108,18 +108,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T044 [US3] Add dry-run preview test that `review` actions are not projected in `tests/ml/test_revit_execution_preview.py`
-- [ ] T045 [US3] Add dry-run preview test that `ignore` actions are preserved without geometry creation in `tests/ml/test_revit_execution_preview.py`
-- [ ] T046 [US3] Add dry-run preview test that inferred geometry disabled by policy is rejected in `tests/ml/test_revit_execution_preview.py`
-- [ ] T047 [US3] Add dry-run preview test that merge candidates are warning-only in v1 in `tests/ml/test_revit_execution_preview.py`
+- [X] T044 [US3] Add dry-run preview test that `review` actions are not projected in `tests/ml/test_revit_execution_preview.py`
+- [X] T045 [US3] Add dry-run preview test that `ignore` actions are preserved without geometry creation in `tests/ml/test_revit_execution_preview.py`
+- [X] T046 [US3] Add dry-run preview test that inferred geometry disabled by policy is rejected in `tests/ml/test_revit_execution_preview.py`
+- [X] T047 [US3] Add dry-run preview test that merge candidates are warning-only in v1 in `tests/ml/test_revit_execution_preview.py`
 
 ### Implementation for User Story 3
 
-- [ ] T048 [US3] Implement review/ignore preservation in `execution/revit_execution_preview.py`
-- [ ] T049 [US3] Implement rejection for create actions whose `rule_status` is tiny, disabled, low-confidence, or unsupported in `execution/revit_execution_preview.py`
-- [ ] T050 [US3] Implement inferred-span policy checks in `execution/revit_execution_preview.py`
-- [ ] T051 [US3] Add warning output for merge candidates that are not executable in v1 in `execution/revit_execution_preview.py`
-- [ ] T052 [US3] Update `specs/013-ai-revit-reconstruction/contracts/revit-execution-preview-contract.md` with fragment/merge rejection behavior
+- [X] T048 [US3] Implement review/ignore preservation in `execution/revit_execution_preview.py`
+- [X] T049 [US3] Implement rejection for create actions whose `rule_status` is tiny, disabled, low-confidence, or unsupported in `execution/revit_execution_preview.py`
+- [X] T050 [US3] Implement inferred-span policy checks in `execution/revit_execution_preview.py`
+- [X] T051 [US3] Add warning output for merge candidates that are not executable in v1 in `execution/revit_execution_preview.py`
+- [X] T052 [US3] Update `specs/013-ai-revit-reconstruction/contracts/revit-execution-preview-contract.md` with fragment/merge rejection behavior
 
 **Checkpoint**: User Story 3 is independently testable through dry-run preview with no Revit dependency.
 
@@ -133,30 +133,30 @@
 
 ### Tests for User Story 4
 
-- [ ] T053 [US4] Add dry-run projection test for wall centerline base-plane projection in `tests/ml/test_revit_execution_preview.py`
-- [ ] T054 [US4] Add dry-run projection test for floor horizontal profile projection in `tests/ml/test_revit_execution_preview.py`
-- [ ] T055 [US4] Add dry-run projection test for ceiling horizontal profile projection in `tests/ml/test_revit_execution_preview.py`
-- [ ] T056 [P] [US4] Add action-plan correction and manual Revit smoke validation notes in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
+- [X] T053 [US4] Add dry-run projection test for wall centerline base-plane projection in `tests/ml/test_revit_execution_preview.py`
+- [X] T054 [US4] Add dry-run projection test for floor horizontal profile projection in `tests/ml/test_revit_execution_preview.py`
+- [X] T055 [US4] Add dry-run projection test for ceiling horizontal profile projection in `tests/ml/test_revit_execution_preview.py`
+- [X] T056 [P] [US4] Add action-plan correction and manual Revit smoke validation notes in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
 
 ### Implementation for User Story 4
 
-- [ ] T057 [US4] Implement CLI entry point for `execution/revit_execution_preview.py` that accepts `--action-plan` and optional `--output`
-- [ ] T058 [US4] Implement wall centerline projection in `execution/revit_execution_preview.py`
-- [ ] T059 [US4] Implement floor profile projection in `execution/revit_execution_preview.py`
-- [ ] T060 [US4] Implement ceiling profile projection in `execution/revit_execution_preview.py`
-- [ ] T061 [US4] Write `*_revit_execution_preview.json` with counts, projected actions, review actions, ignored actions, rejections, and warnings in `execution/revit_execution_preview.py`
-- [ ] T062 [US4] Create or update Revit add-in startup class `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/App.cs` to add Scan-to-BIM action-plan buttons
-- [ ] T063 [US4] Add `LoadAiPlanCommand : IExternalCommand` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/LoadAiPlanCommand.cs`
-- [ ] T064 [US4] Add `CreateFromAiPlanCommand : IExternalCommand` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
-- [ ] T065 [US4] Add action-plan parsing models in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/AiRevitActionPlanModels.cs`
-- [ ] T066 [US4] Add Revit execution validation service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitActionPlanValidator.cs`
-- [ ] T067 [US4] Add Revit geometry projection service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitProjectionService.cs`
-- [ ] T068 [US4] Add native element creation service for walls/floors/ceilings in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitElementCreationService.cs`
-- [ ] T069 [US4] Add source metadata writing helper that persists segment IDs, candidate IDs, and action IDs in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitSourceMetadataService.cs`
-- [ ] T070 [US4] Add execution-result writer for `*_revit_execution_result.json` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionResultWriter.cs`
-- [ ] T071 [US4] Add deterministic level/type/thickness/review/ignore correction and revised-plan persistence service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitActionPlanRevisionService.cs`
-- [ ] T072 [US4] Create `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/BIMIntelligenceConsole.Tests.csproj` and add revision service tests for saved corrections, preserved IDs, and rejection of unsaved UI state in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitActionPlanRevisionServiceTests.cs`
-- [ ] T073 [US4] Add the revision test project to and build `D:/ITI/Revit API/project/BIMIntelligenceConsole.sln`
+- [X] T057 [US4] Implement CLI entry point for `execution/revit_execution_preview.py` that accepts `--action-plan` and optional `--output`
+- [X] T058 [US4] Implement wall centerline projection in `execution/revit_execution_preview.py`
+- [X] T059 [US4] Implement floor profile projection in `execution/revit_execution_preview.py`
+- [X] T060 [US4] Implement ceiling profile projection in `execution/revit_execution_preview.py`
+- [X] T061 [US4] Write `*_revit_execution_preview.json` with counts, projected actions, review actions, ignored actions, rejections, and warnings in `execution/revit_execution_preview.py`
+- [X] T062 [US4] Create or update Revit add-in startup class `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/App.cs` to add Scan-to-BIM action-plan buttons
+- [X] T063 [US4] Add `LoadAiPlanCommand : IExternalCommand` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/LoadAiPlanCommand.cs`
+- [X] T064 [US4] Add `CreateFromAiPlanCommand : IExternalCommand` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
+- [X] T065 [US4] Add action-plan parsing models in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/AiRevitActionPlanModels.cs`
+- [X] T066 [US4] Add Revit execution validation service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitActionPlanValidator.cs`
+- [X] T067 [US4] Add Revit geometry projection service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitProjectionService.cs`
+- [X] T068 [US4] Add native element creation service for walls/floors/ceilings in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitElementCreationService.cs`
+- [X] T069 [US4] Add source metadata writing helper that persists segment IDs, candidate IDs, and action IDs in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitSourceMetadataService.cs`
+- [X] T070 [US4] Add execution-result writer for `*_revit_execution_result.json` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionResultWriter.cs`
+- [X] T071 [US4] Add deterministic level/type/thickness/review/ignore correction and revised-plan persistence service in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitActionPlanRevisionService.cs`
+- [X] T072 [US4] Create `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/BIMIntelligenceConsole.Tests.csproj` and add revision service tests for saved corrections, preserved IDs, and rejection of unsaved UI state in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitActionPlanRevisionServiceTests.cs`
+- [X] T073 [US4] Add the revision test project to and build `D:/ITI/Revit API/project/BIMIntelligenceConsole.sln`
 - [ ] T074 [US4] Manually smoke test load/preview/correct/save/confirm/cancel behavior in Revit and record result in `specs/013-ai-revit-reconstruction/quickstart.md`
 
 **Checkpoint**: User Story 4 completes the first native Revit creation path.
@@ -167,16 +167,16 @@
 
 **Purpose**: Documentation, validation, and cleanup across the full feature.
 
-- [ ] T075 [P] Reconcile final implemented behavior in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, replacing the preliminary contract intent from T012
-- [ ] T076 [P] Update `ml/README.md` with final action-plan and preview commands
-- [ ] T077 [P] Update `specs/013-ai-revit-reconstruction/quickstart.md` with asserted under-5-minute planning and under-10-second preview smoke gates
-- [ ] T078 Run `python -m py_compile .\ml\ollama_revit_sidecar.py .\execution\revit_execution_preview.py`
-- [ ] T079 Run `python -m pytest .\tests\ml\test_ollama_revit_sidecar.py .\tests\ml\test_revit_execution_preview.py`
-- [ ] T080 Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj`
-- [ ] T081 Run action-plan and fallback-handoff smoke plus dry-run preview for `conferenceRoom_1`, asserting planning completes under 5 minutes and preview completes under 10 seconds using `specs/013-ai-revit-reconstruction/quickstart.md`
-- [ ] T082 Confirm `.tmp/` generated action-plan, preview, and result artifacts are not staged in git
-- [ ] T083 Review `specs/013-ai-revit-reconstruction/contracts/` against implemented JSON output and update mismatches
-- [ ] T084 Confirm `*_ai_revit_action_plan.json`, `*_revit_execution_preview.json`, and `*_revit_execution_result.json` all include `schema_version` and `artifact_type` in `specs/013-ai-revit-reconstruction/contracts/`
+- [X] T075 [P] Reconcile final implemented behavior in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, replacing the preliminary contract intent from T012
+- [X] T076 [P] Update `ml/README.md` with final action-plan and preview commands
+- [X] T077 [P] Update `specs/013-ai-revit-reconstruction/quickstart.md` with asserted under-5-minute planning and under-10-second preview smoke gates
+- [X] T078 Run `python -m py_compile .\ml\ollama_revit_sidecar.py .\execution\revit_execution_preview.py`
+- [X] T079 Run `python -m pytest .\tests\ml\test_ollama_revit_sidecar.py .\tests\ml\test_revit_execution_preview.py`
+- [X] T080 Run `dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj`
+- [X] T081 Run action-plan and fallback-handoff smoke plus dry-run preview for `conferenceRoom_1`, asserting planning completes under 5 minutes and preview completes under 10 seconds using `specs/013-ai-revit-reconstruction/quickstart.md`
+- [X] T082 Confirm `.tmp/` generated action-plan, preview, and result artifacts are not staged in git
+- [X] T083 Review `specs/013-ai-revit-reconstruction/contracts/` against implemented JSON output and update mismatches
+- [X] T084 Confirm `*_ai_revit_action_plan.json`, `*_revit_execution_preview.json`, and `*_revit_execution_result.json` all include `schema_version` and `artifact_type` in `specs/013-ai-revit-reconstruction/contracts/`
 
 ---
 

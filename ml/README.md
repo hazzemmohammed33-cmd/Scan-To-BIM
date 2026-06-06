@@ -42,8 +42,10 @@ Current implementation note:
 
 `ollama_revit_sidecar.py` is the local action-planning bridge for the compact
 `*_ai_revit_review.json` artifact emitted by the integrated pipeline. It does
-not create Revit elements. It asks a local Ollama model for a bounded action
-plan, then revalidates the returned actions and source IDs before responding.
+not create Revit elements. It asks a local Ollama model for compact action
+decisions, validates them, and hydrates trusted Revit parameters from the
+deterministic handoff. If Ollama is unavailable or returns invalid JSON, no
+trusted action plan is saved; the compact review handoff remains available.
 
 Default model:
 
@@ -53,6 +55,7 @@ Environment overrides:
 
 - `OLLAMA_URL` (default `http://127.0.0.1:11434`)
 - `OLLAMA_REVIT_MODEL` (default `qwen3:8b`)
+- `OLLAMA_TIMEOUT_SECONDS` (default `300`)
 
 Start Ollama and pull the model:
 
@@ -78,6 +81,26 @@ Primary endpoint:
 POST /ai/plan-from-compact
 ```
 
+File-saving endpoint:
+
+```text
+POST /ai/plan-file
+```
+
+Body:
+
+```json
+{
+  "input_path": "D:/path/to/room_ai_revit_review.json"
+}
+```
+
+If `output_path` is omitted, the sidecar writes beside the input using:
+
+```text
+*_ai_revit_action_plan.json
+```
+
 Send the full contents of an integrated run's compact handoff, for example:
 
 ```text
@@ -88,22 +111,50 @@ The response schema is:
 
 ```json
 {
+  "schema_version": "1.0",
+  "artifact_type": "ai_revit_action_plan",
   "message_to_user": "Review summary",
   "needs_user_confirmation": true,
   "actions": [
     {
+      "action_id": "action_0001",
       "action": "create_wall",
       "source_ids": ["segment_000001"],
       "confidence": 0.95,
       "reason": "Full-height wall candidate.",
-      "parameters": {}
+      "parameters": {
+        "candidate_id": "revit_segment_000001",
+        "revit": {},
+        "geometry_for_revit": {},
+        "projection": {}
+      }
     }
   ]
 }
 ```
 
-The sidecar rejects malformed model output, unknown actions, unknown source IDs,
-or any plan with `needs_user_confirmation: false`.
+The sidecar rejects unknown actions, unknown source IDs, model-authored nested
+parameters, or any decision plan with `needs_user_confirmation: false`.
+Unavailable, empty, truncated, or malformed model output returns a visible
+error and saves no `*_ai_revit_action_plan.json`.
+
+Strong candidate handling is deterministic in the bridge: `strong_wall_candidate`
+becomes `create_wall`, `strong_floor_candidate` becomes `create_floor`, and
+`strong_ceiling_candidate` becomes `create_ceiling`. The local model still helps
+with review/ignore recommendations and user-facing explanation, but the bridge
+does not let model conservatism suppress strong v1 creation candidates.
+
+Create actions include a deterministic `projection` policy in `parameters`.
+Generate a no-Revit preview with:
+
+```powershell
+conda run -n scan2bim python .\execution\revit_execution_preview.py `
+  --action-plan "D:\path\room_ai_revit_action_plan.json"
+```
+
+This writes `*_revit_execution_preview.json`. The Revit add-in in
+`D:\ITI\Revit API\project` adds **Load AI Plan** and **Create from AI Plan**
+commands for validation, explicit confirmation, and native element creation.
 
 ## Scan-quality preflight
 

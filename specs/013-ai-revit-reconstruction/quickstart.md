@@ -78,8 +78,7 @@ For the current `conferenceRoom_1` smoke input, expected action counts are:
 4 create_wall
 1 create_floor
 1 create_ceiling
-1 review
-1 ignore
+review/ignore counts depend on the valid local-model decisions
 ```
 
 ## 5. Inspect The Action Plan
@@ -117,15 +116,19 @@ if ($timer.Elapsed.TotalMinutes -ge 5) { throw "Planning exceeded 5 minutes" }
 For a single-room demo, the handoff-to-reviewed-action-plan flow should remain
 under 5 minutes.
 
-## 6. Planned Dry-Run Preview
+## 6. Generate A Dry-Run Preview
 
-The next implementation slice should add a deterministic preview command that reads:
+Run:
 
-```text
-*_ai_revit_action_plan.json
+```powershell
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+conda run -n scan2bim python .\execution\revit_execution_preview.py `
+  --action-plan $planPath
+$timer.Stop()
+if ($timer.Elapsed.TotalSeconds -ge 10) { throw "Preview exceeded 10 seconds" }
 ```
 
-and writes:
+This writes:
 
 ```text
 *_revit_execution_preview.json
@@ -143,19 +146,19 @@ rejections
 
 No Revit document should be modified during preview.
 
-The preview smoke must assert elapsed time is below 10 seconds for tens of v1
-create actions on the target workstation.
+The command exits before writing when the action-plan envelope is invalid.
+Individual invalid actions are recorded in `rejections`.
 
-## 7. Planned Revit Add-In Flow
+## 7. Revit Add-In Flow
 
-Use the existing Revit add-in pattern:
+The add-in workspace implements:
 
 ```text
 App : IExternalApplication
   creates ribbon / dockable panel
 
 LoadAiPlanCommand : IExternalCommand
-  loads action plan and preview
+  loads and validates the action plan
 
 CreateFromAiPlanCommand : IExternalCommand
   validates, confirms, projects, and creates native elements
@@ -167,16 +170,28 @@ Execution sequence:
 open Revit
 click Scan to BIM / Load AI Plan
 select *_ai_revit_action_plan.json
-review preview counts and projected geometry
+review validated create/review/ignore counts
 confirm
 create native walls/floors/ceilings
 write *_revit_execution_result.json
 ```
 
+Build and test outside Revit:
+
+```powershell
+dotnet build "D:\ITI\Revit API\project\BIMIntelligenceConsole.sln"
+dotnet test "D:\ITI\Revit API\project\src\BIMIntelligenceConsole.Tests\BIMIntelligenceConsole.Tests.csproj"
+```
+
+Manual Revit smoke status on June 6, 2026: pending an interactive Revit session.
+The automated build and revision-service tests pass; do not treat load, cancel,
+confirmation, or native creation as manually verified until that session runs.
+
 ## 8. Validation Commands
 
 ```powershell
-python -m py_compile .\ml\ollama_revit_sidecar.py
+conda run -n scan2bim python -m py_compile .\ml\ollama_revit_sidecar.py .\execution\revit_execution_preview.py
+conda run -n scan2bim python -m pytest .\tests\ml\test_ollama_revit_sidecar.py .\tests\ml\test_revit_execution_preview.py
 dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter BimExportStageTests
 ```
 

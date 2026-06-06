@@ -4,6 +4,7 @@ using PointCloudEngine.Features;
 using PointCloudEngine.IO;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
+using System.Text.Json;
 using Xunit;
 
 namespace PointCloudPipeline.Tests.Pipeline;
@@ -140,7 +141,128 @@ public sealed class BimExportStageTests
             entry.Warnings.Contains("promoted_from_ceiling_candidate"));
     }
 
-    private static PipelineContext CreateContext(string? outputDirectory = null, ExportMode exportMode = ExportMode.Ifc)
+    [Fact]
+    public void AiRevitReview_EmitsProjectContextAndExecutableCandidateFields()
+    {
+        string outputDirectory = CreateTempDirectory();
+        string contextPath = WriteProjectContext(
+            outputDirectory,
+            wallType: "Interior Partition",
+            wallCreate: true,
+            wallThickness: 0.15f);
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit,
+                contextPath);
+            context.SegmentFeatures = new[] { WallFeature(21) };
+            context.SegmentClassifications = new[]
+            {
+                Classification(21, SegmentLabel.Wall, 0.96f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement root = document.RootElement;
+            JsonElement candidate = root.GetProperty("candidates")[0];
+            Assert.Equal("Level 2", candidate.GetProperty("revit").GetProperty("level").GetString());
+            Assert.Equal(
+                "Interior Partition",
+                candidate.GetProperty("revit").GetProperty("target_type").GetString());
+            Assert.Equal(
+                0.15,
+                candidate.GetProperty("geometry_for_revit").GetProperty("thickness_m").GetDouble(),
+                3);
+            Assert.Equal("segment_000021", candidate.GetProperty("source_ids")[0].GetString());
+            Assert.Equal("strong_wall_candidate", candidate.GetProperty("rule_status").GetString());
+            Assert.True(candidate.GetProperty("confidence").GetDouble() > 0.9);
+            Assert.Equal(
+                "wall_centerline_from_box",
+                candidate.GetProperty("geometry_for_revit").GetProperty("kind").GetString());
+            Assert.Equal(
+                "Context Test",
+                root.GetProperty("project_context").GetProperty("project_name").GetString());
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AiRevitReview_KeepsDisabledAndThresholdFailedCandidatesForReview()
+    {
+        string outputDirectory = CreateTempDirectory();
+        string contextPath = WriteProjectContext(
+            outputDirectory,
+            wallType: "Disabled Wall",
+            wallCreate: false,
+            wallThickness: 0.2f);
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit,
+                contextPath);
+            context.SegmentFeatures = new[] { WallFeature(22), WallFeature(23) };
+            context.SegmentClassifications = new[]
+            {
+                Classification(22, SegmentLabel.Wall, 0.96f),
+                Classification(23, SegmentLabel.Wall, 0.60f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement candidates = document.RootElement.GetProperty("candidates");
+            Assert.Equal(2, candidates.GetArrayLength());
+            Assert.All(
+                candidates.EnumerateArray(),
+                candidate => Assert.Equal(
+                    "review_category_disabled_by_project_context",
+                    candidate.GetProperty("rule_status").GetString()));
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AiRevitReview_SameHandoffChangesWithProjectContext()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            JsonElement first = ExportWallCandidate(
+                outputDirectory,
+                WriteProjectContext(outputDirectory, "Type A", true, 0.1f),
+                "first.json");
+            JsonElement second = ExportWallCandidate(
+                outputDirectory,
+                WriteProjectContext(outputDirectory, "Type B", true, 0.3f),
+                "second.json");
+
+            Assert.Equal("Type A", first.GetProperty("revit").GetProperty("target_type").GetString());
+            Assert.Equal("Type B", second.GetProperty("revit").GetProperty("target_type").GetString());
+            Assert.NotEqual(
+                first.GetProperty("geometry_for_revit").GetProperty("thickness_m").GetDouble(),
+                second.GetProperty("geometry_for_revit").GetProperty("thickness_m").GetDouble());
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    private static PipelineContext CreateContext(
+        string? outputDirectory = null,
+        ExportMode exportMode = ExportMode.Ifc,
+        string? projectContextPath = null)
     {
         return new PipelineContext(
             new PipelineConfig
@@ -153,11 +275,81 @@ public sealed class BimExportStageTests
                 },
                 BimExport = new BimExportConfig
                 {
-                    FinalExportMinConfidence = 0.85f
+                    FinalExportMinConfidence = 0.85f,
+                    ProjectContextPath = projectContextPath ?? Path.Combine("config", "project_context.json")
                 },
                 ExportMode = exportMode
             },
             new ConsolePipelineLogger());
+    }
+
+    private static JsonElement ExportWallCandidate(
+        string outputDirectory,
+        string contextPath,
+        string artifactName)
+    {
+        PipelineContext context = CreateContext(outputDirectory, ExportMode.Revit, contextPath);
+        context.SegmentFeatures = new[] { WallFeature(24) };
+        context.SegmentClassifications = new[]
+        {
+            Classification(24, SegmentLabel.Wall, 0.96f)
+        };
+        context.AiRevitReviewPath = Path.Combine(outputDirectory, artifactName);
+        new BimExportStage().Execute(context);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(context.AiRevitReviewPath));
+        return document.RootElement.GetProperty("candidates")[0].Clone();
+    }
+
+    private static string WriteProjectContext(
+        string outputDirectory,
+        string wallType,
+        bool wallCreate,
+        float wallThickness)
+    {
+        string path = Path.Combine(outputDirectory, $"context-{Guid.NewGuid():N}.json");
+        File.WriteAllText(
+            path,
+            $$"""
+            {
+              "project_name": "Context Test",
+              "units": "meters",
+              "target_tool": "Revit",
+              "levels": [
+                { "name": "Level 1", "elevation_m": 0.0 },
+                { "name": "Level 2", "elevation_m": 3.2 }
+              ],
+              "default_level": "Level 2",
+              "category_rules": {
+                "Wall": {
+                  "create": {{wallCreate.ToString().ToLowerInvariant()}},
+                  "min_height_m": 1.8,
+                  "min_length_m": 0.8,
+                  "max_thickness_m": 0.4,
+                  "default_revit_type": "{{wallType}}",
+                  "default_thickness_m": {{wallThickness.ToString(System.Globalization.CultureInfo.InvariantCulture)}}
+                }
+              },
+              "ai_policy": {
+                "ask_before_drawing": true
+              },
+              "coordinates": {
+                "coordinate_system": "local_survey_origin",
+                "local_to_project": "identity",
+                "source": "project_transform_pending",
+                "allow_local_placement_for_demo": true
+              }
+            }
+            """);
+        return path;
+    }
+
+    private static string CreateTempDirectory()
+    {
+        string path = Path.Combine(
+            Path.GetTempPath(),
+            "scan-to-bim-ai-revit-context-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
     }
 
     private static SegmentFeatures Feature(int index) =>

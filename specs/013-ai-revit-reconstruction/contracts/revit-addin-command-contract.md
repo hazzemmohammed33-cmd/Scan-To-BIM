@@ -136,3 +136,28 @@ During transaction:
 
 - unsupported individual create actions may be skipped and recorded
 - critical failures should roll back the transaction and return `Result.Failed`
+
+Execution result shape:
+
+```json
+{
+  "schema_version": "1.0",
+  "artifact_type": "revit_execution_result",
+  "source_action_plan": "room_ai_revit_action_plan.json",
+  "confirmed_by_user": true,
+  "created_elements": [],
+  "skipped_actions": [],
+  "failed_actions": [],
+  "warnings": []
+}
+```
+
+## Manual Smoke Checklist
+
+1. Load a valid saved action plan and verify create/review/ignore counts.
+2. Save a supported level/type/thickness or review/ignore correction.
+3. Reload the revised plan and verify source, candidate, and action IDs persist.
+4. Cancel confirmation and verify no elements or result artifact are created.
+5. Confirm creation and verify native elements plus source metadata.
+6. Verify `*_revit_execution_result.json` includes `schema_version` and
+   `artifact_type`.

@@ -14,4 +14,5 @@ uvicorn[standard]==0.29.0
 #The [standard] part installs extra performance and convenience dependencies, such as faster event loops, WebSocket support, and auto-reload helpers.
 
 pydantic==2.6.4
+pytest==8.2.2
 #Pydantic. Used for data validation and parsing. FastAPI uses it heavily to check request bodies, query parameters, and response models.

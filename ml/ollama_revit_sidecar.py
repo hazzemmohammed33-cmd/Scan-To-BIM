@@ -1,29 +1,28 @@
 """
 Local Ollama bridge for AI-assisted Revit action planning.
 
-Run from the repository root:
-
-    python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port 8765
-
-The sidecar consumes the compact *_ai_revit_review.json artifact emitted by the
-integrated pipeline. It never creates Revit elements; it only returns a bounded
-and revalidated action plan for the deterministic Revit layer to confirm/execute.
+The model returns decisions only. This module validates those decisions, then
+hydrates trusted Revit parameters from the deterministic compact handoff.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+from typing import Any, Literal
 import urllib.error
 import urllib.request
-from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:8b"
+DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
+SCHEMA_VERSION = "1.0"
+ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 ALLOWED_ACTIONS = {
     "create_wall",
     "create_floor",
@@ -32,9 +31,51 @@ ALLOWED_ACTIONS = {
     "ignore",
     "review",
 }
+CREATE_ACTION_BY_RULE = {
+    "strong_wall_candidate": "create_wall",
+    "strong_floor_candidate": "create_floor",
+    "strong_ceiling_candidate": "create_ceiling",
+}
+CATEGORY_BY_CREATE_ACTION = {
+    "create_wall": "Wall",
+    "create_floor": "Floor",
+    "create_ceiling": "Ceiling",
+}
+
+
+class AiActionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal[
+        "create_wall",
+        "create_floor",
+        "create_ceiling",
+        "merge_wall_fragments",
+        "ignore",
+        "review",
+    ]
+    source_ids: list[str] = Field(min_length=1)
+    confidence: float = Field(ge=0.0, le=1.0)
+    reason: str = Field(min_length=1)
+
+    @field_validator("source_ids")
+    @classmethod
+    def source_ids_must_be_non_blank(cls, value: list[str]) -> list[str]:
+        if any(not source_id.strip() for source_id in value):
+            raise ValueError("source_ids cannot contain blanks")
+        return list(dict.fromkeys(value))
+
+
+class AiDecisionPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message_to_user: str = Field(min_length=1)
+    needs_user_confirmation: Literal[True] = True
+    actions: list[AiActionDecision] = Field(default_factory=list)
 
 
 class RevitAction(BaseModel):
+    action_id: str = Field(min_length=1)
     action: Literal[
         "create_wall",
         "create_floor",
@@ -48,143 +89,370 @@ class RevitAction(BaseModel):
     reason: str = Field(min_length=1)
     parameters: dict[str, Any] = Field(default_factory=dict)
 
-    @field_validator("source_ids")
-    @classmethod
-    def source_ids_must_be_non_blank(cls, value: list[str]) -> list[str]:
-        if any(not source_id.strip() for source_id in value):
-            raise ValueError("source_ids cannot contain blanks")
-        return value
-
 
 class RevitActionPlan(BaseModel):
+    schema_version: str = SCHEMA_VERSION
+    artifact_type: Literal["ai_revit_action_plan"] = ACTION_PLAN_ARTIFACT_TYPE
     message_to_user: str = Field(min_length=1)
     needs_user_confirmation: Literal[True] = True
     actions: list[RevitAction] = Field(default_factory=list)
+    coordinate_status: dict[str, Any] = Field(default_factory=dict)
+
+
+class PlanFromFileRequest(BaseModel):
+    input_path: str = Field(min_length=1)
+    output_path: str | None = None
+
+
+class PlanFromFileResponse(BaseModel):
+    output_path: str
+    plan: RevitActionPlan
 
 
 app = FastAPI(title="Ollama Revit AI bridge")
 
 
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"sidecar": "ok", "health": "/health", "docs": "/docs"}
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
-    model = _ollama_model()
-    try:
-        version = _ollama_request("/api/version", {})
-    except RuntimeError as exc:
-        return {
-            "sidecar": "ok",
-            "ollama": "unavailable",
-            "model": model,
-            "error": str(exc),
-        }
-
-    return {
-        "sidecar": "ok",
-        "ollama": "ok",
-        "model": model,
-        "ollama_version": version.get("version"),
-    }
+    return _planning_readiness()
 
 
 @app.post("/ai/plan-from-compact", response_model=RevitActionPlan)
 def plan_from_compact(compact_handoff: dict[str, Any]) -> RevitActionPlan:
     _validate_compact_handoff(compact_handoff)
-    source_ids, candidate_source_ids = _known_source_ids(compact_handoff)
-    plan = _request_ollama_plan(compact_handoff)
-    _normalize_candidate_ids(plan, candidate_source_ids)
-    _deduplicate_action_groups(plan)
-    _validate_plan_against_handoff(plan, source_ids)
-    return plan
+    readiness = _planning_readiness()
+    if readiness["status"] != "ok":
+        raise HTTPException(
+            status_code=503,
+            detail=f"AI Revit planning is not ready: {readiness['detail']}",
+        )
+
+    decisions = _request_ollama_decisions(compact_handoff)
+    return _hydrate_action_plan(decisions, compact_handoff)
+
+
+@app.post("/ai/plan-file", response_model=PlanFromFileResponse)
+def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
+    input_path = Path(request.input_path)
+    compact_handoff = _read_compact_handoff(input_path)
+    plan = plan_from_compact(compact_handoff)
+    output_path = (
+        Path(request.output_path)
+        if request.output_path
+        else _default_action_plan_path(input_path)
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(plan.model_dump(mode="json"), indent=2),
+        encoding="utf-8",
+    )
+    return PlanFromFileResponse(output_path=str(output_path), plan=plan)
 
 
 @app.post("/ai/plan-from-handoff", response_model=RevitActionPlan)
 def plan_from_handoff(handoff: dict[str, Any]) -> RevitActionPlan:
-    artifact_type = handoff.get("artifact_type")
-    if artifact_type == "ai_revit_review_handoff":
+    if handoff.get("artifact_type") == "ai_revit_review_handoff":
         return plan_from_compact(handoff)
-
     raise HTTPException(
         status_code=400,
-        detail=(
-            "This endpoint currently requires the compact *_ai_revit_review.json "
-            "artifact. Run the integrated pipeline first, then call "
-            "/ai/plan-from-compact."
-        ),
+        detail="Expected the compact *_ai_revit_review.json artifact.",
     )
 
 
-def _request_ollama_plan(compact_handoff: dict[str, Any]) -> RevitActionPlan:
-    model_handoff = _model_handoff_view(compact_handoff)
+def _planning_readiness() -> dict[str, Any]:
+    model = _ollama_model()
+    result: dict[str, Any] = {
+        "status": "not_ready",
+        "sidecar_live": True,
+        "ollama_reachable": False,
+        "configured_model": model,
+        "model_available": False,
+        "detail": "",
+    }
+    try:
+        version = _ollama_request("/api/version", {})
+        tags = _ollama_request("/api/tags", {})
+    except RuntimeError as exc:
+        result["detail"] = str(exc)
+        return result
+
+    result["ollama_reachable"] = True
+    result["ollama_version"] = version.get("version")
+    available_names = {
+        entry.get("name")
+        for entry in tags.get("models", [])
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+    }
+    result["model_available"] = model in available_names
+    if not result["model_available"]:
+        result["detail"] = f"Configured model '{model}' is not installed."
+        return result
+
+    result["status"] = "ok"
+    result["detail"] = "Ollama and configured model are ready."
+    return result
+
+
+def _request_ollama_decisions(compact_handoff: dict[str, Any]) -> AiDecisionPlan:
+    payload = _ollama_plan_payload(compact_handoff)
+    try:
+        response = _ollama_request("/api/chat", payload)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Ollama planning request failed: {_compact_error(exc)}",
+        ) from exc
+
+    content = response.get("message", {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(status_code=502, detail="Ollama returned an empty decision plan.")
+
+    try:
+        decoded = json.loads(content)
+        return AiDecisionPlan.model_validate(decoded)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Ollama returned an invalid decision plan: {_compact_error(exc)}",
+        ) from exc
+
+
+def _ollama_plan_payload(compact_handoff: dict[str, Any]) -> dict[str, Any]:
     prompt = (
         "/no_think\n"
-        "You are planning Revit actions from a compact scan-to-BIM handoff. "
-        "Return only valid JSON matching the supplied schema. Use only the "
-        "allowed actions and only source_ids present in the handoff. Do not "
-        "invent geometry, levels, categories, family/type names, or source IDs. "
-        "Use raw segment IDs such as segment_000001 in source_ids, not candidate "
-        "IDs such as revit_segment_000001. "
-        "For rule_status strong_wall_candidate, prefer create_wall. "
-        "For strong_floor_candidate, prefer create_floor. "
-        "For strong_ceiling_candidate, prefer create_ceiling. "
-        "For tiny fragments, disabled categories, low confidence, or ambiguous "
-        "geometry, choose one of review or ignore, not both. "
-        "Do not repeat the same source_ids in multiple actions. "
-        "Write message_to_user as a short concrete summary of the recommended "
-        "wall, floor, ceiling, review, and ignore counts. "
-        "The only valid value for needs_user_confirmation is true."
+        "Return only JSON matching the supplied decision schema. Decide actions "
+        "using only source_ids in the handoff. Never emit parameters, Revit "
+        "metadata, geometry, centerlines, profiles, or projection instructions. "
+        "Use review or ignore for ambiguous, tiny, disabled, or low-confidence "
+        "candidates. needs_user_confirmation must be true."
     )
-    payload = {
+    return {
         "model": _ollama_model(),
         "stream": False,
         "think": False,
-        "format": RevitActionPlan.model_json_schema(),
-        "options": {
-            "temperature": 0,
-        },
+        "format": AiDecisionPlan.model_json_schema(),
+        "options": {"temperature": 0},
         "messages": [
             {"role": "system", "content": prompt},
             {
                 "role": "user",
-                "content": json.dumps(model_handoff, separators=(",", ":")),
+                "content": json.dumps(
+                    _model_handoff_view(compact_handoff),
+                    separators=(",", ":"),
+                ),
             },
         ],
     }
 
-    try:
-        response = _ollama_request("/api/chat", payload)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    content = response.get("message", {}).get("content")
-    if not isinstance(content, str) or not content.strip():
-        raise HTTPException(status_code=502, detail="Ollama returned an empty plan.")
+def _model_handoff_view(compact_handoff: dict[str, Any]) -> dict[str, Any]:
+    summaries: list[dict[str, Any]] = []
+    for candidate in compact_handoff.get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        inference = candidate.get("inference", {})
+        summaries.append(
+            {
+                "candidate_id": candidate.get("id"),
+                "source_ids": _candidate_sources(candidate),
+                "category": candidate.get("category"),
+                "rule_status": candidate.get("rule_status"),
+                "confidence": candidate.get("confidence"),
+                "has_executable_geometry": bool(candidate.get("geometry_for_revit")),
+                "has_inferred_geometry": (
+                    inference.get("has_inferred_geometry", False)
+                    if isinstance(inference, dict)
+                    else False
+                ),
+            }
+        )
+    return {
+        "artifact_type": compact_handoff.get("artifact_type"),
+        "run_id": compact_handoff.get("run_id"),
+        "allowed_actions": compact_handoff.get("allowed_actions", []),
+        "candidates": summaries,
+        "skipped_summary": compact_handoff.get("skipped_summary", {}),
+    }
 
-    try:
-        decoded = json.loads(content)
-        return RevitActionPlan.model_validate(decoded)
-    except (json.JSONDecodeError, ValidationError) as exc:
+
+def _hydrate_action_plan(
+    decisions: AiDecisionPlan,
+    compact_handoff: dict[str, Any],
+) -> RevitActionPlan:
+    candidates = [
+        candidate
+        for candidate in compact_handoff.get("candidates", [])
+        if isinstance(candidate, dict)
+    ]
+    candidate_by_source, candidate_id_sources = _candidate_lookup(candidates)
+    normalized = _normalize_decisions(decisions.actions, candidate_id_sources)
+    _validate_decision_sources(normalized, set(candidate_by_source))
+    final_decisions = _preserve_strong_candidates(normalized, candidates)
+    final_decisions = _resolve_source_conflicts(final_decisions)
+
+    actions: list[RevitAction] = []
+    for index, decision in enumerate(final_decisions, start=1):
+        candidate = candidate_by_source[decision.source_ids[0]]
+        parameters: dict[str, Any] = {}
+        if decision.action in CATEGORY_BY_CREATE_ACTION:
+            expected_category = CATEGORY_BY_CREATE_ACTION[decision.action]
+            if candidate.get("category") != expected_category:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        f"{decision.action} cannot hydrate source "
+                        f"{decision.source_ids[0]} as {candidate.get('category')}."
+                    ),
+                )
+            parameters = _execution_parameters(candidate, compact_handoff)
+
+        actions.append(
+            RevitAction(
+                action_id=f"action_{index:04d}",
+                action=decision.action,
+                source_ids=decision.source_ids,
+                confidence=decision.confidence,
+                reason=decision.reason,
+                parameters=parameters,
+            )
+        )
+
+    return RevitActionPlan(
+        message_to_user=_action_summary(actions),
+        needs_user_confirmation=True,
+        actions=actions,
+        coordinate_status=_copy_dict(compact_handoff.get("coordinate_status")),
+    )
+
+
+def _normalize_decisions(
+    decisions: list[AiActionDecision],
+    candidate_id_sources: dict[str, list[str]],
+) -> list[AiActionDecision]:
+    normalized: list[AiActionDecision] = []
+    for decision in decisions:
+        source_ids: list[str] = []
+        for source_id in decision.source_ids:
+            source_ids.extend(candidate_id_sources.get(source_id, [source_id]))
+        normalized.append(
+            decision.model_copy(update={"source_ids": list(dict.fromkeys(source_ids))})
+        )
+    return normalized
+
+
+def _preserve_strong_candidates(
+    decisions: list[AiActionDecision],
+    candidates: list[dict[str, Any]],
+) -> list[AiActionDecision]:
+    strong_source_ids: set[str] = set()
+    strong_decisions: list[AiActionDecision] = []
+    for candidate in candidates:
+        action = CREATE_ACTION_BY_RULE.get(str(candidate.get("rule_status", "")))
+        sources = _candidate_sources(candidate)
+        if action is None or not sources:
+            continue
+        strong_source_ids.update(sources)
+        strong_decisions.append(
+            AiActionDecision(
+                action=action,
+                source_ids=sources,
+                confidence=_bounded_confidence(candidate.get("confidence")),
+                reason=f"{candidate.get('rule_status')}: deterministic create candidate",
+            )
+        )
+
+    retained: list[AiActionDecision] = []
+    for decision in decisions:
+        if any(source_id in strong_source_ids for source_id in decision.source_ids):
+            continue
+        if decision.action in CATEGORY_BY_CREATE_ACTION:
+            retained.append(
+                decision.model_copy(
+                    update={
+                        "action": "review",
+                        "reason": (
+                            "Model create recommendation downgraded because the "
+                            f"candidate is not strong: {decision.reason}"
+                        ),
+                    }
+                )
+            )
+            continue
+        retained.append(decision)
+    return strong_decisions + retained
+
+
+def _resolve_source_conflicts(
+    decisions: list[AiActionDecision],
+) -> list[AiActionDecision]:
+    claimed: set[str] = set()
+    resolved: list[AiActionDecision] = []
+    for decision in sorted(
+        decisions,
+        key=lambda item: (-_action_priority(item.action), item.source_ids[0]),
+    ):
+        available = [source_id for source_id in decision.source_ids if source_id not in claimed]
+        if not available:
+            continue
+        claimed.update(available)
+        resolved.append(decision.model_copy(update={"source_ids": available}))
+    return resolved
+
+
+def _execution_parameters(
+    candidate: dict[str, Any],
+    compact_handoff: dict[str, Any],
+) -> dict[str, Any]:
+    category = candidate.get("category")
+    geometry = _copy_dict(candidate.get("geometry_for_revit"))
+    if not geometry:
         raise HTTPException(
             status_code=502,
-            detail=f"Ollama returned a malformed action plan: {exc}",
-        ) from exc
+            detail=f"Create candidate {candidate.get('id')} has no executable geometry.",
+        )
+    return {
+        "candidate_id": candidate.get("id"),
+        "category": category,
+        "rule_status": candidate.get("rule_status"),
+        "revit": _copy_dict(candidate.get("revit")),
+        "geometry_for_revit": geometry,
+        "projection": _projection_policy(category, geometry),
+        "inference": _copy_dict(candidate.get("inference")),
+        "coordinate_status": _copy_dict(compact_handoff.get("coordinate_status")),
+    }
+
+
+def _projection_policy(category: Any, geometry: dict[str, Any]) -> dict[str, Any]:
+    if category == "Wall":
+        return {
+            "mode": "project_centerline_to_wall_base_plane",
+            "status": "ready_for_revit_execution_projection",
+        }
+    if category in {"Floor", "Ceiling"}:
+        return {
+            "mode": "project_profile_to_horizontal_plane",
+            "plane_elevation_m": geometry.get("elevation_m"),
+            "status": "ready_for_revit_execution_projection",
+        }
+    raise HTTPException(status_code=502, detail=f"Unsupported create category: {category}")
 
 
 def _validate_compact_handoff(compact_handoff: dict[str, Any]) -> None:
-    artifact_type = compact_handoff.get("artifact_type")
-    if artifact_type != "ai_revit_review_handoff":
+    if compact_handoff.get("artifact_type") != "ai_revit_review_handoff":
         raise HTTPException(
             status_code=400,
             detail="Expected artifact_type 'ai_revit_review_handoff'.",
         )
-
-    candidates = compact_handoff.get("candidates")
-    if not isinstance(candidates, list):
+    if not isinstance(compact_handoff.get("candidates"), list):
         raise HTTPException(status_code=400, detail="Expected candidates array.")
-
     allowed_actions = compact_handoff.get("allowed_actions")
     if not isinstance(allowed_actions, list):
         raise HTTPException(status_code=400, detail="Expected allowed_actions array.")
-
     unknown_actions = sorted(set(allowed_actions) - ALLOWED_ACTIONS)
     if unknown_actions:
         raise HTTPException(
@@ -193,93 +461,64 @@ def _validate_compact_handoff(compact_handoff: dict[str, Any]) -> None:
         )
 
 
-def _model_handoff_view(compact_handoff: dict[str, Any]) -> dict[str, Any]:
-    candidates: list[dict[str, Any]] = []
-    valid_source_ids: list[str] = []
-    for candidate in compact_handoff.get("candidates", []):
-        if not isinstance(candidate, dict):
-            continue
-        candidate_source_ids = candidate.get("source_ids", [])
-        if isinstance(candidate_source_ids, list):
-            for source_id in candidate_source_ids:
-                if isinstance(source_id, str) and source_id.strip():
-                    valid_source_ids.append(source_id)
-        candidates.append(
-            {
-                "source_ids": candidate_source_ids,
-                "segment_id": candidate.get("segment_id"),
-                "category": candidate.get("category"),
-                "rule_status": candidate.get("rule_status"),
-                "confidence": candidate.get("confidence"),
-                "revit": candidate.get("revit", {}),
-                "geometry_for_revit": candidate.get("geometry_for_revit", {}),
-                "inference": candidate.get("inference", {}),
-            }
-        )
-
-    return {
-        "artifact_type": compact_handoff.get("artifact_type"),
-        "run_id": compact_handoff.get("run_id"),
-        "units": compact_handoff.get("units"),
-        "project_context": compact_handoff.get("project_context", {}),
-        "coordinate_status": compact_handoff.get("coordinate_status", {}),
-        "allowed_actions": compact_handoff.get("allowed_actions", []),
-        "valid_source_ids": sorted(set(valid_source_ids)),
-        "candidate_count": compact_handoff.get("candidate_count"),
-        "candidates": candidates,
-        "skipped_summary": compact_handoff.get("skipped_summary", {}),
-    }
-
-
-def _known_source_ids(compact_handoff: dict[str, Any]) -> tuple[set[str], dict[str, list[str]]]:
-    source_ids: set[str] = set()
-    candidate_source_ids: dict[str, list[str]] = {}
-    for candidate in compact_handoff.get("candidates", []):
-        if not isinstance(candidate, dict):
-            continue
+def _candidate_lookup(
+    candidates: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
+    by_source: dict[str, dict[str, Any]] = {}
+    by_candidate_id: dict[str, list[str]] = {}
+    for candidate in candidates:
+        sources = _candidate_sources(candidate)
+        for source_id in sources:
+            by_source[source_id] = candidate
         candidate_id = candidate.get("id")
-        candidate_sources: list[str] = []
-        for source_id in candidate.get("source_ids", []):
-            if isinstance(source_id, str) and source_id.strip():
-                source_ids.add(source_id)
-                candidate_sources.append(source_id)
-        segment_id = candidate.get("segment_id")
-        if isinstance(segment_id, str) and segment_id.strip():
-            source_ids.add(segment_id)
-            if segment_id not in candidate_sources:
-                candidate_sources.append(segment_id)
-        if isinstance(candidate_id, str) and candidate_id.strip() and candidate_sources:
-            candidate_source_ids[candidate_id] = candidate_sources
-    return source_ids, candidate_source_ids
+        if isinstance(candidate_id, str) and candidate_id.strip() and sources:
+            by_candidate_id[candidate_id] = sources
+    return by_source, by_candidate_id
 
 
-def _normalize_candidate_ids(
-    plan: RevitActionPlan,
-    candidate_source_ids: dict[str, list[str]],
+def _candidate_sources(candidate: dict[str, Any]) -> list[str]:
+    result = [
+        source_id
+        for source_id in candidate.get("source_ids", [])
+        if isinstance(source_id, str) and source_id.strip()
+    ]
+    segment_id = candidate.get("segment_id")
+    if isinstance(segment_id, str) and segment_id.strip() and segment_id not in result:
+        result.append(segment_id)
+    return result
+
+
+def _validate_decision_sources(
+    decisions: list[AiActionDecision],
+    known_source_ids: set[str],
 ) -> None:
-    for action in plan.actions:
-        normalized: list[str] = []
-        for source_id in action.source_ids:
-            if source_id in candidate_source_ids:
-                normalized.extend(candidate_source_ids[source_id])
-            else:
-                normalized.append(source_id)
-        action.source_ids = list(dict.fromkeys(normalized))
+    for decision in decisions:
+        unknown = sorted(set(decision.source_ids) - known_source_ids)
+        if unknown:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Ollama decision referenced unknown source_ids: {unknown}",
+            )
 
 
-def _deduplicate_action_groups(plan: RevitActionPlan) -> None:
-    by_source_group: dict[tuple[str, ...], RevitAction] = {}
-    for action in plan.actions:
-        key = tuple(sorted(action.source_ids))
-        if key not in by_source_group:
-            by_source_group[key] = action
-            continue
-
-        existing = by_source_group[key]
-        if _action_priority(action.action) > _action_priority(existing.action):
-            by_source_group[key] = action
-
-    plan.actions = list(by_source_group.values())
+def _action_summary(actions: list[RevitAction]) -> str:
+    counts: dict[str, int] = {}
+    for action in actions:
+        counts[action.action] = counts.get(action.action, 0) + 1
+    parts = [
+        f"{counts[name]} {label}"
+        for name, label in (
+            ("create_wall", "wall create"),
+            ("create_floor", "floor create"),
+            ("create_ceiling", "ceiling create"),
+            ("review", "review"),
+            ("ignore", "ignore"),
+            ("merge_wall_fragments", "merge warning"),
+        )
+        if counts.get(name)
+    ]
+    summary = ", ".join(parts) if parts else "no actions proposed"
+    return f"Prepared Revit action plan: {summary}. Confirm before drawing."
 
 
 def _action_priority(action: str) -> int:
@@ -293,23 +532,27 @@ def _action_priority(action: str) -> int:
     }.get(action, 0)
 
 
-def _validate_plan_against_handoff(plan: RevitActionPlan, source_ids: set[str]) -> None:
-    if not plan.needs_user_confirmation:
-        raise HTTPException(
-            status_code=502,
-            detail="Rejected AI plan because needs_user_confirmation was false.",
-        )
+def _read_compact_handoff(input_path: Path) -> dict[str, Any]:
+    if not input_path.exists() or not input_path.is_file():
+        raise HTTPException(status_code=400, detail=f"Input file not found: {input_path}")
+    try:
+        decoded = json.loads(input_path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail=f"Input JSON is invalid: {exc}") from exc
+    if not isinstance(decoded, dict):
+        raise HTTPException(status_code=400, detail="Input JSON must be an object.")
+    return decoded
 
-    for action in plan.actions:
-        unknown_source_ids = sorted(set(action.source_ids) - source_ids)
-        if unknown_source_ids:
-            raise HTTPException(
-                status_code=502,
-                detail=(
-                    "Rejected AI plan because it referenced unknown source_ids: "
-                    f"{unknown_source_ids}"
-                ),
-            )
+
+def _copy_dict(value: Any) -> dict[str, Any]:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _bounded_confidence(value: Any) -> float:
+    try:
+        return min(1.0, max(0.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _ollama_model() -> str:
@@ -320,21 +563,40 @@ def _ollama_base_url() -> str:
     return os.environ.get("OLLAMA_URL", DEFAULT_OLLAMA_URL).rstrip("/")
 
 
+def _ollama_timeout_seconds() -> int:
+    try:
+        return max(1, int(os.environ.get("OLLAMA_TIMEOUT_SECONDS", DEFAULT_OLLAMA_TIMEOUT_SECONDS)))
+    except ValueError:
+        return DEFAULT_OLLAMA_TIMEOUT_SECONDS
+
+
+def _default_action_plan_path(input_path: Path) -> Path:
+    suffix = "_ai_revit_review.json"
+    if input_path.name.endswith(suffix):
+        return input_path.with_name(
+            input_path.name[: -len(suffix)] + "_ai_revit_action_plan.json"
+        )
+    return input_path.with_name(f"{input_path.stem}_ai_revit_action_plan.json")
+
+
+def _compact_error(exc: Exception) -> str:
+    return str(exc).replace("\n", " ")[:240]
+
+
 def _ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     url = f"{_ollama_base_url()}{path}"
-    data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    if path == "/api/version":
+    if path in {"/api/version", "/api/tags"}:
         request = urllib.request.Request(url, method="GET")
-
+    else:
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            response_body = response.read().decode("utf-8")
+        with urllib.request.urlopen(request, timeout=_ollama_timeout_seconds()) as response:
+            body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         error_body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"Ollama HTTP {exc.code}: {error_body}") from exc
@@ -342,13 +604,10 @@ def _ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"Cannot reach Ollama at {url}: {exc.reason}") from exc
     except TimeoutError as exc:
         raise RuntimeError(f"Ollama request timed out at {url}") from exc
-
     try:
-        decoded = json.loads(response_body)
+        decoded = json.loads(body)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Ollama returned non-JSON response from {url}") from exc
-
     if not isinstance(decoded, dict):
         raise RuntimeError(f"Ollama returned unexpected response shape from {url}")
-
     return decoded

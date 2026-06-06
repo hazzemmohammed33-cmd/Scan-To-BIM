@@ -131,6 +131,9 @@ The bridge must preserve these mappings:
 - `strong_ceiling_candidate` -> `create_ceiling`
 
 Model-generated review/ignore actions may be retained for non-strong candidates, but they must not remove strong create actions.
+Model-generated create recommendations for non-strong candidates are
+downgraded to `review`; only deterministic strong-candidate mappings may produce
+v1 create actions.
 
 Strong-candidate preservation happens in the Python sidecar after the local
 model returns a valid decision response. It is not a model-free production path.

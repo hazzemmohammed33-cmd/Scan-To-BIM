@@ -108,6 +108,22 @@ Reject preview for an action when:
 - wall centerline has fewer than two points
 - floor/ceiling profile bounds are missing or degenerate
 - local placement is not allowed while transform remains pending
+- a create action carries a tiny, disabled, below-threshold, or unsupported
+  `rule_status`
+- inferred geometry is present while `inferred_geometry_allowed` is false
+
+`review` and `ignore` actions are preserved without projection. A
+`merge_wall_fragments` action is preserved with a `merge_warning_only_v1`
+warning and is not executable in v1.
+
+Example rejected action:
+
+```json
+{
+  "action_id": "action_0007",
+  "code": "rule_status_not_executable"
+}
+```
 
 ## Success Criteria
 

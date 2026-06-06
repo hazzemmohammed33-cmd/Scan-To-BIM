@@ -1,0 +1,314 @@
+import json
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from ml import ollama_revit_sidecar as sidecar
+
+
+def _candidate(
+    source_id: str,
+    category: str,
+    rule_status: str,
+    geometry: dict,
+    *,
+    inference: dict | None = None,
+) -> dict:
+    return {
+        "id": f"revit_{source_id}",
+        "source_ids": [source_id],
+        "segment_id": source_id,
+        "category": category,
+        "rule_status": rule_status,
+        "confidence": 0.95,
+        "revit": {
+            "target_category": f"{category}s",
+            "target_type": f"Generic {category}",
+            "level": "Level 1",
+            "base_offset_m": 0.0,
+            "ask_before_drawing": True,
+        },
+        "geometry_for_revit": geometry,
+        "inference": inference
+        or {
+            "has_inferred_geometry": False,
+            "inferred_spans": [],
+            "inferred_geometry_allowed": False,
+        },
+    }
+
+
+def _compact_handoff() -> dict:
+    return {
+        "schema_version": "1.0",
+        "artifact_type": "ai_revit_review_handoff",
+        "run_id": "unit",
+        "units": "meters",
+        "allowed_actions": sorted(sidecar.ALLOWED_ACTIONS),
+        "coordinate_status": {
+            "coordinate_system": "local_survey_origin",
+            "local_to_project": "identity",
+            "source": "project_transform_pending",
+            "allow_local_placement_for_demo": True,
+        },
+        "candidate_count": 5,
+        "candidates": [
+            _candidate(
+                "segment_000001",
+                "Wall",
+                "strong_wall_candidate",
+                {
+                    "kind": "wall_centerline_from_box",
+                    "centerline": [[0, 0, 0], [4, 0, 0]],
+                    "height_m": 3.0,
+                    "thickness_m": 0.2,
+                },
+            ),
+            _candidate(
+                "segment_000002",
+                "Floor",
+                "strong_floor_candidate",
+                {
+                    "kind": "floor_profile_from_box",
+                    "profile_bounds": {"min": [0, 0, 0], "max": [4, 3, 0.2]},
+                    "elevation_m": 0.1,
+                    "thickness_m": 0.2,
+                },
+            ),
+            _candidate(
+                "segment_000003",
+                "Ceiling",
+                "strong_ceiling_candidate",
+                {
+                    "kind": "ceiling_profile_from_box",
+                    "profile_bounds": {"min": [0, 0, 2.8], "max": [4, 3, 3]},
+                    "elevation_m": 2.9,
+                    "thickness_m": 0.2,
+                },
+            ),
+            _candidate(
+                "segment_000004",
+                "Wall",
+                "tiny_wall_fragment",
+                {"kind": "wall_centerline_from_box"},
+            ),
+            _candidate(
+                "segment_000005",
+                "Wall",
+                "review_confidence_below_export_threshold",
+                {"kind": "wall_centerline_from_box"},
+            ),
+        ],
+    }
+
+
+def _ready(monkeypatch) -> None:
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness",
+        lambda: {"status": "ok", "detail": "ready"},
+    )
+
+
+def _valid_model_response() -> dict:
+    return {
+        "message": {
+            "content": json.dumps(
+                {
+                    "message_to_user": "Review prepared.",
+                    "needs_user_confirmation": True,
+                    "actions": [
+                        {
+                            "action": "ignore",
+                            "source_ids": ["segment_000004"],
+                            "confidence": 0.8,
+                            "reason": "tiny fragment",
+                        },
+                        {
+                            "action": "review",
+                            "source_ids": ["segment_000005"],
+                            "confidence": 0.6,
+                            "reason": "low confidence",
+                        },
+                    ],
+                }
+            )
+        }
+    }
+
+
+def test_ai_decision_schema_forbids_nested_parameters():
+    with pytest.raises(ValidationError):
+        sidecar.AiActionDecision.model_validate(
+            {
+                "action": "create_wall",
+                "source_ids": ["segment_000001"],
+                "confidence": 0.9,
+                "reason": "wall",
+                "parameters": {"invented": True},
+            }
+        )
+
+
+def test_model_handoff_view_excludes_execution_payloads():
+    view = sidecar._model_handoff_view(_compact_handoff())
+    serialized = json.dumps(view)
+    assert "geometry_for_revit" not in serialized
+    assert '"revit"' not in serialized
+    assert "projection" not in serialized
+    assert view["candidates"][0]["has_executable_geometry"] is True
+
+
+def test_valid_decisions_are_hydrated_and_preserve_strong_candidates(monkeypatch):
+    _ready(monkeypatch)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: _valid_model_response())
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert [action.action for action in plan.actions] == [
+        "create_wall",
+        "create_floor",
+        "create_ceiling",
+        "review",
+        "ignore",
+    ]
+    wall = next(action for action in plan.actions if action.action == "create_wall")
+    assert wall.parameters["revit"]["level"] == "Level 1"
+    assert wall.parameters["geometry_for_revit"]["height_m"] == 3.0
+    assert wall.parameters["projection"]["mode"] == "project_centerline_to_wall_base_plane"
+    assert wall.parameters["coordinate_status"]["source"] == "project_transform_pending"
+    assert wall.parameters["inference"]["has_inferred_geometry"] is False
+
+
+def test_duplicate_source_conflicts_keep_higher_priority_action(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    payload = json.loads(response["message"]["content"])
+    payload["actions"].extend(
+        [
+            {
+                "action": "ignore",
+                "source_ids": ["segment_000005"],
+                "confidence": 0.7,
+                "reason": "ignore duplicate",
+            },
+            {
+                "action": "review",
+                "source_ids": ["segment_000005"],
+                "confidence": 0.7,
+                "reason": "review duplicate",
+            },
+        ]
+    )
+    response["message"]["content"] = json.dumps(payload)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    matching = [
+        action for action in plan.actions if "segment_000005" in action.source_ids
+    ]
+    assert len(matching) == 1
+    assert matching[0].action == "review"
+
+
+def test_model_cannot_promote_non_strong_candidate_to_create(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    payload = json.loads(response["message"]["content"])
+    payload["actions"][1]["action"] = "create_wall"
+    response["message"]["content"] = json.dumps(payload)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    matching = [
+        action for action in plan.actions if "segment_000005" in action.source_ids
+    ]
+    assert len(matching) == 1
+    assert matching[0].action == "review"
+    assert matching[0].parameters == {}
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"message": {"content": ""}},
+        {"message": {"content": '{"message_to_user": "truncated"'}},
+        {"message": {"content": json.dumps({"unexpected": True})}},
+    ],
+)
+def test_invalid_model_output_saves_no_action_plan(monkeypatch, tmp_path, response):
+    _ready(monkeypatch)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: response)
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+    output_path = tmp_path / "room_ai_revit_action_plan.json"
+
+    with pytest.raises(HTTPException):
+        sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
+
+    assert input_path.exists()
+    assert not output_path.exists()
+
+
+def test_unavailable_model_saves_no_action_plan(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness",
+        lambda: {"status": "not_ready", "detail": "model missing"},
+    )
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+
+    with pytest.raises(HTTPException) as exc:
+        sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
+
+    assert exc.value.status_code == 503
+    assert input_path.exists()
+    assert not (tmp_path / "room_ai_revit_action_plan.json").exists()
+
+
+def test_unknown_source_id_is_rejected(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    payload = json.loads(response["message"]["content"])
+    payload["actions"][0]["source_ids"] = ["segment_999999"]
+    response["message"]["content"] = json.dumps(payload)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+
+    with pytest.raises(HTTPException, match="unknown source_ids"):
+        sidecar.plan_from_compact(_compact_handoff())
+
+
+def test_plan_file_writes_default_path_and_artifact_metadata(monkeypatch, tmp_path):
+    _ready(monkeypatch)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: _valid_model_response())
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+
+    response = sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
+
+    output_path = tmp_path / "room_ai_revit_action_plan.json"
+    assert response.output_path == str(output_path)
+    saved = json.loads(output_path.read_text(encoding="utf-8"))
+    assert saved["schema_version"] == sidecar.SCHEMA_VERSION
+    assert saved["artifact_type"] == sidecar.ACTION_PLAN_ARTIFACT_TYPE
+    assert saved["needs_user_confirmation"] is True
+
+
+def test_health_distinguishes_liveness_from_model_readiness(monkeypatch):
+    def fake_request(path, payload):
+        if path == "/api/version":
+            return {"version": "1.0"}
+        return {"models": [{"name": "another-model"}]}
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fake_request)
+
+    result = sidecar.health()
+
+    assert result["sidecar_live"] is True
+    assert result["ollama_reachable"] is True
+    assert result["model_available"] is False
+    assert result["status"] == "not_ready"

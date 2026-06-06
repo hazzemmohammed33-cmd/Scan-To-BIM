@@ -168,10 +168,30 @@ with `python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port
 8765`. It exposes `GET /health` and `POST /ai/plan-from-compact`, uses local
 Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`) with
 `OLLAMA_REVIT_MODEL` (default `qwen3:8b`), and returns only a validated action
-plan containing `message_to_user`, `needs_user_confirmation`, and bounded
-actions. If Ollama is disabled or unavailable, the integrated pipeline still
-keeps the compact `*_ai_revit_review.json` artifact as the handoff source of
-truth; no trusted action-plan artifact should be fabricated.
+plan containing `schema_version`, `artifact_type`, `message_to_user`,
+`needs_user_confirmation`, and bounded actions. The model returns decision-only
+JSON without Revit metadata, geometry, or projection payloads. The sidecar
+hydrates those fields from the compact handoff, preserves strong
+wall/floor/ceiling candidates as create actions, and rejects unknown or
+duplicate source IDs. If Ollama is unreachable or returns empty, truncated, or
+invalid decision JSON, the request fails visibly and no trusted action plan is
+saved. The integrated pipeline keeps `*_ai_revit_review.json` as the
+deterministic shippable fallback.
+For repeatable local handoff runs, `POST /ai/plan-file` accepts an
+`input_path` pointing at `*_ai_revit_review.json` and writes
+`*_ai_revit_action_plan.json` beside it when `output_path` is omitted.
+`execution/revit_execution_preview.py` validates a saved action plan, enforces
+coordinate and inferred-geometry policy, projects wall centerlines and
+floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
+opening Revit. The Revit add-in workspace at `D:\ITI\Revit API\project` provides
+Load AI Plan and Create from AI Plan ribbon commands. Creation requires explicit
+confirmation, runs inside a manual transaction, writes source metadata, and
+emits `*_revit_execution_result.json`.
+`execution/run_room_to_revit.ps1` is the single-room orchestration entry point:
+it runs integrated classification, verifies local Ollama/model readiness,
+invokes the AI planning sidecar, and writes the deterministic Revit preview.
+It intentionally stops before native document modification because Revit
+creation requires interactive confirmation in the add-in.
 
 ### Current Backend Status
 
@@ -393,6 +413,15 @@ For local Ollama planning, run `ml.ollama_revit_sidecar` and post this compact
 artifact to `/ai/plan-from-compact`. The sidecar constrains Qwen/Ollama output
 with the action-plan schema and rejects unknown actions, unknown source IDs, or
 plans that do not require user confirmation.
+The sidecar applies deterministic v1 action policy after a valid model review:
+`strong_wall_candidate` becomes `create_wall`, `strong_floor_candidate` becomes
+`create_floor`, and `strong_ceiling_candidate` becomes `create_ceiling`.
+Ambiguous, tiny, low-confidence, or unsupported candidates remain review/ignore
+territory. Create actions carry the Revit metadata, geometry intent, and a
+projection policy so the execution preview and Revit layer project wall centerlines
+onto their wall/base planes and floor/ceiling profiles onto horizontal element
+planes before drawing native elements. Invalid model output never triggers a
+model-free trusted action plan; the compact review handoff remains the fallback.
 
 Model-only runs also write:
 
