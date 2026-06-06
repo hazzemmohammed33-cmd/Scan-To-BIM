@@ -1,42 +1,65 @@
 # Implementation Plan: Context-Aware AI Revit Reconstruction
 
-**Branch**: `013-ai-revit-reconstruction` | **Date**: 2026-06-06 | **Spec**: [spec.md](./spec.md)
+**Branch**: `013-ai-revit-reconstruction` | **Date**: 2026-06-07 | **Spec**: [spec.md](./spec.md)
 **Input**: Feature specification from `specs/013-ai-revit-reconstruction/spec.md`
 
 ## Summary
 
-This feature turns the compact AI Revit handoff into a bounded Revit execution path. The pipeline exports `*_ai_revit_review.json` as the deterministic shippable fallback; the interactive Revit planning/user-communication step requires a planning-ready local Ollama model, but the model is not trusted to serialize full nested action-plan JSON. Instead, the local model emits compact action decisions only, and the Python sidecar hydrates Revit metadata, geometry, and projection parameters from the converter-provided candidates before writing the final validated `*_ai_revit_action_plan.json`.
+The pipeline, compact AI/Revit handoff, local-model decision bridge, hydrated
+action plan, and deterministic execution preview are complete. The remaining
+milestone is a deliberately small native Revit workflow:
 
-The next implementation slice stabilizes `ml/ollama_revit_sidecar.py`, updates the action-plan contract around decision-only model output, adds deterministic dry-run Revit execution preview with projection, and then connects the same validated execution logic to a Revit add-in built with the existing `IExternalApplication` plus `IExternalCommand` pattern.
+```text
+load saved action plan
+-> show read-only counts and warnings
+-> confirm or cancel
+-> create native walls/floor/ceiling atomically
+-> attach auditable metadata
+-> record successful execution identity
+```
+
+The first milestone does not host WebView2, upload point clouds, launch the
+pipeline, expose chat, or edit action plans. Any element-creation failure rolls
+back the entire run. Structured element audit data uses Revit Extensible
+Storage, Comments provides a readable summary, and a document-level execution
+ledger blocks the same action plan from being executed twice.
 
 ## Technical Context
 
-**Language/Version**: C# `net10.0` for pipeline contracts/tools; Python 3.11 FastAPI sidecar in `scan2bim`; Revit add-in C# targeting the existing Revit API/.NET Framework style in `D:\ITI\Revit API\project`
-**Primary Dependencies**: Existing `PointCloudEngine`, `PipelineRunner`, `System.Text.Json`, FastAPI/Pydantic sidecar, Ollama local API with `qwen3:8b`, Autodesk Revit API, existing xUnit tests
-**Storage**: Local JSON files only: `*_ai_revit_review.json`, sidecar-authored `*_ai_revit_action_plan.json`, `*_revit_execution_preview.json`, and future `*_revit_execution_result.json`; local AI decision responses are validated in memory or debug output only; generated artifacts remain under `.tmp/`
-**Testing**: `dotnet test tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`; Python compile check for `ml/ollama_revit_sidecar.py`; sidecar readiness and `/ai/plan-file` smoke test with Ollama and `qwen3:8b` required; Python tests for decision-only schema, hydration, model-unavailable/model-missing failure, compact-handoff fallback preservation, action-plan revision, and dry-run preview validation; asserted timing checks for under-5-minute planning and under-10-second preview; manual Revit add-in smoke test after dry-run passes
-**Target Platform**: Local Windows workstation with .NET SDK, PowerShell, Conda `scan2bim`, Ollama `qwen3:8b`, and Revit installed separately
-**Project Type**: Mixed deterministic C# pipeline + Python local AI bridge + Revit desktop add-in execution bridge
-**Performance Goals**: Generate a model-reviewed action plan and dry-run preview for a single-room scan in under 5 minutes; validate/projection preview for tens of v1 create actions in under 10 seconds without Revit
-**Constraints**: Offline/local only; no cloud APIs; local model required for Revit planning and user communication; no AI-authored nested Revit execution payloads; no AI direct Revit modification; no projection of review-required or low-confidence fragments; local coordinates allowed only when project context explicitly permits demo placement
-**Scale/Scope**: V1 supports walls, one main floor, one main ceiling, review/ignore actions, source metadata, dry-run preview, and Revit add-in command flow. Doors/windows/furniture/hosted families are later phases.
+**Language/Version**: C# `net10.0` pipeline contracts/tools; Python 3.11 FastAPI sidecar; Revit add-in C# `net48` in `D:\ITI\Revit API\project`
+**Primary Dependencies**: Existing `PointCloudEngine`, `System.Text.Json`, FastAPI/Pydantic, Ollama `qwen3:8b`, Autodesk Revit API, xUnit
+**Storage**: Versioned local JSON handoffs; Revit Extensible Storage on created elements; a Revit `DataStorage` execution ledger; Comments summary; generated artifacts under `.tmp/`
+**Testing**: Existing .NET/Python suites; Revit add-in unit tests for plan identity and non-Revit logic; add-in build; interactive Revit smoke test for load/preview/cancel/confirm/rollback/metadata/duplicate blocking
+**Target Platform**: Local Windows workstation with Revit, .NET SDK, PowerShell, Conda `scan2bim`, and local Ollama
+**Project Type**: Mixed deterministic pipeline, local AI bridge, and Revit desktop add-in
+**Performance Goals**: Existing planning under 5 minutes and preview under 10 seconds; native preview should appear promptly for tens of actions; one confirmed room-shell run per transaction
+**Constraints**: Offline/local; no AI-authored execution geometry; no AI direct Revit writes; native UI only for this milestone; read-only preview; explicit confirmation; atomic creation; duplicate-plan blocking
+**Scale/Scope**: Walls, one main floor, one main ceiling, review/ignore summary, source metadata, and execution result. WebView2, upload, pipeline launch, chat, action edits, doors/windows, and hosted families are deferred.
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+- **Deterministic execution boundaries**: PASS. AI remains decision-only; Python
+  hydrates the action plan; Revit validation, identity checks, transactions,
+  native creation, and metadata are deterministic.
+- **Versioned handoff contracts**: PASS with updates. The Revit command contract
+  now defines read-only UI, atomic execution, Extensible Storage fields, stable
+  execution identity, and duplicate-run behavior.
+- **Fail-fast quality gates**: PASS with implementation tasks. Invalid plans,
+  unresolved level/type/geometry, forbidden coordinates, prior successful
+  execution, or metadata schema failure stop the run before commit. Any create
+  failure rolls back the full transaction.
+- **Canonical documentation**: REQUIRED. The implementation change must update
+  `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md`.
+- **Local/offline-safe operation**: PASS. The add-in consumes local saved JSON
+  and modifies only the active local Revit document.
+- **Runtime source-of-truth defaults**: PASS. Levels and types remain action-plan
+  values hydrated from project context; the add-in does not invent defaults.
 
-- **Deterministic execution boundaries**: PASS. `AiRevitReviewArtifactWriter` owns compact candidates; `ml/ollama_revit_sidecar.py` treats local AI as a decision-only reviewer and owns final action-plan serialization, parameter hydration, validation, and deterministic strong-candidate preservation; the planned dry-run executor owns projection/validation preview; the Revit command owns transactions and native element creation after user confirmation.
-- **Versioned handoff contracts**: PASS with required updates. Contracts cover the compact review handoff, AI decision plan, final action plan, dry-run execution preview, and Revit add-in command behavior. Durable JSON artifacts include `schema_version`.
-- **Fail-fast quality gates**: PASS with implementation tasks. Sidecar liveness without Ollama/model readiness, empty/truncated/malformed AI decision output, unknown action/source ID, duplicate source ID, missing confirmation, missing geometry/type/level, invalid projection mode, non-finite coordinate, disabled category, unsaved corrections, and unresolved coordinate policy must stop trusted action-plan generation, preview, or creation as appropriate.
-- **Canonical documentation**: REQUIRED. The feature changes action-plan schema, sidecar behavior, artifacts, and Revit handoff intent, so `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must stay updated in the same implementation change.
-- **Local/offline-safe operation**: PASS. The core pipeline exports compact review handoff JSON as the deterministic shippable fallback without cloud services. Interactive Revit action planning and user communication intentionally require a planning-ready local Ollama model and fail visibly when the model is unavailable. Dry-run preview remains possible from an existing trusted action-plan JSON; generated preview/result files remain disposable.
-- **Runtime source-of-truth defaults**: PASS with reconciliation required. Project context remains the source of levels, type names, category rules, confirmation policy, and coordinate placement. Sidecar and quickstart examples must match checked-in defaults and emitted smoke output.
-
-No constitution violations are required. The required local model is scoped to Revit planning/user communication, not to the core point-cloud pipeline export.
+No constitution exception is required.
 
 ## Project Structure
 
-### Documentation (this feature)
+### Documentation
 
 ```text
 specs/013-ai-revit-reconstruction/
@@ -49,97 +72,112 @@ specs/013-ai-revit-reconstruction/
 |   |-- ai-action-plan-contract.md
 |   |-- revit-execution-preview-contract.md
 |   `-- revit-addin-command-contract.md
-|-- checklists/
-|   `-- requirements.md
 `-- tasks.md
 ```
 
-### Source Code (repository root and Revit add-in workspace)
+### Source Code
 
 ```text
-PointCloudEngine/
-|-- IO/
-|   |-- AiRevitReviewArtifactWriter.cs
-|   `-- ArtifactSchemas.cs
-`-- Bim/
-    `-- RevitProjectContext.cs
-
-ml/
-|-- ollama_revit_sidecar.py
-`-- README.md
-
-execution/
-`-- revit_execution_preview.py
-
-tests/
-|-- ml/
-|   |-- test_ollama_revit_sidecar.py
-|   `-- test_revit_execution_preview.py
-`-- PointCloudPipeline.Tests/
-
-plans/
-`-- Scan-to-BIM_Pipeline_—_Master_Architecture.md
+PointCloudPipeline/
+|-- PointCloudEngine/
+|-- ml/ollama_revit_sidecar.py
+|-- execution/revit_execution_preview.py
+|-- tests/
+`-- plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md
 
 D:/ITI/Revit API/project/src/
-`-- [planned Revit add-in command classes]
+|-- BIMIntelligenceConsole/
+|   |-- App.cs
+|   |-- Commands/
+|   |   |-- LoadAiPlanCommand.cs
+|   |   `-- CreateFromAiPlanCommand.cs
+|   `-- ScanToBim/
+|       |-- AiRevitActionPlanModels.cs
+|       |-- RevitActionPlanValidator.cs
+|       |-- RevitElementCreationService.cs
+|       |-- RevitSourceMetadataService.cs
+|       |-- RevitExecutionIdentityService.cs
+|       |-- RevitExecutionLedgerService.cs
+|       `-- RevitExecutionResultWriter.cs
+`-- BIMIntelligenceConsole.Tests/
 ```
 
-**Structure Decision**: Keep compact candidate generation in `PointCloudEngine`, action planning inside the current repo's Python sidecar, and deterministic dry-run preview in `execution/` before adding Revit document writes. Reuse the existing Revit add-in shape in `D:\ITI\Revit API\project`: `App : IExternalApplication` creates ribbon/panel UI, while `IExternalCommand` classes load, preview, confirm, and execute action plans.
+**Structure Decision**: Keep the existing ribbon plus `IExternalCommand`
+architecture. A modal native `TaskDialog` flow is sufficient for the first
+read-only milestone, so no modeless WPF/WebView2 surface or `ExternalEvent` is
+introduced yet.
 
 ## Phase 0: Research Outputs
 
-Research is captured in [research.md](./research.md). Key decisions:
+[research.md](./research.md) records these additional decisions:
 
-- Use both `IExternalApplication` and `IExternalCommand`: application startup wires UI; commands do the work.
-- Implement a dry-run execution preview before Revit drawing.
-- Project geometry deterministically during execution, not in AI.
-- Keep Qwen/local AI decision-only and hydrate final action-plan parameters in Python.
-- Require the local model for Revit action planning/user communication, with visible failure and no trusted plan when unavailable or malformed.
-- Distinguish sidecar process liveness from planning readiness by checking Ollama connectivity and configured-model availability.
-- Preserve strong v1 create candidates deterministically after a valid model decision response.
-- Keep project context as the source of level/type/threshold/coordinate defaults.
+- use a native modal command flow for the first milestone
+- treat preview as read-only and defer the revision service
+- use one Revit transaction for all create actions and fail atomically
+- write structured audit metadata through a stable Extensible Storage schema
+  and a concise Comments summary
+- derive a stable SHA-256 execution identity from the exact action-plan bytes
+- store successful identities in a document-level `DataStorage` ledger
+- block duplicate execution before opening the creation transaction
 
 ## Phase 1: Design Outputs
 
-- [data-model.md](./data-model.md): project context, Revit candidate, AI decision plan, final sidecar-written action plan, projected geometry, execution preview, execution result, and Revit add-in command state.
-- [contracts/ai-action-plan-contract.md](./contracts/ai-action-plan-contract.md): local AI decision schema, final action-plan schema, allowed actions, source ID rules, confirmation requirement, hydration rules, and required-model failure behavior.
-- [contracts/revit-execution-preview-contract.md](./contracts/revit-execution-preview-contract.md): dry-run projection, validation, warnings, skipped actions, and preview artifact shape.
-- [contracts/revit-addin-command-contract.md](./contracts/revit-addin-command-contract.md): Revit add-in UI/command boundary, transaction rules, confirmation, metadata, and failure handling.
-- [quickstart.md](./quickstart.md): commands for producing the handoff, starting the required model/sidecar, saving the action plan, generating dry-run preview, and later running the Revit add-in.
+- [data-model.md](./data-model.md): adds execution identity, element audit
+  entity, execution ledger, atomic state transitions, and deferred revisions.
+- [contracts/revit-addin-command-contract.md](./contracts/revit-addin-command-contract.md):
+  defines the native read-only UI, preflight, transaction, metadata, ledger,
+  and duplicate-run contracts.
+- [quickstart.md](./quickstart.md): defines the Office_1 interactive smoke
+  checklist and expected rollback, metadata, and duplicate-run evidence.
+- Existing AI action-plan and dry-run preview contracts remain unchanged.
 
 ## Implementation Strategy
 
-### Track A: Action Plan Stabilization
+### Track A: Read-Only Native Preview
 
-1. Keep `/ai/plan-file` as the repeatable file-saving bridge.
-2. Add an `AI Decision Plan` schema containing only action, source IDs, confidence, reason, summary, and confirmation state.
-3. Change the Ollama prompt and response format so the model cannot emit nested Revit parameters, geometry, projection data, centerlines, or profile bounds.
-4. Shrink the model handoff view to candidate summaries rather than full nested Revit geometry/execution payloads.
-5. Hydrate final `RevitActionPlan` parameters deterministically from `*_ai_revit_review.json`.
-6. Ensure strong wall/floor/ceiling candidates are preserved as create actions after a valid decision response.
-7. Make `/health` report planning readiness only when Ollama is reachable and the configured model is available.
-8. Fail visibly and save no trusted action plan when Ollama is unavailable, empty, truncated, malformed, or references unknown source IDs, while preserving the compact review handoff as the deterministic fallback deliverable.
-9. Add tests/smoke checks for expected create counts on `conferenceRoom_1`.
+1. Keep ribbon commands for `Load AI Plan` and `Create from AI Plan`.
+2. Load and validate only saved `*_ai_revit_action_plan.json`.
+3. Display create counts by category, review/ignore counts, coordinate status,
+   and warnings in a native modal dialog.
+4. Expose no level/type/thickness/review/ignore editing in this milestone.
+5. Clear loaded session state on validation failure or document change.
 
-### Track B: Dry-Run Revit Execution Preview
+### Track B: Atomic Revit Execution
 
-1. Add a deterministic preview runner that reads `*_ai_revit_action_plan.json`.
-2. Validate action schema, source uniqueness, confirmation, geometry, projection policy, Revit metadata, and coordinates.
-3. Project create geometry:
-   - walls: centerline projected to wall/base plane
-   - floors: profile projected to horizontal floor plane
-   - ceilings: profile projected to horizontal ceiling plane
-4. Write `*_revit_execution_preview.json` with would-create/would-skip/rejected counts and projected geometry.
+1. Compute the action-plan SHA-256 identity from the exact file bytes.
+2. Check the active document execution ledger before confirmation and before
+   transaction start.
+3. Resolve every required level and type during preflight.
+4. Ask for explicit confirmation.
+5. Create all executable walls, floor, and ceiling in one transaction.
+6. Treat every unexpected create or metadata failure as critical and roll back
+   the whole run; review/ignore/merge-warning actions are non-create plan
+   outcomes, not transaction failures.
+7. Commit only after native creation, element metadata, and successful-run
+   ledger recording all succeed.
 
-### Track C: Revit Add-In Bridge
+### Track C: Audit And Idempotency
 
-1. Reuse `App : IExternalApplication` to register a Scan-to-BIM ribbon panel and optional dockable review panel.
-2. Add `LoadAiPlanCommand : IExternalCommand` for file selection and preview.
-3. Add a deterministic action-plan revision service for supported level/type/thickness/review/ignore corrections and save a new validated action plan before creation.
-4. Add `CreateFromAiPlanCommand : IExternalCommand` for confirmed native element creation.
-5. Use Revit transactions only after validation and user confirmation.
-6. Attach segment ID, candidate ID, and action ID metadata to created walls/floors/ceilings.
-7. Write `*_revit_execution_result.json` after execution.
+1. Define stable Extensible Storage schemas with fixed GUIDs.
+2. Store source IDs, candidate ID, action ID/type, confidence, reason, source
+   plan path, and execution identity on each created element.
+3. Write a concise readable summary to Comments.
+4. Record the successful execution identity and source plan in document-level
+   `DataStorage` inside the same transaction.
+5. Write `*_revit_execution_result.json` after commit and report any external
+   result-file failure without claiming the Revit transaction rolled back.
+
+### Track D: Verification And Documentation
+
+1. Unit test hashing, duplicate detection helpers, and result shape where Revit
+   API isolation permits.
+2. Build the Revit add-in solution.
+3. Run the interactive Office_1 smoke test: 3 walls, 1 floor, 1 ceiling,
+   2 review groups, 1 ignored action, 0 rejected actions, and one advisory merge
+   warning.
+4. Verify cancel creates nothing, forced failure creates nothing, success
+   writes metadata, and repeat execution is blocked.
+5. Update canonical architecture and record screenshots/manual evidence.
 
 ## Complexity Tracking
 
@@ -149,9 +187,15 @@ Research is captured in [research.md](./research.md). Key decisions:
 
 ## Post-Design Constitution Check
 
-- **Deterministic execution boundaries**: PASS. Design artifacts separate model decisions, Python action-plan hydration, dry-run projection, and Revit transactions.
-- **Versioned handoff contracts**: PASS. Contracts document the AI decision shape, final action plan, execution preview, and add-in command behavior.
-- **Fail-fast quality gates**: PASS. Required-model failures and malformed model decisions stop action-plan generation; invalid final plans stop preview/execution.
-- **Canonical documentation**: REQUIRED in tasks and implementation because behavior and artifact semantics change.
-- **Local/offline-safe operation**: PASS. No cloud APIs are introduced; the compact review handoff is the deterministic fallback deliverable, while the local model is required only for the interactive planning/user communication lane.
-- **Runtime source-of-truth defaults**: PASS with task coverage for reconciling quickstart/config/docs against runtime values and generated smoke output.
+- **Deterministic execution boundaries**: PASS. The add-in executes only saved,
+  validated action plans and owns all Revit API operations.
+- **Versioned handoff contracts**: PASS. JSON artifacts remain versioned;
+  Extensible Storage schemas use stable GUIDs and documented fields.
+- **Fail-fast quality gates**: PASS. Duplicate, invalid, unresolved, or failed
+  runs cannot leave partial native geometry.
+- **Canonical documentation**: PASS when the implementation task updates the
+  master architecture in the same change.
+- **Local/offline-safe operation**: PASS. No new service dependency is added to
+  the Revit creation step.
+- **Runtime source-of-truth defaults**: PASS. The add-in resolves names from the
+  plan and active document without hidden fallback types or levels.

@@ -1,150 +1,186 @@
 # Contract: Revit Add-In Command Bridge
 
+## Milestone Scope
+
+The first native Revit milestone supports:
+
+```text
+Load saved action plan -> read-only preview -> confirm/cancel -> atomic creation
+```
+
+Out of scope:
+
+- WebView2 or modeless assistant UI
+- point-cloud upload or pipeline launch
+- chat
+- action-plan edits
+- doors, windows, furniture, and hosted families
+
 ## Add-In Shape
 
-Use both Revit API entry points:
+`App : IExternalApplication` registers a `Scan to BIM` ribbon panel.
 
-```csharp
-public class App : IExternalApplication
+`LoadAiPlanCommand : IExternalCommand`:
+
+- selects `*_ai_revit_action_plan.json`
+- validates the saved artifact
+- computes the execution identity
+- shows read-only create/review/ignore counts, coordinate status, and warnings
+- stores validated session state
+- exposes no plan editing
+
+`CreateFromAiPlanCommand : IExternalCommand`:
+
+- requires an active document and loaded validated plan
+- revalidates the plan and loaded file identity
+- blocks an identity already recorded in the active document
+- resolves all levels/types before transaction work
+- asks for explicit confirmation
+- creates all native elements in one transaction
+- writes element audit entities and the execution ledger
+- commits only when every operation succeeds
+- writes `*_revit_execution_result.json` after commit
+
+The first milestone uses modal native commands, so `ExternalEvent` is not
+required. It becomes necessary if a later modeless WPF/WebView2 UI initiates
+Revit document changes.
+
+## Read-Only Preview
+
+Required display:
+
+- create wall count
+- create floor count
+- create ceiling count
+- review and merge-warning counts
+- ignore count
+- rejected/validation count
+- coordinate/local-placement status
+- warnings
+
+Allowed operations:
+
+- confirm
+- cancel
+
+Forbidden operations:
+
+- change level/type/thickness
+- change action to review/ignore
+- execute transient or unsaved state
+
+## Preflight Contract
+
+Creation must fail before transaction start when:
+
+- no active document
+- no saved loaded plan
+- action-plan schema or confirmation contract is invalid
+- loaded file bytes no longer match the session identity
+- coordinate policy forbids placement
+- create geometry or projection data is invalid
+- any required level or type cannot be resolved
+- an identical successful execution identity exists in the active document
+- Extensible Storage schemas cannot be resolved or created
+
+## Execution Identity
+
+```text
+algorithm: SHA-256
+input: exact bytes of the loaded action-plan file
+encoding: lowercase hexadecimal digest
 ```
 
-and:
+The source path is descriptive metadata, not identity input.
 
-```csharp
-[Transaction(TransactionMode.Manual)]
-public class CreateFromAiPlanCommand : IExternalCommand
-```
+The add-in checks the active document execution ledger:
 
-## `App : IExternalApplication`
+- once before confirmation
+- once immediately before creation
 
-Responsibilities:
+A matching successful identity blocks execution with a clear duplicate-run
+message.
 
-- create a `Scan to BIM` or project-specific ribbon tab/panel
-- add buttons for loading/previewing/creating from an AI action plan
-- optionally register a dockable review panel
-- do not create or modify Revit elements during startup
+## Atomic Transaction Contract
 
-## `LoadAiPlanCommand : IExternalCommand`
+All executable create actions run in one Revit `Transaction`.
 
-Responsibilities:
+Within the transaction:
 
-- let the user choose `*_ai_revit_action_plan.json`
-- validate the JSON
-- run or load `*_revit_execution_preview.json`
-- show counts and warnings
-- allow supported pre-execution corrections such as level change, type change,
-  wall thickness change, review, or ignore
-- save corrections into a new revised action plan before creation
-- revalidate the revised plan before enabling creation
-- require explicit confirmation before creation
+1. Create each native wall, floor, and ceiling.
+2. Attach Extensible Storage to every created element.
+3. Write a concise Comments summary where writable.
+4. Record the successful run in document-level `DataStorage`.
+5. Commit.
 
-No document write transaction is required unless the command stores UI-only state in Revit.
+Any creation, metadata, or ledger exception must roll back the entire
+transaction. No created element and no successful ledger entry may remain.
 
-## `CreateFromAiPlanCommand : IExternalCommand`
-
-Responsibilities:
-
-- load an already validated action plan/preview
-- require user confirmation
-- open a Revit `Transaction`
-- create native walls, floors, and ceilings only for confirmed create actions
-- attach source metadata to each created element
-- write `*_revit_execution_result.json`
-- roll back or fail cleanly on invalid data
+`review`, `ignore`, and advisory `merge_wall_fragments` actions create no
+elements and are represented in preview/result summaries. They are not
+individual transaction failures.
 
 ## Native Element Mapping
 
-### `create_wall`
+- `create_wall`: projected centerline, level, wall type, height, base offset
+- `create_floor`: projected horizontal profile, level, floor type
+- `create_ceiling`: projected horizontal profile, level, ceiling type
 
-Use:
+The add-in must not substitute hidden default levels or types.
 
-- projected centerline
-- `revit.level`
-- `revit.target_type`
-- `height_m`
-- `thickness_m`
-- `base_offset_m`
+## Element Metadata Contract
 
-Create:
+Authoritative Extensible Storage fields:
 
-- native Revit wall
-
-### `create_floor`
-
-Use:
-
-- projected horizontal profile
-- `revit.level`
-- `revit.target_type`
-- thickness/type defaults
-
-Create:
-
-- native Revit floor
-
-### `create_ceiling`
-
-Use:
-
-- projected horizontal profile
-- `revit.level`
-- `revit.target_type`
-
-Create:
-
-- native Revit ceiling when supported by the active document/template; otherwise reject with a clear message.
-
-## Metadata
-
-Created elements must retain:
-
-- source segment IDs
-- source candidate IDs
-- action IDs
+- schema version
+- execution identity
+- source action-plan path
+- action ID
 - action type
-- action confidence
-- action reason
-- run ID or source action-plan path
+- candidate ID
+- source segment IDs
+- confidence
+- reason
 
-Preferred approach:
+Comments summary includes:
 
-- shared/project parameters when configured
-- fallback to built-in comments or an agreed metadata parameter only for demo
+- action ID/type
+- candidate ID
+- source IDs
+- confidence
+- execution identity prefix
 
-## Failure Handling
+Stable schema GUIDs must be declared once in source and documented in the
+canonical architecture.
 
-The command must fail before transaction when:
+## Document Execution Ledger
 
-- no active document
-- action plan invalid
-- preview invalid or missing projected geometry
-- user did not confirm
-- required level/type cannot be resolved
-- coordinate policy forbids local placement
-- the user made corrections that have not been saved into the action plan
+Use a dedicated Revit `DataStorage` entity with a stable Extensible Storage
+schema.
 
-## Revised Action-Plan Rules
+Each successful record contains:
 
-- Preserve source segment IDs, candidate IDs, and the original action audit link.
-- Allow only level, target type, wall thickness, `review`, and `ignore`
-  corrections in v1.
-- Re-run schema, uniqueness, geometry, coordinate, and confirmation validation.
-- Write a revised `*_ai_revit_action_plan.json` before creation.
-- Never execute transient or unsaved UI state.
+- execution identity
+- source action-plan path
+- UTC completion timestamp
+- created element IDs
+- action IDs
 
-During transaction:
+The record is written in the same transaction as element creation. Failed or
+cancelled runs must not create a successful ledger record.
 
-- unsupported individual create actions may be skipped and recorded
-- critical failures should roll back the transaction and return `Result.Failed`
+## Execution Result
 
-Execution result shape:
+Required envelope:
 
 ```json
 {
   "schema_version": "1.0",
   "artifact_type": "revit_execution_result",
   "source_action_plan": "room_ai_revit_action_plan.json",
+  "execution_identity": "sha256-hex",
   "confirmed_by_user": true,
+  "transaction_status": "committed",
   "created_elements": [],
   "skipped_actions": [],
   "failed_actions": [],
@@ -152,12 +188,18 @@ Execution result shape:
 }
 ```
 
+The result is written after a successful commit or after rollback with
+`transaction_status: rolled_back`. Failure to write the external JSON after a
+successful Revit commit must be reported separately and must not claim that the
+model transaction rolled back.
+
 ## Manual Smoke Checklist
 
-1. Load a valid saved action plan and verify create/review/ignore counts.
-2. Save a supported level/type/thickness or review/ignore correction.
-3. Reload the revised plan and verify source, candidate, and action IDs persist.
-4. Cancel confirmation and verify no elements or result artifact are created.
-5. Confirm creation and verify native elements plus source metadata.
-6. Verify `*_revit_execution_result.json` includes `schema_version` and
-   `artifact_type`.
+1. Load Office_1 and verify 3 walls, 1 floor, 1 ceiling, 2 review groups,
+   1 ignored action, 0 rejected actions, and the merge advisory warning.
+2. Cancel and verify no elements or successful ledger record exist.
+3. Confirm and verify 5 native elements are committed.
+4. Inspect Extensible Storage and Comments on created elements.
+5. Verify the execution result contains identity and committed status.
+6. Execute the same plan again and verify it is blocked before transaction.
+7. Force a create/metadata failure and verify the entire run rolls back.

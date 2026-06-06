@@ -159,9 +159,14 @@ App : IExternalApplication
 
 LoadAiPlanCommand : IExternalCommand
   loads and validates the action plan
+  computes its SHA-256 execution identity
+  shows read-only counts, coordinate status, and warnings
 
 CreateFromAiPlanCommand : IExternalCommand
-  validates, confirms, projects, and creates native elements
+  blocks duplicate execution
+  validates and confirms
+  atomically creates native elements
+  writes Extensible Storage, Comments, and the document execution ledger
 ```
 
 Execution sequence:
@@ -176,6 +181,9 @@ create native walls/floors/ceilings
 write *_revit_execution_result.json
 ```
 
+The first native milestone permits only confirm or cancel. WebView2, point-cloud
+upload, pipeline launch, chat, and action-plan editing are deferred.
+
 Build and test outside Revit:
 
 ```powershell
@@ -183,9 +191,51 @@ dotnet build "D:\ITI\Revit API\project\BIMIntelligenceConsole.sln"
 dotnet test "D:\ITI\Revit API\project\src\BIMIntelligenceConsole.Tests\BIMIntelligenceConsole.Tests.csproj"
 ```
 
-Manual Revit smoke status on June 6, 2026: pending an interactive Revit session.
-The automated build and revision-service tests pass; do not treat load, cancel,
-confirmation, or native creation as manually verified until that session runs.
+### Office_1 Interactive Smoke
+
+Expected preview:
+
+```text
+3 walls
+1 floor
+1 ceiling
+2 review groups
+1 ignored action
+0 rejected actions
+1 advisory merge warning
+```
+
+Checklist:
+
+1. Load the saved Office_1 action plan.
+2. Verify the read-only preview counts and warning.
+3. Cancel and verify no elements or successful execution-ledger record exist.
+4. Reload, confirm, and verify 5 native elements are committed.
+5. Inspect Extensible Storage for source IDs, candidate ID, action ID/type,
+   confidence, reason, plan path, and execution identity.
+6. Inspect Comments for the readable audit summary.
+7. Verify `*_revit_execution_result.json` reports `committed`.
+8. Run the same plan again and verify duplicate execution is blocked.
+9. Force one unresolved type or metadata failure in a disposable test plan and
+   verify the full run rolls back with no successful ledger record.
+10. Capture screenshots of the preview, created shell, and element properties.
+
+Manual Revit smoke status on June 7, 2026: pending an interactive Revit session.
+Do not treat native creation, rollback, metadata, or duplicate blocking as
+manually verified until this checklist is completed.
+
+Automated add-in status on June 7, 2026:
+
+```text
+dotnet test D:\ITI\Revit API\project\BIMIntelligenceConsole.sln --no-restore
+Passed: 8, Failed: 0
+
+conda run -n scan2bim python -m pytest tests/ml/test_ollama_revit_sidecar.py tests/ml/test_revit_execution_preview.py
+Passed: 23, Failed: 0
+
+dotnet test tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj
+Passed: 121, Failed: 0
+```
 
 ## 8. Validation Commands
 

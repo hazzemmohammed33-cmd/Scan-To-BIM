@@ -90,16 +90,89 @@
 - Report healthy when FastAPI starts: rejected because it hides the unavailable model dependency.
 - Check Ollama only during `/ai/plan-file`: rejected because operators and integrated callers need a truthful readiness gate before submitting work.
 
-## Decision: Corrections Produce A Revised Action Plan
+## Decision: First Native Preview Is Read-Only
 
-**Decision**: Supported pre-execution corrections are deterministic edits to level, target type, wall thickness, review, or ignore state. The add-in must save and revalidate a revised action-plan artifact before creation; unsaved UI state must never be executed.
+**Decision**: The first Revit milestone loads a saved action plan and offers only
+read-only preview, confirm, and cancel. The existing revision service is retained
+as deferred code but is not exposed by the milestone UI.
 
-**Rationale**: This preserves the action plan as the audited source of execution intent and fulfills the requirement that Revit is not modified silently from transient UI state.
+**Rationale**: The immediate goal is to prove reliable native creation and audit
+behavior. Removing transient edits also guarantees that executed intent matches
+the saved validated plan.
 
 **Alternatives considered**:
 
-- Apply corrections directly during the Revit transaction: rejected because the executed intent would not match the saved plan.
-- Ask the local model to rewrite execution parameters: rejected because parameters and geometry remain deterministic sidecar/add-in responsibilities.
+- Allow level/type/thickness edits: deferred until creation is manually proven.
+- Allow review/ignore edits only: deferred for the same reason.
+- Host the web UI in WebView2: deferred with upload, pipeline launch, and chat.
+
+## Decision: Revit Creation Is Atomic
+
+**Decision**: All v1 create actions execute in one Revit transaction. Any native
+creation, metadata, or ledger failure rolls back the entire run.
+
+**Rationale**: A partially created shell is ambiguous and difficult to audit.
+Atomic execution gives the user a clear success/failure outcome and supports
+safe retries after corrected input.
+
+**Alternatives considered**:
+
+- Keep successful elements and report failed actions: rejected because it leaves
+  an incomplete model.
+- Roll back only the failing category: rejected because categories form one
+  coordinated room-shell result.
+
+## Decision: Use Extensible Storage Plus Comments
+
+**Decision**: Stable Revit Extensible Storage schemas hold the authoritative
+structured element audit data. The built-in Comments parameter holds a concise
+human-readable summary.
+
+**Rationale**: Extensible Storage preserves typed add-in-owned fields without
+requiring project parameter setup. Comments keeps the main source/action link
+visible in standard Revit properties.
+
+**Alternatives considered**:
+
+- Shared/project parameters only: rejected for the first demo because templates
+  may not have the required bindings.
+- Comments only: rejected because a single display string is not a reliable
+  structured audit record.
+
+## Decision: Hash Exact Plan Bytes For Execution Identity
+
+**Decision**: Derive a lowercase SHA-256 identity from the exact bytes of the
+loaded action-plan file and retain the normalized source path as descriptive
+metadata only.
+
+**Rationale**: File paths can change and timestamps are unstable. Hashing exact
+bytes gives identical saved plans the same identity and revised plans a new
+identity without inventing a new JSON contract field.
+
+**Alternatives considered**:
+
+- Use file path: rejected because moving or copying the same plan would bypass
+  duplicate detection.
+- Use action IDs only: rejected because IDs alone omit parameters and geometry.
+- Canonicalize parsed JSON: unnecessary for this milestone and more complex than
+  identifying the exact trusted artifact the user loaded.
+
+## Decision: Store Successful Runs In Document DataStorage
+
+**Decision**: Record successful execution identities in a dedicated Revit
+`DataStorage` entity using a stable Extensible Storage ledger schema. Check the
+ledger before confirmation and again immediately before transaction work.
+
+**Rationale**: A document-level record survives element selection changes and
+provides one deterministic duplicate check. Recording it in the same transaction
+as element creation keeps model geometry and the success marker atomic.
+
+**Alternatives considered**:
+
+- Search created elements only: rejected because deleted or partially edited
+  elements make duplicate detection ambiguous.
+- Use only the external execution-result JSON: rejected because it may be moved,
+  deleted, or belong to another Revit document.
 
 ## Decision: Project Context Remains Source Of Runtime Assumptions
 

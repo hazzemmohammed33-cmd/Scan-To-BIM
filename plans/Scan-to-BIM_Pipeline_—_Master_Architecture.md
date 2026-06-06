@@ -184,9 +184,25 @@ For repeatable local handoff runs, `POST /ai/plan-file` accepts an
 coordinate and inferred-geometry policy, projects wall centerlines and
 floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
 opening Revit. The Revit add-in workspace at `D:\ITI\Revit API\project` provides
-Load AI Plan and Create from AI Plan ribbon commands. Creation requires explicit
-confirmation, runs inside a manual transaction, writes source metadata, and
-emits `*_revit_execution_result.json`.
+native Load and Preview plus Confirm and Create ribbon commands. The first
+milestone is read-only: it displays create/review/ignore counts, coordinate
+status, and warnings, then permits only confirm or cancel. WebView2, point-cloud
+upload, pipeline launch, chat, and action-plan edits remain deferred.
+The add-in computes a SHA-256 identity from the exact saved action-plan bytes,
+binds loaded state to the active document, verifies that the file has not
+changed, resolves all required Revit levels and types, and blocks an identity
+already recorded in the active document. All wall, floor, and ceiling creation,
+element metadata, and the successful execution-ledger record share one manual
+transaction; any failure rolls back the entire run.
+Created elements store authoritative structured audit data in Revit Extensible
+Storage schema `4fc4cf7c-f6d7-44c4-891d-5ee83f8f17bb`, while the built-in
+Comments parameter carries a concise readable summary. Successful runs are
+stored in a document `DataStorage` ledger using schema
+`a8adab56-31dc-41e2-bf47-e81f35cc54f4`. The add-in writes
+`*_revit_execution_result.json` with the execution identity and explicit
+`committed` or `rolled_back` transaction status. A result-file write failure
+after a successful Revit commit is reported separately and is never described
+as a model rollback.
 `execution/run_room_to_revit.ps1` is the single-room orchestration entry point:
 it runs integrated classification, verifies local Ollama/model readiness,
 invokes the AI planning sidecar, and writes the deterministic Revit preview.

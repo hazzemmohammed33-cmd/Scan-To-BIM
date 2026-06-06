@@ -16,6 +16,14 @@
 - Q: Should local AI produce full action-plan JSON or only compact decisions? -> A: Local AI outputs compact decisions only; the Python sidecar hydrates deterministic Revit parameters and writes the final validated action-plan JSON.
 - Q: Is the local model required for the Revit planning/user-communication flow? -> A: The local model is required; if unavailable, Revit action-plan generation fails with a visible error instead of silently producing a model-free plan.
 - Q: What is the deterministic fallback when the required planning model is unavailable? -> A: The core pipeline still produces the compact `*_ai_revit_review.json` as the shippable review/export deliverable; only interactive AI planning and trusted action-plan generation are unavailable.
+- Q: Which UI scope defines the first Revit milestone? -> A: Native Revit UI for loading an action plan, previewing counts and warnings, confirming, and creating elements.
+
+### Session 2026-06-07
+
+- Q: What should happen if one element fails during creation? -> A: Roll back the entire creation run and leave no partially created model.
+- Q: How should created-element metadata be stored? -> A: Store the authoritative structured audit record in Revit Extensible Storage and write a concise summary to the built-in Comments parameter.
+- Q: What should happen when the same action plan is executed twice? -> A: Block execution of an action plan that has already completed successfully in the active Revit document.
+- Q: Should the first native preview UI allow action-plan edits? -> A: No; the first native preview is read-only and permits only explicit confirm or cancel.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -83,6 +91,11 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 1. **Given** an AI action plan requiring confirmation, **When** the user has not approved drawing, **Then** no Revit elements are created.
 2. **Given** the user approves a valid action plan, **When** the Revit execution layer runs, **Then** native elements are created only for confirmed actions and include source segment IDs.
 3. **Given** the user requests a level correction such as moving a floor to Level 2, **When** the plan is updated, **Then** the revised action plan reflects the target level before execution.
+4. **Given** the first Revit milestone, **When** the user opens the add-in, **Then** the native Revit UI supports loading a saved action plan, previewing counts and warnings, explicit confirmation, and element creation without requiring WebView2, point-cloud upload, pipeline launch, or chat.
+5. **Given** a confirmed action plan with multiple create actions, **When** any element fails during creation, **Then** the entire transaction is rolled back and no elements from that run remain in the model.
+6. **Given** an element is created successfully, **When** its properties and add-in audit data are inspected, **Then** Extensible Storage contains the structured source/action metadata and Comments contains a readable audit summary.
+7. **Given** an action plan was already executed successfully in the active document, **When** the user attempts to execute the same plan again, **Then** the add-in blocks the run before opening a transaction and reports that the plan was already completed.
+8. **Given** a valid action plan is loaded in the first native Revit UI milestone, **When** the preview is displayed, **Then** plan contents are read-only and the user can only confirm creation or cancel without modifying actions, levels, types, or thickness.
 
 ### Edge Cases
 
@@ -91,6 +104,8 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - Handoff units and project context units disagree; conversion must normalize or reject with a clear reason before candidate generation.
 - A segment category is unsupported for v1 creation; skipped output must be summarized without sending excessive raw skipped objects to AI.
 - AI returns an unknown action, unknown source ID, malformed parameter, or geometry outside provided candidate bounds; execution must reject the plan before drawing.
+- Any native element creation failure must roll back the entire confirmed run and record the failure without leaving successfully created actions from that run in the model.
+- An action plan whose successful execution identity is already recorded in the active document must be rejected before creation to prevent duplicate native elements.
 - AI attempts to emit Revit parameters, geometry, projection data, or other nested execution payloads; the sidecar must ignore or reject those fields and hydrate execution parameters only from converter-provided candidates.
 - Local Ollama sidecar is disabled, unreachable, or returns malformed output; the pipeline may keep the compact `*_ai_revit_review.json` artifact for debugging, but the Revit planning/user-communication flow must fail visibly and must not produce a trusted action plan.
 - The sidecar process is live but Ollama or the configured model is not ready; readiness must fail and distinguish process liveness from planning readiness.
@@ -120,6 +135,11 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - **FR-018**: The AI bridge MUST deterministically preserve strong v1 creation candidates in the action plan: `strong_wall_candidate` as `create_wall`, `strong_floor_candidate` as `create_floor`, and `strong_ceiling_candidate` as `create_ceiling`, while leaving ambiguous, tiny, disabled, or low-confidence candidates for review/ignore policy.
 - **FR-019**: Before Revit execution, create actions MUST carry projection intent so wall centerlines are projected to their wall/base planes and floor/ceiling profiles are projected to horizontal element planes before native elements are drawn.
 - **FR-020**: The Python sidecar MUST be the authoritative serializer for `*_ai_revit_action_plan.json`; it MUST hydrate Revit metadata, geometry, and projection parameters from the compact review handoff rather than trusting local AI to produce nested execution payloads.
+- **FR-021**: The first Revit UI milestone MUST use native add-in controls for loading a saved action plan, displaying preview counts and warnings, collecting explicit confirmation, and creating native elements; WebView2 hosting, point-cloud upload, pipeline launch, and chat are out of scope for this milestone.
+- **FR-022**: Native element creation MUST be atomic for each confirmed run; if any create action fails, the Revit execution layer MUST roll back the entire transaction, leave no elements from that run, and report the failed action and reason.
+- **FR-023**: Created elements MUST store the authoritative structured audit metadata in Revit Extensible Storage, including source segment IDs, candidate IDs, action ID/type, confidence, reason, and source run or action-plan path; the built-in Comments parameter MUST contain a concise human-readable summary of that audit link.
+- **FR-024**: Before opening a creation transaction, the add-in MUST derive a stable action-plan execution identity and check the active document for a matching successful run; it MUST block repeated execution of the same plan and show a clear duplicate-run message.
+- **FR-025**: The first native preview UI MUST present the loaded action plan as read-only and expose only explicit confirm and cancel operations; action, level, type, thickness, review, and ignore editing are deferred beyond this milestone.
 
 ### Key Entities
 

@@ -150,25 +150,17 @@ Validation:
 - If local model is unavailable, empty, truncated, malformed, or decision-invalid, no trusted action plan is saved.
 - The compact review handoff remains the deterministic fallback deliverable when interactive planning is unavailable.
 
-## Revised Action Plan
+## Revised Action Plan (Deferred)
 
-A new validated `*_ai_revit_action_plan.json` produced after supported
-pre-execution user corrections.
+The first native Revit milestone does not edit plans. Level, type, thickness,
+review, and ignore corrections remain a later workflow that must save and
+revalidate a new action-plan artifact before execution.
 
-Allowed corrections:
+Validation for the current milestone:
 
-- target level
-- target type
-- wall thickness
-- action changed to `review`
-- action changed to `ignore`
-
-Validation:
-
-- Preserve original source IDs, candidate IDs, and action identity/audit link.
-- Re-run schema, source uniqueness, geometry, coordinate, and confirmation checks.
-- Do not execute unsaved UI-only corrections.
-- Save the revised plan before Revit creation.
+- The loaded saved action plan is immutable in the UI.
+- No transient UI state may alter execution parameters.
+- The user may only confirm or cancel.
 
 ## Projection Intent
 
@@ -223,7 +215,9 @@ Fields:
 - `schema_version`
 - `artifact_type`: `revit_execution_result`
 - `source_action_plan`
+- `execution_identity`: SHA-256 digest of the exact loaded plan bytes
 - `confirmed_by_user`
+- `transaction_status`: `committed` or `rolled_back`
 - `created_elements[]`: action ID/source IDs/Revit element ID/category/type/level
 - `skipped_actions[]`
 - `failed_actions[]`
@@ -232,10 +226,73 @@ Fields:
 State transitions:
 
 1. Preview accepted by user.
-2. Revit transaction starts.
-3. Native elements are created.
-4. Source metadata is attached.
-5. Transaction commits or rolls back.
+2. Stable execution identity is checked against the active document ledger.
+3. Revit transaction starts.
+4. All native elements are created.
+5. Element audit metadata and the successful-run ledger record are written.
+6. Transaction commits only if every create and metadata operation succeeds;
+   otherwise the entire run rolls back.
+7. External result JSON is written after commit.
+
+## Action-Plan Execution Identity
+
+Fields:
+
+- `algorithm`: `SHA-256`
+- `digest`: lowercase hexadecimal hash of the exact action-plan file bytes
+- `source_action_plan`: normalized descriptive path
+
+Validation:
+
+- Identity is computed after loading the file and before confirmation.
+- A matching successful identity in the active document blocks execution.
+- A revised file with different bytes receives a different identity.
+
+## Revit Element Audit Entity
+
+Stored on every created element through Extensible Storage.
+
+Fields:
+
+- schema version
+- execution identity
+- source action-plan path
+- action ID
+- action type
+- candidate ID
+- source segment IDs
+- confidence
+- reason
+
+Comments summary:
+
+- concise action ID/type, candidate ID, source IDs, confidence, and execution
+  identity prefix
+
+Validation:
+
+- Extensible Storage write failure is a transaction failure.
+- Comments is written when available and writable.
+- Structured Extensible Storage remains authoritative.
+
+## Revit Execution Ledger
+
+Stored in a dedicated document-level `DataStorage` entity.
+
+Fields per successful run:
+
+- execution identity
+- source action-plan path
+- UTC completion timestamp
+- created element IDs
+- action IDs
+
+Validation:
+
+- Ledger schema uses a stable GUID.
+- A successful record is written in the same transaction as created elements.
+- Duplicate identity blocks a new run before creation.
+- Rolled-back runs leave no successful ledger entry.
 
 ## Revit Add-In Command State
 
@@ -246,6 +303,7 @@ States:
 - `NoPlanLoaded`
 - `PlanLoaded`
 - `PreviewValidated`
+- `DuplicateBlocked`
 - `AwaitingConfirmation`
 - `Executing`
 - `Completed`
@@ -255,3 +313,6 @@ Validation:
 
 - `Executing` can only follow explicit user confirmation.
 - Revit document changes happen only inside manual transactions.
+- The preview is read-only in the first milestone.
+- `DuplicateBlocked` cannot transition to `Executing`.
+- Any failure during `Executing` transitions to `Failed` after full rollback.
