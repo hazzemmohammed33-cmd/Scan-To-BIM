@@ -1,0 +1,196 @@
+# Quickstart: Context-Aware AI Revit Reconstruction
+
+## 1. Produce Compact Revit AI Handoff
+
+Run the integrated pipeline or mode runner until the room folder contains:
+
+```text
+*_ai_revit_review.json
+```
+
+Example existing handoff:
+
+```text
+D:\ITI\PCO project\PointCloudPipeline\.tmp\mode_runs\conferenceRoom_1\conferenceRoom_1\integration run\conferenceRoom_1_ai_revit_review.json
+```
+
+## 2. Start Ollama
+
+```powershell
+ollama --version
+ollama pull qwen3:8b
+Invoke-RestMethod http://127.0.0.1:11434/api/version
+```
+
+## 3. Start The AI Revit Bridge
+
+From the repository root:
+
+```powershell
+conda run -n scan2bim python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port 8765
+```
+
+Health:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+```
+
+Expected readiness requires:
+
+```text
+status = ok
+sidecar_live = true
+ollama_reachable = true
+configured_model = qwen3:8b
+model_available = true
+```
+
+Docs:
+
+```text
+http://127.0.0.1:8765/docs
+```
+
+The root URL may return a small sidecar link object or FastAPI not-found behavior depending on version. Use `/health` and `/docs` for validation.
+
+## 4. Save An Action Plan Beside The Handoff
+
+The local model is required for this step. If Ollama or the sidecar is not
+reachable, `/ai/plan-file` must fail visibly and must not save a trusted
+model-free action plan.
+
+```powershell
+$handoffPath = "D:\ITI\PCO project\PointCloudPipeline\.tmp\mode_runs\conferenceRoom_1\conferenceRoom_1\integration run\conferenceRoom_1_ai_revit_review.json"
+$body = @{ input_path = $handoffPath } | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:8765/ai/plan-file -Method Post -ContentType "application/json" -Body $body
+```
+
+Expected output:
+
+```text
+*_ai_revit_action_plan.json
+```
+
+For the current `conferenceRoom_1` smoke input, expected action counts are:
+
+```text
+4 create_wall
+1 create_floor
+1 create_ceiling
+1 review
+1 ignore
+```
+
+## 5. Inspect The Action Plan
+
+```powershell
+$planPath = "D:\ITI\PCO project\PointCloudPipeline\.tmp\mode_runs\conferenceRoom_1\conferenceRoom_1\integration run\conferenceRoom_1_ai_revit_action_plan.json"
+$plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+$plan.actions | Group-Object action | Select-Object Count,Name | Sort-Object Name | Format-Table -AutoSize
+```
+
+Check create actions include:
+
+```text
+schema_version
+artifact_type
+parameters.revit
+parameters.geometry_for_revit
+parameters.projection
+```
+
+The local model response itself should be decision-only. The sidecar, not Qwen,
+hydrates `parameters.revit`, `parameters.geometry_for_revit`, and
+`parameters.projection` from the compact review handoff.
+
+Optional timing check for the v1 review flow:
+
+```powershell
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+# Run the /ai/plan-file command above, then inspect action counts.
+$timer.Stop()
+$timer.Elapsed
+if ($timer.Elapsed.TotalMinutes -ge 5) { throw "Planning exceeded 5 minutes" }
+```
+
+For a single-room demo, the handoff-to-reviewed-action-plan flow should remain
+under 5 minutes.
+
+## 6. Planned Dry-Run Preview
+
+The next implementation slice should add a deterministic preview command that reads:
+
+```text
+*_ai_revit_action_plan.json
+```
+
+and writes:
+
+```text
+*_revit_execution_preview.json
+```
+
+Preview must show:
+
+```text
+would create walls/floors/ceilings
+review/ignore counts
+projected geometry
+warnings
+rejections
+```
+
+No Revit document should be modified during preview.
+
+The preview smoke must assert elapsed time is below 10 seconds for tens of v1
+create actions on the target workstation.
+
+## 7. Planned Revit Add-In Flow
+
+Use the existing Revit add-in pattern:
+
+```text
+App : IExternalApplication
+  creates ribbon / dockable panel
+
+LoadAiPlanCommand : IExternalCommand
+  loads action plan and preview
+
+CreateFromAiPlanCommand : IExternalCommand
+  validates, confirms, projects, and creates native elements
+```
+
+Execution sequence:
+
+```text
+open Revit
+click Scan to BIM / Load AI Plan
+select *_ai_revit_action_plan.json
+review preview counts and projected geometry
+confirm
+create native walls/floors/ceilings
+write *_revit_execution_result.json
+```
+
+## 8. Validation Commands
+
+```powershell
+python -m py_compile .\ml\ollama_revit_sidecar.py
+dotnet test .\tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter BimExportStageTests
+```
+
+Manual sidecar smoke:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+```
+
+Required-model failure smoke:
+
+```powershell
+# Stop Ollama or point OLLAMA_URL to an unused loopback port, then call /ai/plan-file.
+# Expected: not-ready/model-unavailable error and no trusted
+# *_ai_revit_action_plan.json. The existing *_ai_revit_review.json remains the
+# deterministic fallback deliverable.
+```

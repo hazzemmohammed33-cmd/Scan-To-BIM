@@ -9,7 +9,13 @@
 
 ### Session 2026-06-05
 
-- Q: Should the integrated pipeline only export compact AI handoff JSON, optionally call local Ollama, or require Ollama during the run? -> A: Integrated pipeline exports `*_ai_revit_review.json`, then optionally calls local Ollama sidecar when enabled and saves an AI action-plan artifact; if unavailable, export still succeeds with a visible warning.
+- Q: Should the integrated pipeline only export compact AI handoff JSON, optionally call local Ollama, or require Ollama during the run? -> A: Integrated pipeline exports `*_ai_revit_review.json`; Revit action-plan generation follows the current required-model rule and must not fabricate a trusted plan when the model is unavailable.
+
+### Session 2026-06-06
+
+- Q: Should local AI produce full action-plan JSON or only compact decisions? -> A: Local AI outputs compact decisions only; the Python sidecar hydrates deterministic Revit parameters and writes the final validated action-plan JSON.
+- Q: Is the local model required for the Revit planning/user-communication flow? -> A: The local model is required; if unavailable, Revit action-plan generation fails with a visible error instead of silently producing a model-free plan.
+- Q: What is the deterministic fallback when the required planning model is unavailable? -> A: The core pipeline still produces the compact `*_ai_revit_review.json` as the shippable review/export deliverable; only interactive AI planning and trusted action-plan generation are unavailable.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -39,10 +45,12 @@ As an AI review user, I need the converter to output compact, project-aware Revi
 
 **Acceptance Scenarios**:
 
-1. **Given** strong wall, floor, and ceiling candidates, **When** AI review runs, **Then** the returned plan may include `create_wall`, `create_floor`, and `create_ceiling` actions using only the provided source IDs.
+1. **Given** strong wall, floor, and ceiling candidates, **When** AI review runs, **Then** the returned plan must include `create_wall`, `create_floor`, and `create_ceiling` actions using only the provided source IDs.
 2. **Given** small fragments, low-confidence segments, or unsupported labels, **When** AI review runs, **Then** the returned plan uses `review`, `ignore`, or a summarized skipped reason rather than inventing geometry or actions.
 3. **Given** a user instruction such as "prepare the model and ask before drawing", **When** the review plan is returned, **Then** the plan requires user confirmation before any Revit element creation.
-4. **Given** the integrated pipeline is configured for AI review but the local Ollama sidecar is unavailable, **When** the compact Revit review handoff is produced, **Then** the pipeline still succeeds, records a visible AI-unavailable warning, and does not emit a fake action plan.
+4. **Given** the integrated pipeline is configured for AI review but the local Ollama sidecar is unavailable, **When** the compact Revit review handoff is produced, **Then** Revit action-plan generation fails with a visible model-unavailable error and does not emit a model-free or fake action plan.
+5. **Given** local AI review is enabled, **When** the sidecar calls Ollama, **Then** Ollama returns only compact action decisions and the Python sidecar attaches deterministic Revit metadata, geometry, and projection parameters before saving the final action plan.
+6. **Given** the sidecar process is running but Ollama is unreachable or `qwen3:8b` is unavailable, **When** readiness is checked, **Then** the sidecar reports not-ready and action-plan generation fails before writing output.
 
 ---
 
@@ -83,7 +91,9 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - Handoff units and project context units disagree; conversion must normalize or reject with a clear reason before candidate generation.
 - A segment category is unsupported for v1 creation; skipped output must be summarized without sending excessive raw skipped objects to AI.
 - AI returns an unknown action, unknown source ID, malformed parameter, or geometry outside provided candidate bounds; execution must reject the plan before drawing.
-- Local Ollama sidecar is disabled, unreachable, or returns malformed output; the integrated pipeline must keep the compact `*_ai_revit_review.json` artifact and record that no trusted AI action plan was produced.
+- AI attempts to emit Revit parameters, geometry, projection data, or other nested execution payloads; the sidecar must ignore or reject those fields and hydrate execution parameters only from converter-provided candidates.
+- Local Ollama sidecar is disabled, unreachable, or returns malformed output; the pipeline may keep the compact `*_ai_revit_review.json` artifact for debugging, but the Revit planning/user-communication flow must fail visibly and must not produce a trusted action plan.
+- The sidecar process is live but Ollama or the configured model is not ready; readiness must fail and distinguish process liveness from planning readiness.
 - Confidence, dimensions, area, or bounds are missing for a segment needed by a rule; that segment must become review-required or skipped with a reason.
 
 ## Requirements *(mandatory)*
@@ -97,24 +107,29 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - **FR-005**: Wall candidates MUST include centerline-orientation intent, length, height, thickness, and whether the geometry came from direct evidence, merged fragments, or inferred spans.
 - **FR-006**: Floor and ceiling candidates MUST use project-aware area thresholds before they are eligible for automatic creation.
 - **FR-007**: Unsupported labels and rejected segments MUST be summarized for AI review by count and main reason, with optional per-label counts, rather than flooding the AI input with all raw skipped objects.
-- **FR-008**: AI review MUST return a structured action plan with bounded actions: `create_wall`, `create_floor`, `create_ceiling`, `merge_wall_fragments`, `ignore`, and `review` for v1.
-- **FR-009**: AI review MUST NOT invent source IDs, category names, levels, family/type names, or geometry outside the converter-provided candidates and project context.
-- **FR-010**: The action plan MUST include user-facing summary text, action reasons, action confidence, source IDs, parameters required for execution, and whether user confirmation is required.
+- **FR-008**: The Python sidecar MUST accept only compact local-AI decisions using the bounded actions `create_wall`, `create_floor`, `create_ceiling`, `merge_wall_fragments`, `ignore`, and `review` for v1, and MUST reject model-authored nested execution payloads.
+- **FR-009**: The Python sidecar MUST reject AI decisions containing unknown source IDs, category names, levels, family/type names, or geometry outside the converter-provided candidates and project context.
+- **FR-010**: The final sidecar-written action plan MUST include user-facing summary text, action reasons, action confidence, source IDs, deterministic parameters required for execution, and whether user confirmation is required.
 - **FR-011**: The Revit execution layer MUST execute only confirmed, validated action-plan items and MUST reject malformed, unsupported, or unconfirmed actions before drawing.
-- **FR-012**: Created Revit elements MUST retain source metadata linking them back to segment IDs and candidate/action IDs for audit and later correction.
+- **FR-012**: Created Revit elements MUST retain source metadata linking them back to segment IDs, candidate IDs, and action IDs for audit and later correction.
 - **FR-013**: Inferred geometry MUST be explicitly marked in candidates and action plans, and policy MUST allow disabling inferred geometry for conservative demos.
 - **FR-014**: Coordinate transform status MUST be carried through candidates and action plans; local coordinates are allowed for the first demo only when the context explicitly accepts local placement.
 - **FR-015**: User corrections such as changing level, ignoring a candidate, or adjusting default wall thickness MUST update the action plan before execution rather than modifying Revit silently.
 - **FR-016**: The first demo scope MUST prioritize full-height walls, one main floor, one main ceiling, user confirmation, and source metadata before doors, windows, furniture, or broad family placement.
-- **FR-017**: Integrated pipeline runs MUST always export the compact `*_ai_revit_review.json` handoff when Revit review output is enabled; local Ollama sidecar review MUST be optional, enabled by explicit configuration, and produce a separate AI action-plan artifact only when the response is reachable and schema-valid.
+- **FR-017**: Integrated pipeline runs MUST always export the compact `*_ai_revit_review.json` handoff as the deterministic shippable fallback when Revit review output is enabled; interactive Revit action-plan generation and user communication MUST require a planning-ready local sidecar whose Ollama endpoint is reachable and whose configured model is available, and MUST produce a separate AI action-plan artifact only when the model response is decision-only and schema-valid.
+- **FR-018**: The AI bridge MUST deterministically preserve strong v1 creation candidates in the action plan: `strong_wall_candidate` as `create_wall`, `strong_floor_candidate` as `create_floor`, and `strong_ceiling_candidate` as `create_ceiling`, while leaving ambiguous, tiny, disabled, or low-confidence candidates for review/ignore policy.
+- **FR-019**: Before Revit execution, create actions MUST carry projection intent so wall centerlines are projected to their wall/base planes and floor/ceiling profiles are projected to horizontal element planes before native elements are drawn.
+- **FR-020**: The Python sidecar MUST be the authoritative serializer for `*_ai_revit_action_plan.json`; it MUST hydrate Revit metadata, geometry, and projection parameters from the compact review handoff rather than trusting local AI to produce nested execution payloads.
 
 ### Key Entities
 
 - **Pipeline Handoff**: Raw pipeline output containing segment IDs, categories, bounds, dimensions, confidence, units, and coordinate metadata.
 - **Project Context**: Project-specific assumptions and rules used to interpret handoff segments for Revit reconstruction.
 - **Revit Candidate**: A project-aware, source-linked element proposal with rule status, target Revit metadata, and geometry intent.
-- **AI Review Plan**: A structured, bounded set of proposed actions, reasons, confidence values, and confirmation state.
+- **AI Decision Plan**: A compact local-AI output containing only proposed actions, source IDs, reasons, confidence values, and confirmation state.
+- **AI Review Plan**: The final sidecar-written action-plan artifact containing validated actions plus deterministic Revit parameters hydrated from converter candidates.
 - **Inferred Span**: Geometry proposed from occlusion or fragment completion rather than directly observed point-cloud evidence.
+- **Execution Preview**: A deterministic dry-run artifact that validates an action plan, projects create geometry, and reports what would be created before Revit is modified.
 - **Execution Result**: Audit output linking confirmed plan actions to created, skipped, rejected, or failed Revit elements.
 
 ## Success Criteria *(mandatory)*
@@ -125,18 +140,20 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - **SC-002**: 100% of unsupported or rejected segments are represented in skipped/review summaries with counts and reasons.
 - **SC-003**: The same handoff processed with two different valid project contexts produces visibly different candidate defaults where levels, thresholds, or type names differ.
 - **SC-004**: 0 malformed AI action plans with unknown actions, unknown source IDs, or unconfirmed drawing requests reach Revit element creation.
-- **SC-005**: 100% of created native Revit elements in the v1 demo retain source segment metadata.
+- **SC-005**: 100% of created native Revit elements in the v1 demo retain source segment IDs, candidate IDs, and action IDs.
 - **SC-006**: For demo inputs with project transform pending, 100% of candidate/action outputs preserve local-coordinate status or explicitly record the configured transform.
 - **SC-007**: A reviewer can complete the v1 flow from handoff plus project context to reviewed action plan in under 5 minutes for a single-room scan.
-- **SC-008**: 100% of integrated runs with Ollama disabled or unavailable still write the compact Revit review handoff and record a visible warning instead of emitting an untrusted action plan.
+- **SC-008**: 100% of Revit planning attempts with Ollama disabled, unavailable, or malformed fail with a visible model-unavailable/model-invalid error and emit no trusted action plan; when the compact review handoff has already been produced, it remains available for debugging.
+- **SC-009**: For a handoff containing strong wall, floor, and ceiling candidates, the saved action plan contains corresponding `create_wall`, `create_floor`, and `create_ceiling` actions with source IDs, Revit metadata, and projection policy before any Revit drawing step.
+- **SC-010**: Dry-run validation and projection for tens of v1 create actions completes in under 10 seconds on the target workstation.
 
 ## Constitution Alignment *(mandatory)*
 
-- **Deterministic execution boundary**: The converter owns project-aware candidate generation and validation; the AI owns review/planning only; the Revit execution layer owns native element creation after user confirmation.
+- **Deterministic execution boundary**: The converter owns project-aware candidate generation and validation; the Python sidecar owns final action-plan serialization and parameter hydration; the AI owns compact review/planning decisions only; the Revit execution layer owns native element creation after user confirmation.
 - **Handoff contracts**: The handoff-to-candidate contract adds project context, Revit candidate output, AI action plan output, skipped summaries, inferred-span metadata, and execution audit links.
 - **Fail-fast gates**: Missing or invalid project context, unit mismatch, unknown action, unknown source ID, disabled category, missing confirmation, or unresolved coordinate transform policy must stop automatic creation.
-- **Canonical docs impact**: Any implementation that changes converter behavior, project context defaults, CLI/API options, action-plan schema, artifacts, or Revit handoff intent must update `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` in the same change.
-- **Local/offline behavior**: The first serious flow must work locally with handoff JSON, project context, optional local AI review when enabled, and deterministic execution; if AI is disabled or unavailable, candidates remain reviewable/exportable with a visible warning and without pretending an action plan exists.
+- **Canonical docs impact**: Any implementation that changes converter behavior, project context defaults, CLI/API options, action-plan schema, artifacts, or Revit handoff intent must update `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` in the same change.
+- **Local/offline behavior**: The first serious flow must work locally with handoff JSON, project context, required local AI review for user communication/action planning, and deterministic execution. If AI is disabled or unavailable, the compact review handoff remains the shippable deterministic fallback, while interactive Revit action planning fails visibly without pretending an action plan exists.
 - **Runtime defaults/source of truth**: Project context is the source of project assumptions; converter defaults must be demo-safe and documented, with no hidden Python/C# hardcoding for levels, thresholds, Revit types, AI permissions, or coordinate placement.
 
 ## Assumptions
