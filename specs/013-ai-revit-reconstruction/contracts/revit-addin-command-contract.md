@@ -36,6 +36,9 @@ Out of scope:
 - blocks an identity already recorded in the active document
 - resolves all levels/types before transaction work
 - asks for explicit confirmation
+- recomputes the identity from the current exact file bytes and rejects a
+  mismatch before starting the transaction
+- repeats duplicate detection after the identity recheck
 - creates all native elements in one transaction
 - writes element audit entities and the execution ledger
 - commits only when every operation succeeds
@@ -96,10 +99,12 @@ The source path is descriptive metadata, not identity input.
 The add-in checks the active document execution ledger:
 
 - once before confirmation
-- once immediately before creation
+- once immediately before creation, after recomputing and matching the current
+  exact-file-byte identity against the loaded identity
 
 A matching successful identity blocks execution with a clear duplicate-run
-message.
+message. An identity mismatch blocks execution with a stale-plan message and
+requires the user to load the plan again.
 
 ## Atomic Transaction Contract
 
@@ -109,12 +114,13 @@ Within the transaction:
 
 1. Create each native wall, floor, and ceiling.
 2. Attach Extensible Storage to every created element.
-3. Write a concise Comments summary where writable.
+3. Write the required concise Comments summary to every created element.
 4. Record the successful run in document-level `DataStorage`.
 5. Commit.
 
-Any creation, metadata, or ledger exception must roll back the entire
-transaction. No created element and no successful ledger entry may remain.
+Missing/read-only Comments, a rejected Comments value, or any other creation,
+metadata, or ledger exception must roll back the entire transaction. No created
+element and no successful ledger entry may remain.
 
 `review`, `ignore`, and advisory `merge_wall_fragments` actions create no
 elements and are represented in preview/result summaries. They are not
@@ -150,8 +156,15 @@ Comments summary includes:
 - confidence
 - execution identity prefix
 
-Stable schema GUIDs must be declared once in source and documented in the
-canonical architecture.
+Stable schema identities:
+
+- element audit schema: `ScanToBimElementAuditV1`,
+  `4fc4cf7c-f6d7-44c4-891d-5ee83f8f17bb`
+- execution ledger schema: `ScanToBimExecutionLedgerV1`,
+  `a8adab56-31dc-41e2-bf47-e81f35cc54f4`
+
+These GUIDs are declared once in source and documented in the canonical
+architecture.
 
 ## Document Execution Ledger
 
@@ -180,13 +193,23 @@ Required envelope:
   "source_action_plan": "room_ai_revit_action_plan.json",
   "execution_identity": "sha256-hex",
   "confirmed_by_user": true,
-  "transaction_status": "committed",
+  "transaction_status": "rolled_back",
   "created_elements": [],
   "skipped_actions": [],
-  "failed_actions": [],
+  "failed_actions": [
+    {
+      "action_id": "action_0003",
+      "code": "comments_write_failed",
+      "reason": "Built-in Comments parameter is read-only."
+    }
+  ],
   "warnings": []
 }
 ```
+
+Each failed-action entry requires `action_id`, `code`, and `reason`. Use the
+reserved action ID `$run` for transaction-level failures that cannot be assigned
+to one create action.
 
 The result is written after a successful commit or after rollback with
 `transaction_status: rolled_back`. Failure to write the external JSON after a
@@ -201,5 +224,9 @@ model transaction rolled back.
 3. Confirm and verify 5 native elements are committed.
 4. Inspect Extensible Storage and Comments on created elements.
 5. Verify the execution result contains identity and committed status.
-6. Execute the same plan again and verify it is blocked before transaction.
-7. Force a create/metadata failure and verify the entire run rolls back.
+6. Modify the loaded plan before confirming and verify the immediate
+   pre-transaction rehash blocks execution.
+7. Execute the same unchanged plan again and verify it is blocked before
+   transaction.
+8. Inject a required Comments failure after at least one creation attempt and
+   verify the entire run rolls back with a structured failed-action entry.

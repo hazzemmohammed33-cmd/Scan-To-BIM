@@ -220,7 +220,8 @@ Fields:
 - `transaction_status`: `committed` or `rolled_back`
 - `created_elements[]`: action ID/source IDs/Revit element ID/category/type/level
 - `skipped_actions[]`
-- `failed_actions[]`
+- `failed_actions[]`: structured entries containing `action_id`, `code`, and
+  `reason`; use reserved action ID `$run` for transaction-level failures
 - `warnings[]`
 
 State transitions:
@@ -245,6 +246,8 @@ Fields:
 Validation:
 
 - Identity is computed after loading the file and before confirmation.
+- Identity is recomputed from the current exact file bytes immediately before
+  transaction start and must match the loaded identity.
 - A matching successful identity in the active document blocks execution.
 - A revised file with different bytes receives a different identity.
 
@@ -272,7 +275,8 @@ Comments summary:
 Validation:
 
 - Extensible Storage write failure is a transaction failure.
-- Comments is written when available and writable.
+- Comments is required; a missing, read-only, or rejected Comments write is a
+  transaction failure.
 - Structured Extensible Storage remains authoritative.
 
 ## Revit Execution Ledger

@@ -24,6 +24,7 @@
 - Q: How should created-element metadata be stored? -> A: Store the authoritative structured audit record in Revit Extensible Storage and write a concise summary to the built-in Comments parameter.
 - Q: What should happen when the same action plan is executed twice? -> A: Block execution of an action plan that has already completed successfully in the active Revit document.
 - Q: Should the first native preview UI allow action-plan edits? -> A: No; the first native preview is read-only and permits only explicit confirm or cancel.
+- Q: What should happen if the Comments parameter cannot be written? -> A: Roll back the entire creation run because both Extensible Storage and the Comments summary are required metadata.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -90,12 +91,13 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 
 1. **Given** an AI action plan requiring confirmation, **When** the user has not approved drawing, **Then** no Revit elements are created.
 2. **Given** the user approves a valid action plan, **When** the Revit execution layer runs, **Then** native elements are created only for confirmed actions and include source segment IDs.
-3. **Given** the user requests a level correction such as moving a floor to Level 2, **When** the plan is updated, **Then** the revised action plan reflects the target level before execution.
+3. **Given** a later milestone supports a level correction such as moving a floor to Level 2, **When** the plan is updated, **Then** the revised action plan reflects the target level before execution; the first native milestone does not expose this editing flow.
 4. **Given** the first Revit milestone, **When** the user opens the add-in, **Then** the native Revit UI supports loading a saved action plan, previewing counts and warnings, explicit confirmation, and element creation without requiring WebView2, point-cloud upload, pipeline launch, or chat.
 5. **Given** a confirmed action plan with multiple create actions, **When** any element fails during creation, **Then** the entire transaction is rolled back and no elements from that run remain in the model.
 6. **Given** an element is created successfully, **When** its properties and add-in audit data are inspected, **Then** Extensible Storage contains the structured source/action metadata and Comments contains a readable audit summary.
 7. **Given** an action plan was already executed successfully in the active document, **When** the user attempts to execute the same plan again, **Then** the add-in blocks the run before opening a transaction and reports that the plan was already completed.
 8. **Given** a valid action plan is loaded in the first native Revit UI milestone, **When** the preview is displayed, **Then** plan contents are read-only and the user can only confirm creation or cancel without modifying actions, levels, types, or thickness.
+9. **Given** one or more elements have been created inside the active transaction, **When** required Extensible Storage or Comments metadata cannot be written, **Then** the entire transaction is rolled back and no elements or successful execution-ledger record remain.
 
 ### Edge Cases
 
@@ -105,7 +107,9 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - A segment category is unsupported for v1 creation; skipped output must be summarized without sending excessive raw skipped objects to AI.
 - AI returns an unknown action, unknown source ID, malformed parameter, or geometry outside provided candidate bounds; execution must reject the plan before drawing.
 - Any native element creation failure must roll back the entire confirmed run and record the failure without leaving successfully created actions from that run in the model.
+- Any required Extensible Storage or Comments metadata-write failure must roll back the entire confirmed run.
 - An action plan whose successful execution identity is already recorded in the active document must be rejected before creation to prevent duplicate native elements.
+- If the saved action-plan file changes after loading, an immediate pre-transaction identity recheck must reject execution and require the plan to be loaded again.
 - AI attempts to emit Revit parameters, geometry, projection data, or other nested execution payloads; the sidecar must ignore or reject those fields and hydrate execution parameters only from converter-provided candidates.
 - Local Ollama sidecar is disabled, unreachable, or returns malformed output; the pipeline may keep the compact `*_ai_revit_review.json` artifact for debugging, but the Revit planning/user-communication flow must fail visibly and must not produce a trusted action plan.
 - The sidecar process is live but Ollama or the configured model is not ready; readiness must fail and distinguish process liveness from planning readiness.
@@ -129,16 +133,16 @@ As a Revit user, I need the AI plan to be confirmed before drawing and executed 
 - **FR-012**: Created Revit elements MUST retain source metadata linking them back to segment IDs, candidate IDs, and action IDs for audit and later correction.
 - **FR-013**: Inferred geometry MUST be explicitly marked in candidates and action plans, and policy MUST allow disabling inferred geometry for conservative demos.
 - **FR-014**: Coordinate transform status MUST be carried through candidates and action plans; local coordinates are allowed for the first demo only when the context explicitly accepts local placement.
-- **FR-015**: User corrections such as changing level, ignoring a candidate, or adjusting default wall thickness MUST update the action plan before execution rather than modifying Revit silently.
+- **FR-015**: In a later milestone that exposes user corrections such as changing level, ignoring a candidate, or adjusting default wall thickness, every correction MUST be saved into and validated as a revised action plan before execution; the first native milestone MUST NOT expose correction editing.
 - **FR-016**: The first demo scope MUST prioritize full-height walls, one main floor, one main ceiling, user confirmation, and source metadata before doors, windows, furniture, or broad family placement.
 - **FR-017**: Integrated pipeline runs MUST always export the compact `*_ai_revit_review.json` handoff as the deterministic shippable fallback when Revit review output is enabled; interactive Revit action-plan generation and user communication MUST require a planning-ready local sidecar whose Ollama endpoint is reachable and whose configured model is available, and MUST produce a separate AI action-plan artifact only when the model response is decision-only and schema-valid.
 - **FR-018**: The AI bridge MUST deterministically preserve strong v1 creation candidates in the action plan: `strong_wall_candidate` as `create_wall`, `strong_floor_candidate` as `create_floor`, and `strong_ceiling_candidate` as `create_ceiling`, while leaving ambiguous, tiny, disabled, or low-confidence candidates for review/ignore policy.
 - **FR-019**: Before Revit execution, create actions MUST carry projection intent so wall centerlines are projected to their wall/base planes and floor/ceiling profiles are projected to horizontal element planes before native elements are drawn.
 - **FR-020**: The Python sidecar MUST be the authoritative serializer for `*_ai_revit_action_plan.json`; it MUST hydrate Revit metadata, geometry, and projection parameters from the compact review handoff rather than trusting local AI to produce nested execution payloads.
 - **FR-021**: The first Revit UI milestone MUST use native add-in controls for loading a saved action plan, displaying preview counts and warnings, collecting explicit confirmation, and creating native elements; WebView2 hosting, point-cloud upload, pipeline launch, and chat are out of scope for this milestone.
-- **FR-022**: Native element creation MUST be atomic for each confirmed run; if any create action fails, the Revit execution layer MUST roll back the entire transaction, leave no elements from that run, and report the failed action and reason.
-- **FR-023**: Created elements MUST store the authoritative structured audit metadata in Revit Extensible Storage, including source segment IDs, candidate IDs, action ID/type, confidence, reason, and source run or action-plan path; the built-in Comments parameter MUST contain a concise human-readable summary of that audit link.
-- **FR-024**: Before opening a creation transaction, the add-in MUST derive a stable action-plan execution identity and check the active document for a matching successful run; it MUST block repeated execution of the same plan and show a clear duplicate-run message.
+- **FR-022**: Native element creation MUST be atomic for each confirmed run; if any create action or required metadata write fails, the Revit execution layer MUST roll back the entire transaction, leave no elements from that run, and record a structured failed-action entry containing at least `action_id`, `code`, and `reason`.
+- **FR-023**: Created elements MUST store the authoritative structured audit metadata in Revit Extensible Storage, including source segment IDs, candidate IDs, action ID/type, confidence, reason, and source run or action-plan path; the built-in Comments parameter MUST contain a concise human-readable summary of that audit link, and inability to write either required metadata representation MUST fail and roll back the run.
+- **FR-024**: Before confirmation, the add-in MUST derive a stable action-plan execution identity and check the active document for a matching successful run; immediately before opening the creation transaction, it MUST recompute the identity from the current exact file bytes, reject a mismatch with the loaded identity, repeat the duplicate check, and show a clear stale-plan or duplicate-run message.
 - **FR-025**: The first native preview UI MUST present the loaded action plan as read-only and expose only explicit confirm and cancel operations; action, level, type, thickness, review, and ignore editing are deferred beyond this milestone.
 
 ### Key Entities

@@ -126,7 +126,8 @@ safe retries after corrected input.
 
 **Decision**: Stable Revit Extensible Storage schemas hold the authoritative
 structured element audit data. The built-in Comments parameter holds a concise
-human-readable summary.
+human-readable summary. Both representations are required for this milestone;
+failure to write either one rolls back the full creation transaction.
 
 **Rationale**: Extensible Storage preserves typed add-in-owned fields without
 requiring project parameter setup. Comments keeps the main source/action link

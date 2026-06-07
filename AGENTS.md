@@ -4,7 +4,7 @@
 
 When you change pipeline behavior, defaults, CLI flags, API job options, stages, artifacts, or project layout in this folder, **update the same PR/change**:
 
-- `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` â€” canonical architecture, stages, config, artifacts, and handoff intent.
+- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` — canonical architecture, stages, config, artifacts, and handoff intent.
 
 Older architecture notes live under `plans/legacy/` for history only. Do not treat them as active guidance unless a user explicitly asks for historical context.
 

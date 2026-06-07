@@ -19,10 +19,11 @@ load saved action plan
 ```
 
 The first milestone does not host WebView2, upload point clouds, launch the
-pipeline, expose chat, or edit action plans. Any element-creation failure rolls
-back the entire run. Structured element audit data uses Revit Extensible
-Storage, Comments provides a readable summary, and a document-level execution
-ledger blocks the same action plan from being executed twice.
+pipeline, expose chat, or edit action plans. Any element-creation or required
+metadata failure rolls back the entire run. Structured element audit data uses
+Revit Extensible Storage, Comments provides a required readable summary, and a
+document-level execution ledger blocks the same action plan from being executed
+twice.
 
 ## Technical Context
 
@@ -32,7 +33,7 @@ ledger blocks the same action plan from being executed twice.
 **Testing**: Existing .NET/Python suites; Revit add-in unit tests for plan identity and non-Revit logic; add-in build; interactive Revit smoke test for load/preview/cancel/confirm/rollback/metadata/duplicate blocking
 **Target Platform**: Local Windows workstation with Revit, .NET SDK, PowerShell, Conda `scan2bim`, and local Ollama
 **Project Type**: Mixed deterministic pipeline, local AI bridge, and Revit desktop add-in
-**Performance Goals**: Existing planning under 5 minutes and preview under 10 seconds; native preview should appear promptly for tens of actions; one confirmed room-shell run per transaction
+**Performance Goals**: Planning under 5 minutes and deterministic preview under 10 seconds for a single-room scan with tens of actions; one confirmed room-shell run per transaction
 **Constraints**: Offline/local; no AI-authored execution geometry; no AI direct Revit writes; native UI only for this milestone; read-only preview; explicit confirmation; atomic creation; duplicate-plan blocking
 **Scale/Scope**: Walls, one main floor, one main ceiling, review/ignore summary, source metadata, and execution result. WebView2, upload, pipeline launch, chat, action edits, doors/windows, and hosted families are deferred.
 
@@ -49,7 +50,7 @@ ledger blocks the same action plan from being executed twice.
   execution, or metadata schema failure stop the run before commit. Any create
   failure rolls back the full transaction.
 - **Canonical documentation**: REQUIRED. The implementation change must update
-  `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md`.
+  `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
 - **Local/offline-safe operation**: PASS. The add-in consumes local saved JSON
   and modifies only the active local Revit document.
 - **Runtime source-of-truth defaults**: PASS. Levels and types remain action-plan
@@ -83,7 +84,7 @@ PointCloudPipeline/
 |-- ml/ollama_revit_sidecar.py
 |-- execution/revit_execution_preview.py
 |-- tests/
-`-- plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md
+`-- plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md
 
 D:/ITI/Revit API/project/src/
 |-- BIMIntelligenceConsole/
@@ -96,7 +97,7 @@ D:/ITI/Revit API/project/src/
 |       |-- RevitActionPlanValidator.cs
 |       |-- RevitElementCreationService.cs
 |       |-- RevitSourceMetadataService.cs
-|       |-- RevitExecutionIdentityService.cs
+|       |-- ActionPlanExecutionIdentity.cs
 |       |-- RevitExecutionLedgerService.cs
 |       `-- RevitExecutionResultWriter.cs
 `-- BIMIntelligenceConsole.Tests/
@@ -117,6 +118,8 @@ introduced yet.
 - write structured audit metadata through a stable Extensible Storage schema
   and a concise Comments summary
 - derive a stable SHA-256 execution identity from the exact action-plan bytes
+- recompute that identity immediately before transaction start and reject stale
+  loaded plans
 - store successful identities in a document-level `DataStorage` ledger
 - block duplicate execution before opening the creation transaction
 
@@ -145,15 +148,17 @@ introduced yet.
 ### Track B: Atomic Revit Execution
 
 1. Compute the action-plan SHA-256 identity from the exact file bytes.
-2. Check the active document execution ledger before confirmation and before
-   transaction start.
+2. Check the active document execution ledger before confirmation.
 3. Resolve every required level and type during preflight.
 4. Ask for explicit confirmation.
-5. Create all executable walls, floor, and ceiling in one transaction.
-6. Treat every unexpected create or metadata failure as critical and roll back
+5. Recompute the identity from the current file bytes, reject a mismatch with
+   the loaded identity, and repeat the execution-ledger duplicate check.
+6. Create all executable walls, floor, and ceiling in one transaction.
+7. Treat every unexpected create or metadata failure as critical and roll back
    the whole run; review/ignore/merge-warning actions are non-create plan
    outcomes, not transaction failures.
-7. Commit only after native creation, element metadata, and successful-run
+8. Commit only after native creation, both required metadata representations,
+   and successful-run
    ledger recording all succeed.
 
 ### Track C: Audit And Idempotency
@@ -161,11 +166,14 @@ introduced yet.
 1. Define stable Extensible Storage schemas with fixed GUIDs.
 2. Store source IDs, candidate ID, action ID/type, confidence, reason, source
    plan path, and execution identity on each created element.
-3. Write a concise readable summary to Comments.
+3. Write a concise readable summary to Comments and fail the transaction if the
+   parameter is missing, read-only, or rejects the value.
 4. Record the successful execution identity and source plan in document-level
    `DataStorage` inside the same transaction.
-5. Write `*_revit_execution_result.json` after commit and report any external
-   result-file failure without claiming the Revit transaction rolled back.
+5. Write `*_revit_execution_result.json` after commit and use structured
+   `failed_actions` entries with `action_id`, `code`, and `reason` after
+   rollback. Report any external result-file failure without claiming the Revit
+   transaction rolled back.
 
 ### Track D: Verification And Documentation
 

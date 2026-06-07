@@ -215,10 +215,13 @@ Checklist:
    confidence, reason, plan path, and execution identity.
 6. Inspect Comments for the readable audit summary.
 7. Verify `*_revit_execution_result.json` reports `committed`.
-8. Run the same plan again and verify duplicate execution is blocked.
-9. Force one unresolved type or metadata failure in a disposable test plan and
-   verify the full run rolls back with no successful ledger record.
-10. Capture screenshots of the preview, created shell, and element properties.
+8. Load a disposable copy, modify its bytes before confirmation, and verify the
+   immediate pre-transaction identity recheck blocks execution.
+9. Run the same unchanged plan again and verify duplicate execution is blocked.
+10. Inject a required Comments-write failure after at least one element creation
+    attempt and verify the full run rolls back, no successful ledger record
+    remains, and `failed_actions[]` records `action_id`, `code`, and `reason`.
+11. Capture screenshots of the preview, created shell, and element properties.
 
 Manual Revit smoke status on June 7, 2026: pending an interactive Revit session.
 Do not treat native creation, rollback, metadata, or duplicate blocking as

@@ -12,10 +12,10 @@ complete the clarified native Revit milestone.
 **Purpose**: Reconcile the existing add-in with the revised native command
 contract before implementation.
 
-- [ ] T001 Inventory current command, session, creation, metadata, result, and test behavior against `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
+- [X] T001 Inventory current command, session, creation, metadata, result, and test behavior against `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
 - [ ] T002 Confirm the Revit target/version and `RevitInstallPath` build inputs in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/BIMIntelligenceConsole.csproj`
-- [ ] T003 [P] Record fixed schema names, field names, and generated GUID decisions in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
-- [ ] T004 [P] Add reusable Office_1 expected counts and warning assertions to `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/Office1PreviewSummaryTests.cs`
+- [X] T003 [P] Record fixed schema names, field names, and generated GUID decisions in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
+- [ ] T004 [P] Add reusable Office_1 action-plan fixture data for the preview tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/Office1PreviewFixture.cs`
 
 ---
 
@@ -26,11 +26,11 @@ by the native UI and execution command.
 
 **CRITICAL**: Complete this phase before modifying transaction behavior.
 
-- [ ] T005 Add SHA-256 exact-file-byte execution identity generation in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionIdentityService.cs`
-- [ ] T006 [P] Add execution identity unit tests for identical, copied, and modified plan files in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitExecutionIdentityServiceTests.cs`
+- [X] T005 Add SHA-256 exact-file-byte execution identity generation in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/ActionPlanExecutionIdentity.cs`
+- [ ] T006 [P] Extend execution identity tests for identical, copied, modified, and changed-after-load plan files in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/ActionPlanExecutionIdentityTests.cs`
 - [ ] T007 Extend loaded-plan session state with execution identity and active-document identity in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/ScanToBimSession.cs`
-- [ ] T008 Extend execution results with execution identity and transaction status in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionResultWriter.cs`
-- [ ] T009 [P] Add committed, rolled-back, and post-commit file-write serialization tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitExecutionResultWriterTests.cs`
+- [ ] T008 Extend execution results with execution identity, transaction status, and structured failed-action entries containing `action_id`, `code`, and `reason` in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionResultWriter.cs`
+- [ ] T009 [P] Add committed, rolled-back structured failure, and post-commit file-write serialization tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitExecutionResultWriterTests.cs`
 - [ ] T010 Add full-plan Revit preflight resolution for every required level and type in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionPreflightService.cs`
 
 **Checkpoint**: Stable identity, session state, result semantics, and complete
@@ -63,7 +63,7 @@ contract remains intact.
 model-unavailable or malformed output saves no trusted action plan.
 
 - [ ] T013 [US2] Run and fix decision-only, hydration, readiness, and failure regressions in `tests/ml/test_ollama_revit_sidecar.py`
-- [ ] T014 [US2] Re-run the Office_1 `/ai/plan-file` smoke and record the saved action-plan counts in `specs/013-ai-revit-reconstruction/quickstart.md`
+- [ ] T014 [US2] Re-run and time the Office_1 `/ai/plan-file` smoke, assert completion under 5 minutes, and record saved action-plan counts in `specs/013-ai-revit-reconstruction/quickstart.md`
 
 **Checkpoint**: The saved action plan remains the sole executable source of
 truth consumed by Revit.
@@ -79,7 +79,7 @@ non-executable before native creation.
 review/ignore outcomes, and keeps merge execution advisory-only.
 
 - [ ] T015 [US3] Run and fix fragment, inferred-geometry, review, ignore, and merge-warning regressions in `tests/ml/test_revit_execution_preview.py`
-- [ ] T016 [US3] Verify Office_1 preview reports 2 review groups, 1 ignored action, 0 rejected actions, and the advisory merge warning using `specs/013-ai-revit-reconstruction/quickstart.md`
+- [ ] T016 [US3] Time the Office_1 preview under 10 seconds and verify it reports 2 review groups, 1 ignored action, 0 rejected actions, and the advisory merge warning using `specs/013-ai-revit-reconstruction/quickstart.md`
 
 **Checkpoint**: Only validated wall/floor/ceiling creates can reach the native
 transaction.
@@ -99,7 +99,7 @@ forced failure rolls everything back, and a second execution is blocked.
 ### Tests
 
 - [X] T017 [P] [US4] Add read-only preview summary tests for category counts, review/ignore counts, coordinate status, and warnings in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitPlanPreviewServiceTests.cs`
-- [X] T018 [P] [US4] Add element audit payload and Comments-summary formatting tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitSourceMetadataServiceTests.cs`
+- [ ] T018 [P] [US4] Add element audit payload, Comments-summary formatting, and required Comments missing/read-only/write-failure policy tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitSourceMetadataServiceTests.cs`
 - [X] T019 [P] [US4] Add execution-ledger record and duplicate identity tests in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitExecutionLedgerServiceTests.cs`
 - [X] T020 [P] [US4] Add preflight aggregation tests proving one unresolved level/type blocks the whole run in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole.Tests/RevitExecutionPreflightServiceTests.cs`
 
@@ -112,23 +112,23 @@ forced failure rolls everything back, and a second execution is blocked.
 ### Structured Audit Metadata
 
 - [X] T024 [US4] Implement the fixed element Extensible Storage schema and authoritative audit entity in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitSourceMetadataService.cs`
-- [X] T025 [US4] Add the concise built-in Comments audit summary while keeping Extensible Storage authoritative in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitSourceMetadataService.cs`
+- [ ] T025 [US4] Make the concise built-in Comments audit summary required and throw on a missing, read-only, or rejected write while keeping Extensible Storage authoritative in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitSourceMetadataService.cs`
 - [X] T026 [US4] Pass execution identity and complete action audit fields into metadata writes from `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitElementCreationService.cs`
 
 ### Duplicate Prevention And Atomic Execution
 
 - [X] T027 [US4] Implement the fixed document `DataStorage` execution-ledger schema, lookup, and successful-record write in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/ScanToBim/RevitExecutionLedgerService.cs`
-- [X] T028 [US4] Add duplicate checks before confirmation and immediately before transaction work in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
+- [ ] T028 [US4] Recompute the current exact-file-byte identity after confirmation, reject a mismatch with the loaded identity, and repeat duplicate checks immediately before transaction work in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
 - [X] T029 [US4] Integrate full-plan preflight before confirmation in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
-- [X] T030 [US4] Refactor creation into one explicit all-or-nothing transaction covering elements, metadata, and the successful ledger record in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
+- [ ] T030 [US4] Verify one explicit all-or-nothing transaction rolls back elements, required Extensible Storage, required Comments, and the successful ledger record on any failure in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
 - [X] T031 [US4] Record review/ignore/merge outcomes without treating them as partial create failures in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
-- [X] T032 [US4] Write committed or rolled-back execution results with correct post-commit file-write error messaging in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
+- [ ] T032 [US4] Write committed or rolled-back execution results with structured failed-action entries and correct post-commit file-write error messaging in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/CreateFromAiPlanCommand.cs`
 - [X] T033 [US4] Ensure no native command exposes revision-service edits during this milestone in `D:/ITI/Revit API/project/src/BIMIntelligenceConsole/Commands/LoadAiPlanCommand.cs`
 
 ### Verification
 
-- [X] T034 [US4] Build and run all add-in unit tests through `D:/ITI/Revit API/project/BIMIntelligenceConsole.sln`
-- [ ] T035 [US4] Run the Office_1 interactive cancel/confirm/metadata/duplicate/rollback smoke and record results in `specs/013-ai-revit-reconstruction/quickstart.md`
+- [ ] T034 [US4] Build and run all add-in unit tests through `D:/ITI/Revit API/project/BIMIntelligenceConsole.sln` after T018, T025, T028, T030, and T032 are complete
+- [ ] T035 [US4] Run the Office_1 interactive cancel/confirm/metadata/stale-file/duplicate smoke plus a controlled Comments failure after at least one creation attempt, and record atomic rollback and structured failure results in `specs/013-ai-revit-reconstruction/quickstart.md`
 - [ ] T036 [US4] Capture preview, created shell, Extensible Storage inspection, and Comments screenshots under `D:/ITI/pco data/running/revit-smoke/`
 
 **Checkpoint**: The first native Revit milestone is manually demonstrated and
@@ -140,13 +140,13 @@ auditable end to end.
 
 **Purpose**: Reconcile contracts, canonical docs, and full regression evidence.
 
-- [X] T037 Update native UI scope, atomic transaction behavior, metadata schemas, and execution-ledger intent in `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md`
-- [X] T038 [P] Reconcile implemented fields and failure semantics in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
-- [X] T039 [P] Reconcile final state transitions and entities in `specs/013-ai-revit-reconstruction/data-model.md`
+- [X] T037 Update native UI scope, post-confirmation identity recheck, atomic transaction behavior, required metadata, structured failures, schemas, and execution-ledger intent in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
+- [X] T038 [P] Reconcile planned fields and failure semantics in `specs/013-ai-revit-reconstruction/contracts/revit-addin-command-contract.md`
+- [X] T039 [P] Reconcile planned state transitions and entities in `specs/013-ai-revit-reconstruction/data-model.md`
 - [X] T040 Run Python compile and focused AI/preview tests from `specs/013-ai-revit-reconstruction/quickstart.md`
 - [X] T041 Run the full pipeline .NET test suite in `tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj`
 - [X] T042 Confirm generated action-plan, preview, execution-result, and screenshot artifacts are not staged using `.gitignore` and `git status`
-- [X] T043 Record final automated and manual validation status in `specs/013-ai-revit-reconstruction/quickstart.md`
+- [ ] T043 Record final automated and manual validation status in `specs/013-ai-revit-reconstruction/quickstart.md` after T034-T036 are complete
 
 ---
 
