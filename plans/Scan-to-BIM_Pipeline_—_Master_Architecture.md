@@ -183,7 +183,7 @@ For repeatable local handoff runs, `POST /ai/plan-file` accepts an
 `execution/revit_execution_preview.py` validates a saved action plan, enforces
 coordinate and inferred-geometry policy, projects wall centerlines and
 floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
-opening Revit. The Revit add-in workspace at `D:\ITI\Revit API\project` provides
+opening Revit. The Revit add-in workspace at `D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio` provides
 native Load and Preview plus Confirm and Create ribbon commands. The first
 milestone is read-only: it displays create/review/ignore counts, coordinate
 status, and warnings, then permits only confirm or cancel. WebView2, point-cloud
@@ -198,11 +198,17 @@ repeats duplicate detection. All wall, floor, and ceiling creation, element
 metadata, and the successful execution-ledger record share one manual
 transaction; any creation or required metadata failure rolls back the entire
 run.
+The v1 action-plan aliases `Basic Wall`, `Generic Floor`, and
+`Generic Ceiling` resolve explicitly to the active document's default
+compatible category type. Other type names require an exact project match,
+and levels never use a fallback.
 Created elements store authoritative structured audit data in Revit Extensible
-Storage schema `4fc4cf7c-f6d7-44c4-891d-5ee83f8f17bb`, while the built-in
+Storage schema `efc17d67-574d-4a1d-96fe-5262c9088edc`, while the built-in
 Comments parameter carries a required concise readable summary. A missing,
 read-only, or rejected Comments write is a transaction failure, just like an
-Extensible Storage write failure. Successful runs are stored in a document
+Extensible Storage write failure. The schema stores confidence as invariant
+decimal text because it is dimensionless audit data and must not participate
+in Revit 2024's measured-unit conversion rules. Successful runs are stored in a document
 `DataStorage` ledger using schema
 `a8adab56-31dc-41e2-bf47-e81f35cc54f4`. The add-in writes
 `*_revit_execution_result.json` with the execution identity and explicit

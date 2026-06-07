@@ -27,7 +27,7 @@ twice.
 
 ## Technical Context
 
-**Language/Version**: C# `net10.0` pipeline contracts/tools; Python 3.11 FastAPI sidecar; Revit add-in C# `net48` in `D:\ITI\Revit API\project`
+**Language/Version**: C# `net10.0` pipeline contracts/tools; Python 3.11 FastAPI sidecar; Revit add-in C# `net48` in `D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio`
 **Primary Dependencies**: Existing `PointCloudEngine`, `System.Text.Json`, FastAPI/Pydantic, Ollama `qwen3:8b`, Autodesk Revit API, xUnit
 **Storage**: Versioned local JSON handoffs; Revit Extensible Storage on created elements; a Revit `DataStorage` execution ledger; Comments summary; generated artifacts under `.tmp/`
 **Testing**: Existing .NET/Python suites; Revit add-in unit tests for plan identity and non-Revit logic; add-in build; interactive Revit smoke test for load/preview/cancel/confirm/rollback/metadata/duplicate blocking
@@ -86,8 +86,8 @@ PointCloudPipeline/
 |-- tests/
 `-- plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md
 
-D:/ITI/Revit API/project/src/
-|-- BIMIntelligenceConsole/
+D:/ITI/PCO project/PointCloudPipeline/ScanToBIM-Studio/src/
+|-- ScanToBIMStudio/
 |   |-- App.cs
 |   |-- Commands/
 |   |   |-- LoadAiPlanCommand.cs
@@ -100,7 +100,7 @@ D:/ITI/Revit API/project/src/
 |       |-- ActionPlanExecutionIdentity.cs
 |       |-- RevitExecutionLedgerService.cs
 |       `-- RevitExecutionResultWriter.cs
-`-- BIMIntelligenceConsole.Tests/
+`-- ScanToBIMStudio.Tests/
 ```
 
 **Structure Decision**: Keep the existing ribbon plus `IExternalCommand`
@@ -205,5 +205,7 @@ introduced yet.
   master architecture in the same change.
 - **Local/offline-safe operation**: PASS. No new service dependency is added to
   the Revit creation step.
-- **Runtime source-of-truth defaults**: PASS. The add-in resolves names from the
-  plan and active document without hidden fallback types or levels.
+- **Runtime source-of-truth defaults**: PASS. The add-in resolves exact names
+  from the plan and active document. The documented v1 aliases `Basic Wall`,
+  `Generic Floor`, and `Generic Ceiling` resolve to the document's default
+  compatible category type; no level fallback is permitted.

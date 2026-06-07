@@ -4,7 +4,7 @@
 
 **Decision**: Use `App : IExternalApplication` to create ribbon UI and optional dockable panels, and use `IExternalCommand` classes for user-triggered loading, previewing, confirming, and creating Revit elements.
 
-**Rationale**: The existing `D:\ITI\Revit API\project` add-in already follows this pattern. `IExternalApplication` runs during Revit startup and is the right place to register UI. `IExternalCommand` runs when the user clicks a button and is the right place to access `ExternalCommandData`, validate the active document, open transactions, and create elements.
+**Rationale**: The existing `D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio` add-in already follows this pattern. `IExternalApplication` runs during Revit startup and is the right place to register UI. `IExternalCommand` runs when the user clicks a button and is the right place to access `ExternalCommandData`, validate the active document, open transactions, and create elements.
 
 **Alternatives considered**:
 

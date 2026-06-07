@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>ScanToBIM Studio</Name>
+    <Assembly>D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio\src\ScanToBIMStudio\bin\Release\net48\ScanToBIMStudio.dll</Assembly>
+    <FullClassName>ScanToBIMStudio.App</FullClassName>
+    <ClientId>ae4b5a0d-23a1-40d8-85ed-57c09181e4b4</ClientId>
+    <VendorId>ITI</VendorId>
+    <VendorDescription>ScanToBIM Studio</VendorDescription>
+  </AddIn>
+</RevitAddIns>

@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Override per machine with -p:RevitInstallPath="C:\Program Files\Autodesk\Revit 2025". -->
+    <RevitInstallPath Condition="'$(RevitInstallPath)' == ''">C:\Program Files\Autodesk\Revit 2024</RevitInstallPath>
+  </PropertyGroup>
+</Project>

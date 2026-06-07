@@ -187,8 +187,8 @@ upload, pipeline launch, chat, and action-plan editing are deferred.
 Build and test outside Revit:
 
 ```powershell
-dotnet build "D:\ITI\Revit API\project\BIMIntelligenceConsole.sln"
-dotnet test "D:\ITI\Revit API\project\src\BIMIntelligenceConsole.Tests\BIMIntelligenceConsole.Tests.csproj"
+dotnet build "D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio\ScanToBIM-Studio.sln"
+dotnet test "D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio\src\ScanToBIMStudio.Tests\ScanToBIMStudio.Tests.csproj"
 ```
 
 ### Office_1 Interactive Smoke
@@ -230,15 +230,41 @@ manually verified until this checklist is completed.
 Automated add-in status on June 7, 2026:
 
 ```text
-dotnet test D:\ITI\Revit API\project\BIMIntelligenceConsole.sln --no-restore
-Passed: 8, Failed: 0
+dotnet test D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio\ScanToBIM-Studio.sln -p:RevitInstallPath="C:\Program Files\Autodesk\Revit 2024"
+Passed: 14, Failed: 0
 
-conda run -n scan2bim python -m pytest tests/ml/test_ollama_revit_sidecar.py tests/ml/test_revit_execution_preview.py
-Passed: 23, Failed: 0
+dotnet test tests\PointCloudPipeline.Tests\PointCloudPipeline.Tests.csproj --filter BimExportStageTests
+Passed: 7, Failed: 0
 
-dotnet test tests/PointCloudPipeline.Tests/PointCloudPipeline.Tests.csproj
-Passed: 121, Failed: 0
+conda run -n scan2bim python -m pytest tests\ml\test_ollama_revit_sidecar.py
+Passed: 12, Failed: 0
+
+conda run -n scan2bim python -m pytest tests\ml\test_revit_execution_preview.py
+Passed: 11, Failed: 0
 ```
+
+Office_1 automated smoke evidence on June 7, 2026:
+
+```text
+review candidates: 18
+candidate source IDs / levels / types / geometry: 18 / 18 / 18 / 18
+executable creates with level / type / geometry / projection / source IDs: 5 / 5 / 5 / 5 / 5
+coordinate system: local_survey_origin
+local-to-project transform: identity
+local placement allowed for demo: true
+
+/ai/plan-file elapsed: 14.494 seconds
+actions: 3 create_wall, 1 create_floor, 1 create_ceiling,
+         1 review, 1 ignore, 1 merge_wall_fragments warning
+
+preview elapsed: 1.255 seconds
+preview: 3 walls, 1 floor, 1 ceiling, 2 review groups,
+         1 ignored action, 0 rejected actions, 1 advisory merge warning
+```
+
+The automated implementation is complete. The remaining evidence is the
+interactive Revit smoke and screenshots in tasks T035 and T036; no Revit MCP or
+desktop-control tool was available in the implementation session.
 
 ## 8. Validation Commands
 

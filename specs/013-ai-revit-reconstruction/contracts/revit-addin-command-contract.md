@@ -132,7 +132,15 @@ individual transaction failures.
 - `create_floor`: projected horizontal profile, level, floor type
 - `create_ceiling`: projected horizontal profile, level, ceiling type
 
-The add-in must not substitute hidden default levels or types.
+The add-in must not substitute hidden default levels or types. The following
+v1 demo aliases are explicit contract values and resolve to the active
+document's default compatible type:
+
+- `Basic Wall` -> default basic wall type
+- `Generic Floor` -> default floor type
+- `Generic Ceiling` -> default ceiling type
+
+All other type values require an exact case-insensitive project type match.
 
 ## Element Metadata Contract
 
@@ -148,6 +156,10 @@ Authoritative Extensible Storage fields:
 - confidence
 - reason
 
+The `confidence` field is stored as invariant decimal text. Confidence is a
+dimensionless audit value, and text avoids Revit 2024's measured-unit
+requirements for Extensible Storage `double` fields.
+
 Comments summary includes:
 
 - action ID/type
@@ -158,8 +170,8 @@ Comments summary includes:
 
 Stable schema identities:
 
-- element audit schema: `ScanToBimElementAuditV1`,
-  `4fc4cf7c-f6d7-44c4-891d-5ee83f8f17bb`
+- element audit schema: `ScanToBimElementAuditV2`,
+  `efc17d67-574d-4a1d-96fe-5262c9088edc`
 - execution ledger schema: `ScanToBimExecutionLedgerV1`,
   `a8adab56-31dc-41e2-bf47-e81f35cc54f4`
 
