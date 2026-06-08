@@ -1,0 +1,28 @@
+{
+  "StudioUi": {
+    "Mode": "Auto",
+    "VirtualHostName": "scan-to-bim-studio.local",
+    "PackagedDirectory": "StudioUi",
+    "EntryPath": "index.html",
+    "AllowDeveloperServer": true,
+    "DeveloperServerUrl": "http://127.0.0.1:5173"
+  },
+  "Services": {
+    "PipelineApi": {
+      "Endpoint": "http://127.0.0.1:5207",
+      "HealthPath": "/health/ready",
+      "StartupTimeoutSeconds": 30,
+      "ReuseExisting": true
+    },
+    "OllamaRevitSidecar": {
+      "Endpoint": "http://127.0.0.1:8765",
+      "HealthPath": "/health",
+      "Model": "qwen3:8b",
+      "StartupTimeoutSeconds": 30,
+      "ReuseExisting": true
+    }
+  },
+  "Jobs": {
+    "RootDirectory": ""
+  }
+}

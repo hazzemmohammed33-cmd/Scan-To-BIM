@@ -144,3 +144,17 @@ Update `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` with the fin
 host/process/API/ExternalEvent boundaries. Record automated counts and Revit
 smoke evidence only after implementation; do not reuse historical 014 results
 as proof of this feature.
+
+## Current Contract Baseline
+
+- 2026-06-08: `conda run -n scan2bim python -m pytest .\tests\ml\test_revit_action_plan_review.py .\tests\ml\test_revit_action_plan_fallback.py`
+  passed 7 tests.
+- 2026-06-08: `npm test -- App.test.tsx` in `ScanToBim.Studio.Ui` passed 6 tests.
+- 2026-06-08: `dotnet test .\ScanToBIM-Studio\src\ScanToBIMStudio.Tests\ScanToBIMStudio.Tests.csproj -c Release -p:RevitInstallPath="C:\Program Files\Autodesk\Revit 2024" -p:BuildStudioUi=false`
+  passed 60 tests.
+- 2026-06-08: `dotnet build .\ScanToBIM-Studio\ScanToBIM-Studio.sln -c Release -p:RevitInstallPath="C:\Program Files\Autodesk\Revit 2024"`
+  passed with packaged React UI output copied to `StudioUi/`.
+- 2026-06-08: Packaged add-in inventory confirmed `ScanToBIMStudio.dll`,
+  `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Wpf.dll`,
+  `runtimes/win-x64/native/WebView2Loader.dll`, `StudioHostSettings.json`, and
+  `StudioUi/index.html` in the Release output.

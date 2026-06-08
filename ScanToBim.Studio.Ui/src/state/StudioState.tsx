@@ -10,7 +10,14 @@ import {
 } from 'react'
 import { pipelineApiClient, toKnownArtifactKind } from '../api/pipelineApi.ts'
 import { demoFolders, demoRooms } from '../data/studioProvider.ts'
-import type { PipelineArtifact, PipelineJob, RoomScan, ScanFolder } from '../domain/models.ts'
+import type {
+  HostNotification,
+  HostServiceStatus,
+  PipelineArtifact,
+  PipelineJob,
+  RoomScan,
+  ScanFolder,
+} from '../domain/models.ts'
 import { LocalDemoPointCloudSource } from '../pointcloud/previewSources.ts'
 
 interface ActivityEntry {
@@ -158,7 +165,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     readStoredState(storageKeys.backendJobIdsByRoom, {}),
   )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
-  const [aiPlannerStatus] = useState<'ready' | 'unavailable'>('unavailable')
+  const [aiPlannerStatus, setAiPlannerStatus] = useState<'ready' | 'unavailable'>('unavailable')
   const [activity, setActivity] = useState<ActivityEntry[]>([
     createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
     createActivityEntry(2, `Pipeline API target: ${pipelineApiClient.endpoint}`, 'info'),
@@ -255,6 +262,44 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       ...entries,
     ].slice(0, 4))
   }, [])
+
+  useEffect(() => {
+    const handleHostNotification = (event: Event) => {
+      const notification = (event as CustomEvent<HostNotification>).detail
+      if (!notification || notification.schema_version !== '1.0' || notification.type !== 'services_changed') {
+        return
+      }
+
+      const services = Array.isArray(notification.payload.services)
+        ? (notification.payload.services as HostServiceStatus[])
+        : []
+      const pipelineApi = services.find((service) => service.service === 'pipeline_api')
+      const ollamaSidecar = services.find((service) => service.service === 'ollama_revit_sidecar')
+
+      if (pipelineApi) {
+        setBackendStatus(pipelineApi.state === 'ready' ? 'connected' : 'offline')
+        addActivity(
+          pipelineApi.state === 'ready'
+            ? `Native host connected Pipeline API at ${pipelineApi.endpoint}`
+            : `Native host reports Pipeline API ${pipelineApi.state}: ${pipelineApi.detail}`,
+          pipelineApi.state === 'ready' ? 'success' : 'warning',
+        )
+      }
+
+      if (ollamaSidecar) {
+        setAiPlannerStatus(ollamaSidecar.state === 'ready' ? 'ready' : 'unavailable')
+        addActivity(
+          ollamaSidecar.state === 'ready'
+            ? 'Native host reports local AI sidecar ready'
+            : 'AI sidecar unavailable; deterministic fallback processing remains enabled',
+          ollamaSidecar.state === 'ready' ? 'success' : 'warning',
+        )
+      }
+    }
+
+    window.addEventListener('scanToBimHostNotification', handleHostNotification)
+    return () => window.removeEventListener('scanToBimHostNotification', handleHostNotification)
+  }, [addActivity])
 
   const addFolder = useCallback(() => {
     const id = `folder-${Date.now()}`

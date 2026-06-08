@@ -2,6 +2,9 @@ export type RoomStatus = 'processed' | 'uploaded' | 'processing' | 'review'
 export type ViewerMode = 'raw' | 'segmented' | 'classified'
 export type PipelineStatus = 'ready' | 'running' | 'review' | 'complete'
 export type CandidateStatus = 'Final' | 'ReviewRequired' | 'Candidate'
+export type HostServiceState = 'stopped' | 'starting' | 'ready' | 'degraded' | 'failed'
+export type DrawState = 'idle' | 'queued' | 'executing' | 'succeeded' | 'rejected' | 'failed'
+export type ReviewDecisionState = 'approved' | 'rejected' | 'pending'
 export type ElementLabel =
   | 'Wall'
   | 'Floor'
@@ -24,6 +27,8 @@ export type ArtifactKind =
   | 'bim_handoff.json'
   | 'ai_revit_review.json'
   | 'ai_revit_action_plan.json'
+  | 'normalized_room_shell_plan.json'
+  | 'reviewed_action_plan'
   | 'revit_execution_preview.json'
   | 'revit_execution_result.json'
   | 'building.ifc'
@@ -65,6 +70,69 @@ export interface PipelineJob {
   status: PipelineStatus
   stage: string
   progress: number
+}
+
+export interface HostServiceStatus {
+  service: 'pipeline_api' | 'ollama_revit_sidecar'
+  endpoint: string
+  state: HostServiceState
+  detail: string
+}
+
+export interface ReviewedActionPlanReference {
+  jobId: string
+  sourcePlanKind: ArtifactKind
+  sourcePlanIdentity: string
+  reviewedPlanPath: string
+  reviewedPlanIdentity: string
+  executionPreviewPath: string
+  unresolvedRequiredCount: number
+  drawEligible: boolean
+}
+
+export interface RevitReviewDecision {
+  actionId: string
+  state: ReviewDecisionState
+}
+
+export interface RevitReviewRequest {
+  schema_version: '1.0'
+  source_plan_kind: ArtifactKind
+  source_plan_identity: string
+  decisions: RevitReviewDecision[]
+}
+
+export interface RevitReviewResponse {
+  schema_version: '1.0'
+  job_id: string
+  reviewed_plan_path: string
+  reviewed_plan_identity: string
+  execution_preview_path: string
+  unresolved_required_count: number
+  draw_eligible: boolean
+}
+
+export interface RevitChatRequest {
+  schema_version: '1.0'
+  request_id: string
+  source_plan_identity: string
+  message: string
+}
+
+export interface RevitChatResponse {
+  schema_version: '1.0'
+  request_id: string
+  explanation: string
+  reviewed_plan_path: string
+  reviewed_plan_identity: string
+  execution_preview_path: string
+}
+
+export interface HostNotification {
+  schema_version: '1.0'
+  type: 'host_ready' | 'services_changed' | 'draw_state_changed' | 'document_changed' | 'execution_result'
+  request_id?: string
+  payload: Record<string, unknown>
 }
 
 export interface ColorLegendEntry {

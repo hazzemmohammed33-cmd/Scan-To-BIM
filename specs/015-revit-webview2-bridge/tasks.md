@@ -20,11 +20,11 @@ implemented and validated as an independently useful increment.
 **Purpose**: Prepare the net48 add-in to package the existing React UI and
 WebView2 runtime without changing pipeline behavior.
 
-- [ ] T001 Add the pinned `Microsoft.Web.WebView2` dependency and WPF/UI build-copy targets to `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBIMStudio.csproj`
-- [ ] T002 [P] Add production/developer host and local-service defaults to `ScanToBIM-Studio/src/ScanToBIMStudio/StudioHostSettings.json`
-- [ ] T003 [P] Extend API readiness metadata and Revit artifact preparation defaults in `PointCloudPipeline.Api/appsettings.json`
-- [ ] T004 Update `ScanToBIM-Studio/deploy-revit-2024.ps1` to deploy `StudioUi`, host settings, and required WebView2 managed/native files
-- [ ] T005 Verify the setup changes with a net48 Release build and packaged-asset inventory using `ScanToBIM-Studio/ScanToBIM-Studio.sln`
+- [X] T001 Add the pinned `Microsoft.Web.WebView2` dependency and WPF/UI build-copy targets to `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBIMStudio.csproj`
+- [X] T002 [P] Add production/developer host and local-service defaults to `ScanToBIM-Studio/src/ScanToBIMStudio/StudioHostSettings.json`
+- [X] T003 [P] Extend API readiness metadata and Revit artifact preparation defaults in `PointCloudPipeline.Api/appsettings.json`
+- [X] T004 Update `ScanToBIM-Studio/deploy-revit-2024.ps1` to deploy `StudioUi`, host settings, and required WebView2 managed/native files
+- [X] T005 Verify the setup changes with a net48 Release build and packaged-asset inventory using `ScanToBIM-Studio/ScanToBIM-Studio.sln`
 
 ---
 
@@ -35,17 +35,17 @@ review models required by every story.
 
 **CRITICAL**: Complete this phase before user-story implementation.
 
-- [ ] T006 [P] Implement precedence-aware packaged UI, endpoint, timeout, model, and jobs-root settings in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioHostSettings.cs`
-- [ ] T007 [P] Define Studio session, document binding, service state, reviewed-plan reference, and draw-state models in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioSessionModels.cs`
-- [ ] T008 [P] Extend job stage, failure-code, artifact-kind, and artifact-identity models in `PointCloudPipeline.Api/Jobs/JobModels.cs`
-- [ ] T009 [P] Add reviewed-plan, review-decision, chat-request, patch-operation, and API response DTOs in `PointCloudPipeline.Api/RevitReview/RevitReviewModels.cs`
-- [ ] T010 [P] Add reviewed and normalized Revit artifact kinds plus host/chat state types in `ScanToBim.Studio.Ui/src/domain/models.ts`
-- [ ] T011 [P] Add normalized-plan fixtures covering actionable review rows, diagnostics, approvals, coordinates, and bounded edits in `tests/ml/revit_action_plan_review_fixtures.py`
-- [ ] T012 [P] Write failing deterministic review-editor tests for identity, atomic writes, allowed operations, and geometry/transform preservation in `tests/ml/test_revit_action_plan_review.py`
-- [ ] T013 Implement the deterministic approval/patch editor and reviewed-plan writer in `execution/revit_action_plan_review.py`
+- [X] T006 [P] Implement precedence-aware packaged UI, endpoint, timeout, model, and jobs-root settings in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioHostSettings.cs`
+- [X] T007 [P] Define Studio session, document binding, service state, reviewed-plan reference, and draw-state models in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioSessionModels.cs`
+- [X] T008 [P] Extend job stage, failure-code, artifact-kind, and artifact-identity models in `PointCloudPipeline.Api/Jobs/JobModels.cs`
+- [X] T009 [P] Add reviewed-plan, review-decision, chat-request, patch-operation, and API response DTOs in `PointCloudPipeline.Api/RevitReview/RevitReviewModels.cs`
+- [X] T010 [P] Add reviewed and normalized Revit artifact kinds plus host/chat state types in `ScanToBim.Studio.Ui/src/domain/models.ts`
+- [X] T011 [P] Add normalized-plan fixtures covering actionable review rows, diagnostics, approvals, coordinates, and bounded edits in `tests/ml/revit_action_plan_review_fixtures.py`
+- [X] T012 [P] Write failing deterministic review-editor tests for identity, atomic writes, allowed operations, and geometry/transform preservation in `tests/ml/test_revit_action_plan_review.py`
+- [X] T013 Implement the deterministic approval/patch editor and reviewed-plan writer in `execution/revit_action_plan_review.py`
 - [X] T014 [P] Write deterministic fallback planner tests for strong candidates, review-only ambiguous candidates, source preservation, and degraded metadata in `tests/ml/test_revit_action_plan_fallback.py`
 - [X] T015 Implement deterministic fallback action-plan generation in `execution/revit_action_plan_fallback.py`
-- [ ] T016 Run `tests/ml/test_revit_action_plan_review.py` and `tests/ml/test_revit_action_plan_fallback.py` and record the passing contract baseline in `specs/015-revit-webview2-bridge/quickstart.md`
+- [X] T016 Run `tests/ml/test_revit_action_plan_review.py` and `tests/ml/test_revit_action_plan_fallback.py` and record the passing contract baseline in `specs/015-revit-webview2-bridge/quickstart.md`
 
 **Checkpoint**: Shared contracts and deterministic reviewed-plan mutation are ready.
 
@@ -62,21 +62,21 @@ service states reach ready, degraded, or a specific failure.
 
 ### Tests for User Story 1
 
-- [ ] T017 [P] [US1] Write settings precedence, packaged-path, developer-origin, and missing-asset tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/StudioHostSettingsTests.cs`
-- [ ] T018 [P] [US1] Write service reuse, ownership, timeout, duplicate-launch, and owned-process shutdown tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/LocalServiceSupervisorTests.cs`
-- [ ] T019 [P] [US1] Write single-window open/focus/close lifecycle tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/StudioWindowManagerTests.cs`
-- [ ] T020 [P] [US1] Add React tests for host/service readiness and packaged-UI recovery presentation in `ScanToBim.Studio.Ui/src/App.test.tsx`
+- [X] T017 [P] [US1] Write settings precedence, packaged-path, developer-origin, and missing-asset tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/StudioHostSettingsTests.cs`
+- [X] T018 [P] [US1] Write service reuse, ownership, timeout, duplicate-launch, and owned-process shutdown tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/LocalServiceSupervisorTests.cs`
+- [X] T019 [P] [US1] Write single-window open/focus/close lifecycle tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/StudioWindowManagerTests.cs`
+- [X] T020 [P] [US1] Add React tests for host/service readiness and packaged-UI recovery presentation in `ScanToBim.Studio.Ui/src/App.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T021 [P] [US1] Port the UI location and virtual-host resolution behavior into `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioUiLocator.cs`
-- [ ] T022 [P] [US1] Implement compatible health probing, hidden process launch, ownership tracking, bounded log draining, and owned-process shutdown in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/LocalServiceSupervisor.cs`
-- [ ] T023 [US1] Implement the reusable modeless window lifecycle and Revit owner/focus behavior in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioWindowManager.cs`
-- [ ] T024 [P] [US1] Create the modeless WPF shell, loading state, recovery panel, and WebView2 control in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml`
-- [ ] T025 [US1] Initialize WebView2, map packaged content with minimum access, restrict navigation/origins, disable production developer features, and publish service state in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml.cs`
-- [ ] T026 [US1] Add the Revit command that opens or focuses the Studio window in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/OpenScanToBimStudioCommand.cs`
-- [ ] T027 [US1] Register the integrated Studio ribbon button, application lifecycle, and clean host shutdown while retaining compatibility commands in `ScanToBIM-Studio/src/ScanToBIMStudio/App.cs`
-- [ ] T028 [US1] Display native host and service readiness notifications in `ScanToBim.Studio.Ui/src/components/StudioShell.tsx`
+- [X] T021 [P] [US1] Port the UI location and virtual-host resolution behavior into `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioUiLocator.cs`
+- [X] T022 [P] [US1] Implement compatible health probing, hidden process launch, ownership tracking, bounded log draining, and owned-process shutdown in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/LocalServiceSupervisor.cs`
+- [X] T023 [US1] Implement the reusable modeless window lifecycle and Revit owner/focus behavior in `ScanToBIM-Studio/src/ScanToBIMStudio/Services/StudioWindowManager.cs`
+- [X] T024 [P] [US1] Create the modeless WPF shell, loading state, recovery panel, and WebView2 control in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml`
+- [X] T025 [US1] Initialize WebView2, map packaged content with minimum access, restrict navigation/origins, disable production developer features, and publish service state in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml.cs`
+- [X] T026 [US1] Add the Revit command that opens or focuses the Studio window in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/OpenScanToBimStudioCommand.cs`
+- [X] T027 [US1] Register the integrated Studio ribbon button, application lifecycle, and clean host shutdown while retaining compatibility commands in `ScanToBIM-Studio/src/ScanToBIMStudio/App.cs`
+- [X] T028 [US1] Display native host and service readiness notifications in `ScanToBim.Studio.Ui/src/components/StudioShell.tsx`
 - [ ] T029 [US1] Validate the US1 modeless-window, packaged-origin, duplicate-open, service-start, and missing-assets scenarios from `specs/015-revit-webview2-bridge/quickstart.md`
 
 **Checkpoint**: The embedded Studio opens in Revit and can be developed without

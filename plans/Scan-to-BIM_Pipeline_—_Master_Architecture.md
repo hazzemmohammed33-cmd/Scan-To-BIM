@@ -278,8 +278,21 @@ required closure wall blocks the room; rejecting an optional opening does not.
 The final confirmation reports concise category, approval, generated-type,
 fallback, consolidation, deferral, and coordinate counts without rendering a
 detailed warning dump.
-WebView2, point-cloud upload, pipeline launch, chat, and arbitrary geometry
-editing remain deferred.
+The integrated Studio ribbon command opens one reusable modeless WPF window
+hosting the packaged React UI through WebView2. `StudioHostSettings.json`
+selects packaged versus developer UI origin, Pipeline API endpoint, Ollama
+sidecar endpoint, optional explicit service auto-start commands, service health
+timeouts, and jobs-root overrides; environment variables may override local
+developer endpoints without changing pipeline defaults. The WPF host probes and
+may start only configured local services, publishes service readiness to the web
+UI, blocks navigation outside the approved origin, and stops only processes it
+owns on shutdown. The web UI handles point-cloud upload/drop, progress, preview,
+review, AI-unavailable warning, fallback processing, and confirmation. It never
+receives direct Revit document-modification authority: Draw is a controlled
+host message that WPF must route through `ExternalEvent`, revalidate against the
+current document and exact reviewed action-plan bytes, and execute only through
+the current validated 014 Revit API executor. Arbitrary browser geometry editing
+remains out of scope.
 
 The add-in computes a SHA-256 identity from the exact saved action-plan bytes
 plus canonical approval states for normalized plans,

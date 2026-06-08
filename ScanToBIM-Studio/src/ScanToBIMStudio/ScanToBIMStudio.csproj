@@ -10,6 +10,8 @@
     <Deterministic>true</Deterministic>
     <PlatformTarget>x64</PlatformTarget>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <BuildStudioUi Condition="'$(BuildStudioUi)' == ''">true</BuildStudioUi>
+    <StudioUiProjectDir>$(MSBuildProjectDirectory)\..\..\..\ScanToBim.Studio.Ui</StudioUiProjectDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,13 +23,29 @@
       <HintPath>$(RevitInstallPath)\RevitAPIUI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3967.48" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="ScanToBIMStudio.addin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="StudioHostSettings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <Target Name="BuildStudioUi" BeforeTargets="BeforeBuild" Condition="'$(BuildStudioUi)' == 'true'">
+    <Exec WorkingDirectory="$(StudioUiProjectDir)" Command="npm run build" />
+  </Target>
+
+  <Target Name="CopyStudioUi" AfterTargets="Build" Condition="'$(BuildStudioUi)' == 'true'">
+    <ItemGroup>
+      <StudioUiDist Include="$(StudioUiProjectDir)\dist\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(StudioUiDist)"
+          DestinationFiles="@(StudioUiDist->'$(OutDir)StudioUi\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+  </Target>
 </Project>

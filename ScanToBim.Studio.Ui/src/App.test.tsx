@@ -13,6 +13,17 @@ function mockHealthFetch() {
   })
 }
 
+function mockOfflineHealthFetch() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/health/ready')) {
+      throw new Error('Pipeline API unavailable')
+    }
+
+    throw new Error(`Unexpected backend call in this test: ${url}`)
+  })
+}
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -64,5 +75,29 @@ describe('Studio navigation and mock actions', () => {
     expect(screen.getByText('AI planner unavailable')).toBeInTheDocument()
     expect(screen.getByText(/deterministic review-only fallback/i)).toBeInTheDocument()
     expect(screen.getByLabelText('Browse XYZ / TXT')).toBeInTheDocument()
+  })
+
+  it('presents connected host and service readiness in the status popover', async () => {
+    mockHealthFetch()
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check backend status' }))
+
+    expect((await screen.findAllByText('BACKEND CONNECTED')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Studio UI')).toBeInTheDocument()
+    expect(screen.getByText('Pipeline API')).toBeInTheDocument()
+    expect(screen.getByText('AI planner')).toBeInTheDocument()
+    expect(screen.getByText('FALLBACK')).toBeInTheDocument()
+  })
+
+  it('presents local recovery status when the backend is unavailable', async () => {
+    mockOfflineHealthFetch()
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check backend status' }))
+
+    expect((await screen.findAllByText('LOCAL PREVIEW')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('NOT RUNNING')).toBeInTheDocument()
+    expect(screen.getByText(/preview local XYZ data without the API/i)).toBeInTheDocument()
   })
 })
