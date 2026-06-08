@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using PointCloudEngine.Models;
 
 namespace PointCloudEngine.IO
@@ -96,16 +97,69 @@ namespace PointCloudEngine.IO
             if (skippedLines > 0)
                 warningSink?.Invoke($"Skipped {skippedLines} non-data lines.");
 
+            string fullPath = Path.GetFullPath(filePath);
+            IReadOnlyDictionary<string, string> coordinateMetadata =
+                AlignedSourceCoordinateMetadata(fullPath);
             var metadata = new PointCloudMetadata
             {
-                InputPath = Path.GetFullPath(filePath),
-                InputFormat = "xyz",
+                SourceId = CoordinateSourceId(fullPath),
+                InputPath = fullPath,
+                InputFormat = Path.GetExtension(filePath)
+                    .Equals(".txt", StringComparison.OrdinalIgnoreCase)
+                    ? "txt"
+                    : "xyz",
                 HasRgb = hasRgb,
                 HasIntensity = hasIntensity,
-                ScannerSourceIds = ["scan-001"]
+                ScannerSourceIds = ["scan-001"],
+                Extra = coordinateMetadata
             };
 
             return new PointCloud(points, metadata);
+        }
+
+        internal static IReadOnlyDictionary<string, string>
+            AlignedSourceCoordinateMetadata(string fullPath)
+        {
+            string[] parts = fullPath.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries);
+            bool alignedDataset = parts.Any(
+                part => part.EndsWith(
+                    "_Aligned_Version",
+                    StringComparison.OrdinalIgnoreCase));
+            bool hasAreaFrame = parts.Any(
+                part => part.StartsWith(
+                    "Area_",
+                    StringComparison.OrdinalIgnoreCase));
+            if (!alignedDataset || !hasAreaFrame)
+            {
+                return new Dictionary<string, string>();
+            }
+            return new Dictionary<string, string>
+            {
+                ["local_to_project_matrix"] =
+                    "[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]",
+                ["source_coordinate_system"] = "s3dis-aligned-area-frame",
+                ["project_coordinate_system"] = parts.First(
+                    part => part.StartsWith(
+                        "Area_",
+                        StringComparison.OrdinalIgnoreCase)),
+                ["coordinate_metadata_source"] =
+                    "aligned-source-coordinates"
+            };
+        }
+
+        private static string CoordinateSourceId(string fullPath)
+        {
+            string? room = Path.GetFileName(
+                Path.GetDirectoryName(fullPath));
+            string? area = Path.GetFileName(
+                Path.GetDirectoryName(
+                    Path.GetDirectoryName(fullPath)));
+            return string.IsNullOrWhiteSpace(area) ||
+                   string.IsNullOrWhiteSpace(room)
+                ? "scan-001"
+                : area + "/" + room;
         }
 
         private static byte ParseRgb(string token, int lineNumber, Action<string>? warningSink)

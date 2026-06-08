@@ -183,30 +183,126 @@ For repeatable local handoff runs, `POST /ai/plan-file` accepts an
 `execution/revit_execution_preview.py` validates a saved action plan, enforces
 coordinate and inferred-geometry policy, projects wall centerlines and
 floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
-opening Revit. The Revit add-in workspace at `D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio` provides
-native Load and Preview plus Confirm and Create ribbon commands. The first
-milestone is read-only: it displays create/review/ignore counts, coordinate
-status, and warnings, then permits only confirm or cancel. WebView2, point-cloud
-upload, pipeline launch, chat, and action-plan edits remain deferred.
-The add-in computes a SHA-256 identity from the exact saved action-plan bytes,
+opening Revit. It also accepts `*_normalized_room_shell_plan.json`, reports
+room blocking, pending approvals, approved openings, and deferred hosted
+families, while preserving the legacy preview contract.
+
+`execution/room_shell_topology.py` is the deterministic normalization stage
+between the hydrated action plan and native Revit execution. It requires both
+the action plan and its compact review handoff, records exact SHA-256 source
+identities, selects dominant floor/ceiling evidence, derives one shared
+orthogonal footprint, and emits four corner-connected walls spanning the
+dominant floor-to-ceiling range. Observed wall geometry remains in the artifact
+for audit while executable geometry is normalized. Missing boundary walls and
+valid inferred door/window openings are per-item approval gated. Invalid,
+ambiguous, or overlapping observations remain visible in the topology review
+as read-only evidence and cannot become executable through approval. Door host selection uses the
+observation edge nearest the completed wall, not the displaced centroid of an
+open leaf. The stage never invents an opening when the compact handoff contains
+no Door or Window evidence.
+Related same-kind door/window fragments on the same completed host are grouped
+before sizing. Width is measured along the host direction; height and sill are
+measured vertically from the resolved floor. Fragment bounds are evidence only,
+not final Revit dimensions. The grouped estimate remains immutable audit
+evidence while target window dimensions are rounded to `0.05 m` and target door
+dimensions are rounded to `0.10 m`. Revit family matching first reuses a
+matching `ScanToBIM_*` generated type, then accepts the nearest compatible
+loaded type, and otherwise duplicates the nearest resizable type, writes the
+rounded dimensions, regenerates, and verifies the result within `5 mm`.
+Existing project types are never resized in place. Approval of the physical
+door/window candidate authorizes this ordered family realization and one
+grouped-evidence raw opening fallback after family attempts fail; the candidate
+is realized at most once. Door observations must also contain credible floor contact, full-height
+evidence, and at least a plausible leaf-width span; tiny learned-label
+fragments are never inflated to default doorway dimensions.
+
+Schema `1.1` also promotes supported `Column` and `Beam` evidence into native
+actions. Column fragments group only when their footprints overlap or are
+within `0.10 m` and their vertical spans overlap by at least 60% of the shorter
+span. Beam fragments group by compatible direction, elevation, collinearity,
+proximity, and interval continuity. Rectangular structural sections are rounded
+to `0.05 m`; the Revit layer applies the same generated-type reuse,
+duplicate/resize, regenerate, and verify lifecycle before placing native column
+or structural-framing `FamilyInstance` elements. Columns prefer the
+architectural `M_Rectangular Column` family in `OST_Columns`; structural-column
+families are fallback content. When beam evidence is a thin horizontal soffit
+surface, the observed width and centerline remain evidence while an unobserved
+depth defaults to `0.30 m`, requires explicit approval, and shifts the beam
+location line upward by half that depth. An observed width that rounds to a
+non-positive dimension remains review-only.
+
+Before preview or creation, compatible overlapping actions are consolidated
+into one canonical action. Category, target type, level, room, host, and
+structural role must agree, and a category-specific overlap test must exceed
+the effective tolerance. Mere contact at an endpoint, face, corner, or adjacent
+room boundary is not sufficient. The canonical action preserves every source
+ID and superseded action ID. Duplicate native elements are never created and
+then destructively merged.
+
+The effective local-to-project transform is derived automatically from
+authoritative point-cloud metadata. Origin/orientation/scale metadata and
+explicit matrices normalize to one finite, invertible, row-major 4x4 matrix
+stored in project context and the normalized artifact. Preview and Revit
+projection use the same matrix before unit conversion. A configured identity
+matrix reports `identity`; missing metadata blocks non-demo execution. TXT
+inputs under the S3DIS `*_Aligned_Version/Area_*` layout declare their existing
+XYZ values as the authoritative shared Area frame, so identity preserves
+multi-room relative placement instead of resetting rooms to a local origin.
+
+The Revit add-in workspace at
+`D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio` provides native Load,
+Topology Review, and Confirm/Create ribbon commands for Revit 2024. Legacy
+plans retain the count-only preview. Normalized plans open a modal WPF table
+showing only actionable inferred walls and openings with provenance, evidence,
+host, confidence, and an independent approve/reject decision. Non-actionable
+diagnostics are omitted from the main table and may be shown in collapsed
+details. Rejecting a
+required closure wall blocks the room; rejecting an optional opening does not.
+The final confirmation reports concise category, approval, generated-type,
+fallback, consolidation, deferral, and coordinate counts without rendering a
+detailed warning dump.
+WebView2, point-cloud upload, pipeline launch, chat, and arbitrary geometry
+editing remain deferred.
+
+The add-in computes a SHA-256 identity from the exact saved action-plan bytes
+plus canonical approval states for normalized plans,
 binds loaded state to the active document, verifies that the file has not
-changed, resolves all required Revit levels and types, and blocks an identity
-already recorded in the active document. After explicit confirmation and
+changed, and resolves all required Revit levels and types. If the execution
+identity already exists in the active document, the user may cancel or
+explicitly confirm drawing another copy. After explicit confirmation and
 immediately before transaction start, it recomputes the SHA-256 identity from
-the current exact file bytes, rejects a mismatch with the loaded identity, and
-repeats duplicate detection. All wall, floor, and ceiling creation, element
-metadata, and the successful execution-ledger record share one manual
-transaction; any creation or required metadata failure rolls back the entire
-run.
+the current exact file bytes, approval states, consolidation provenance, and
+the same transform identity used at load time; it rejects a mismatch with the loaded identity, and
+repeats duplicate detection. Normalized execution creates the shared floor,
+four host walls, hosted doors/windows, columns, beams, approved fallback
+openings, and the ceiling in dependency order. Floor and ceiling profiles use the same normalized
+footprint, and both receive an explicit height-above-level parameter; wall
+bases use the same resolved level and floor offset. An approved opening is
+realized at most once through the ordered existing/reused/generated family
+policy and then grouped-evidence raw fallback. All required shell creation,
+coordinate projection, metadata, and the successful execution-ledger record
+share one outer manual transaction; any required failure rolls back the entire
+run. Each optional door, window, column, or beam realization uses a
+`SubTransaction`. If all permitted attempts fail, that subtransaction rolls
+back without residue and the item is reported deferred while otherwise valid
+required shell work remains eligible to commit.
 The v1 action-plan aliases `Basic Wall`, `Generic Floor`, and
 `Generic Ceiling` resolve explicitly to the active document's default
 compatible category type. Other type names require an exact project match,
 and levels never use a fallback.
-Created elements store authoritative structured audit data in Revit Extensible
-Storage schema `efc17d67-574d-4a1d-96fe-5262c9088edc`, while the built-in
-Comments parameter carries a required concise readable summary. A missing,
-read-only, or rejected Comments write is a transaction failure, just like an
-Extensible Storage write failure. The schema stores confidence as invariant
+Legacy created elements store authoritative structured audit data in Revit
+Extensible Storage schema `efc17d67-574d-4a1d-96fe-5262c9088edc`. Normalized
+schema `1.0` room-shell elements use `ScanToBimElementAuditV3`, schema
+`3f3f5974-a2f4-40d8-91c9-a89e6fcb7784`. Schema `1.1` elements use
+`ScanToBimElementAuditV4`, schema
+`a60d59ea-4f01-4ff0-b290-6eb7cf6659c1`, adding transform identity, canonical
+and superseded action IDs, type realization, and original/rounded/actual
+dimension audit fields. V2 and V3 remain readable and are never mutated. The built-in
+Comments carries a best-effort concise readable summary when the created Revit
+element exposes a writable instance Comments parameter. Extensible Storage is
+the canonical required audit record; missing or read-only Comments on element
+classes such as raw wall openings produces an execution warning rather than a
+rollback. An Extensible Storage write failure remains transactional. The schema stores confidence as invariant
 decimal text because it is dimensionless audit data and must not participate
 in Revit 2024's measured-unit conversion rules. Successful runs are stored in a document
 `DataStorage` ledger using schema
@@ -219,7 +315,15 @@ result-file write failure after a successful Revit commit is reported
 separately and is never described as a model rollback.
 `execution/run_room_to_revit.ps1` is the single-room orchestration entry point:
 it runs integrated classification, verifies local Ollama/model readiness,
-invokes the AI planning sidecar, and writes the deterministic Revit preview.
+invokes the AI planning sidecar, generates
+`*_normalized_room_shell_plan.json` from the action plan plus compact review
+handoff, and writes the deterministic preview from that normalized artifact.
+The sidecar remains running between invocations. Its file-planning endpoint
+reuses an existing action plan when a SHA-256 identity of the model-relevant
+handoff view and configured Ollama model matches; `-Force` bypasses that cache.
+Strong wall/floor/ceiling candidates are resolved deterministically and omitted
+from the model prompt. Ollama reviews only the remaining ambiguous candidates,
+with a bounded output-token budget to prevent non-terminating JSON generation.
 It intentionally stops before native document modification because Revit
 creation requires interactive confirmation in the add-in.
 
@@ -433,6 +537,7 @@ directly from final segment classifications plus segment feature bounds, not
 from the IFC export candidate filter. It combines the active classification
 result with `project_context.json`, emitting
 wall centerline-from-box candidates, floor/ceiling profile-from-box candidates,
+door/window review boxes with explicit opening evidence,
 target Revit category/type/level defaults, rule status, source segment IDs,
 AI policy flags, and a compact skipped summary. Local AI should review this file
 and return a bounded action plan (`create_wall`, `create_floor`,
@@ -465,9 +570,12 @@ reduced-scene semantic output and JSON/CSV provenance first.
 Post-fusion door-completion artifacts are retired. `Door` remains a semantic
 classification label for model/geometry review, but the pipeline no longer
 generates synthetic filled door rectangles or `*_door_completion.json` /
-`*_door_completion.xyz`. Future door family placement should be owned by the AI
-Revit review/action-plan path and the deterministic Revit creation layer, not by
-mutating or inventing scan points inside classification.
+`*_door_completion.xyz`. Door/window observations in the compact review handoff
+are converted by room-shell normalization into either approval-gated
+rectangular host-wall openings or visible read-only review items when geometry
+is invalid or ambiguous. The Revit layer then places one compatible hosted family or
+creates one explicit opening when family content is unavailable. Classification
+never mutates or invents scan points to complete an opening.
 
 For side-by-side room batches, use `execution/run_classification_modes.ps1`.
 Given an input root containing S3DIS-style room folders, it writes:

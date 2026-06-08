@@ -2,6 +2,7 @@ using PointCloudEngine.Bim;
 using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
 using PointCloudEngine.IO;
+using PointCloudEngine.Models;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
 using System.Text.Json;
@@ -105,7 +106,61 @@ public sealed class BimExportStageTests
             Assert.Contains("\"rule_status\": \"strong_wall_candidate\"", aiReview);
             Assert.Contains("\"kind\": \"wall_centerline_from_box\"", aiReview);
             Assert.Contains("\"needs_user_confirmation\"", aiReview);
-            Assert.Contains("\"source\": \"project_transform_pending\"", aiReview);
+            Assert.Contains("\"status\": \"missing\"", aiReview);
+            Assert.Contains("\"local_to_project\": [", aiReview);
+            Assert.Contains("\"matrix_identity\":", aiReview);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BimExportStage_UsesAuthoritativePointCloudTransformMetadata()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit);
+            context.InputCloud = new PointCloud(
+                new PointCloudMetadata
+                {
+                    SourceId = "room-a",
+                    InputPath = "room-a.e57",
+                    Extra = new Dictionary<string, string>
+                    {
+                        ["origin_x_m"] = "12",
+                        ["origin_y_m"] = "5",
+                        ["origin_z_m"] = "0",
+                        ["yaw_deg"] = "0",
+                        ["scale"] = "1"
+                    }
+                });
+            context.SegmentFeatures = new[] { WallFeature(12) };
+            context.SegmentClassifications = new[]
+            {
+                Classification(12, SegmentLabel.Wall, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement coordinates =
+                document.RootElement.GetProperty("coordinate_status");
+            Assert.Equal(
+                "configured",
+                coordinates.GetProperty("status").GetString());
+            Assert.Equal(
+                12,
+                coordinates.GetProperty("local_to_project")[3].GetDouble());
+            Assert.False(
+                coordinates
+                    .GetProperty("allow_local_placement_for_demo")
+                    .GetBoolean());
         }
         finally
         {
@@ -225,6 +280,64 @@ public sealed class BimExportStageTests
                 candidate => Assert.Equal(
                     "review_category_disabled_by_project_context",
                     candidate.GetProperty("rule_status").GetString()));
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AiRevitReview_EmitsDoorAndWindowOpeningEvidence()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit);
+            context.SegmentFeatures = new[]
+            {
+                Feature(31),
+                Feature(32)
+            };
+            context.SegmentClassifications = new[]
+            {
+                Classification(31, SegmentLabel.Door, 0.96f),
+                Classification(32, SegmentLabel.Window, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement candidates = document.RootElement.GetProperty("candidates");
+            Assert.Equal(2, candidates.GetArrayLength());
+            Assert.All(
+                candidates.EnumerateArray(),
+                candidate =>
+                {
+                    Assert.Equal(
+                        "review_opening_candidate",
+                        candidate.GetProperty("rule_status").GetString());
+                    Assert.Equal(
+                        "opening_review",
+                        candidate.GetProperty("evidence")
+                            .GetProperty("review_subtype").GetString());
+                    Assert.True(
+                        candidate.GetProperty("evidence")
+                            .TryGetProperty("source_bounds", out _));
+                });
+            Assert.Contains(
+                candidates.EnumerateArray(),
+                item => item.GetProperty("category").GetString() == "Door" &&
+                        item.GetProperty("evidence")
+                            .GetProperty("opening_kind").GetString() == "door");
+            Assert.Contains(
+                candidates.EnumerateArray(),
+                item => item.GetProperty("category").GetString() == "Window" &&
+                        item.GetProperty("evidence")
+                            .GetProperty("opening_kind").GetString() == "window");
         }
         finally
         {

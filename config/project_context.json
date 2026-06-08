@@ -31,6 +31,16 @@
       "create": true,
       "min_area_m2": 2.0,
       "default_revit_type": "Generic Ceiling"
+    },
+    "Column": {
+      "create": true,
+      "min_height_m": 1.0,
+      "default_revit_type": "M_Rectangular Column"
+    },
+    "Beam": {
+      "create": true,
+      "min_length_m": 0.5,
+      "default_revit_type": "Rectangular Beam"
     }
   },
   "ai_policy": {
@@ -43,6 +53,24 @@
     "coordinate_system": "local_survey_origin",
     "local_to_project": "identity",
     "source": "project_transform_pending",
-    "allow_local_placement_for_demo": true
+    "allow_local_placement_for_demo": false
+  },
+  "topology_tolerances": {
+    "closure_m": 0.05,
+    "vertical_bound_m": 0.02,
+    "orthogonality_deg": 5.0,
+    "side_assignment_m": 0.25,
+    "minimum_wall_span_m": 0.8,
+    "opening_host_m": 0.35,
+    "opening_corner_clearance_m": 0.15,
+    "opening_overlap_m": 0.05,
+    "column_grouping_distance_m": 0.10,
+    "column_vertical_overlap_ratio": 0.60,
+    "window_rounding_m": 0.05,
+    "door_rounding_m": 0.10,
+    "structural_section_rounding_m": 0.05,
+    "beam_unobserved_depth_m": 0.30,
+    "type_dimension_verify_m": 0.005,
+    "element_consolidation_overlap_m": 0.02
   }
 }

@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "metric": "compatible_overlap_consolidation",
+  "cases": [
+    {
+      "id": "overlapping_columns_merge",
+      "category": "StructuralColumn",
+      "expected_canonical_count": 1,
+      "should_merge": true
+    },
+    {
+      "id": "touching_beams_remain_separate",
+      "category": "StructuralFraming",
+      "expected_canonical_count": 2,
+      "should_merge": false
+    },
+    {
+      "id": "different_hosts_remain_separate",
+      "category": "Window",
+      "expected_canonical_count": 2,
+      "should_merge": false
+    }
+  ]
+}

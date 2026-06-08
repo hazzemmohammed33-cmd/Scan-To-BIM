@@ -3,6 +3,11 @@ import json
 import pytest
 
 from execution import revit_execution_preview as preview
+from execution import room_shell_topology as topology
+from tests.ml.room_shell_topology_fixtures import (
+    create_action_plan,
+    create_review_handoff,
+)
 
 
 def _create_action(action: str, source_id: str, geometry: dict) -> dict:
@@ -277,3 +282,127 @@ def test_unknown_action_is_recorded_as_rejection():
     )
 
     assert result["rejections"][0]["code"] == "unknown_action"
+
+
+def _normalized_plan() -> dict:
+    return topology.build_normalized_plan(
+        create_action_plan(),
+        create_review_handoff(),
+        action_plan_path="office_1_ai_revit_action_plan.json",
+        review_handoff_path="office_1_ai_revit_review.json",
+        action_plan_identity="a" * 64,
+        review_handoff_identity="b" * 64,
+    )
+
+
+def test_normalized_preview_blocks_room_until_required_wall_is_approved():
+    result = preview.build_preview(
+        _normalized_plan(),
+        source_action_plan="normalized.json",
+    )
+
+    assert result["room_blocked"] is True
+    assert result["shell_status"] == "review_required_incomplete_shell"
+    assert result["counts"]["would_create_wall"] == 0
+    assert result["counts"]["pending_or_rejected_approval"] == 2
+
+
+def test_normalized_preview_projects_closed_shell_and_approved_opening():
+    plan = _normalized_plan()
+    for action in plan["actions"]:
+        if action["parameters"].get("approval", {}).get("required"):
+            action["parameters"]["approval"]["state"] = "approved"
+
+    result = preview.build_preview(plan, source_action_plan="normalized.json")
+
+    assert result["room_blocked"] is False
+    assert result["counts"]["would_create_wall"] == 4
+    assert result["counts"]["would_create_floor"] == 1
+    assert result["counts"]["would_create_ceiling"] == 1
+    assert result["counts"]["would_create_opening"] == 0
+    assert result["counts"]["would_place_hosted_family"] == 1
+    assert result["counts"]["deferred_family"] == 0
+
+
+def test_normalized_preview_applies_transform_to_structural_geometry():
+    plan = _normalized_plan()
+    plan["schema_version"] = "1.1"
+    plan["coordinate_status"] = {
+        "status": "configured",
+        "local_to_project": [
+            1, 0, 0, 10,
+            0, 1, 0, 5,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        ],
+        "allow_local_placement_for_demo": False,
+    }
+    for action in plan["actions"]:
+        approval = action.get("parameters", {}).get("approval")
+        if isinstance(approval, dict):
+            approval["state"] = "approved"
+    plan["actions"].extend(
+        [
+            {
+                "action_id": "column_01",
+                "action": "create_column",
+                "source_ids": ["column_a"],
+                "parameters": {
+                    "approval": {"required": False, "state": "approved"},
+                    "geometry_for_revit": {
+                        "center": [1, 2, 0],
+                        "base_elevation_m": 0,
+                        "top_elevation_m": 3,
+                        "rounded_section_m": [0.3, 0.3],
+                    },
+                },
+            },
+            {
+                "action_id": "beam_01",
+                "action": "create_beam",
+                "source_ids": ["beam_a"],
+                "parameters": {
+                    "approval": {"required": False, "state": "approved"},
+                    "geometry_for_revit": {
+                        "centerline": [[0, 0, 3], [4, 0, 3]],
+                        "rounded_section_m": [0.2, 0.35],
+                    },
+                },
+            },
+        ]
+    )
+
+    result = preview.build_preview(plan, source_action_plan="normalized.json")
+
+    column = next(
+        item for item in result["projected_actions"]
+        if item["action"] == "create_column"
+    )
+    beam = next(
+        item for item in result["projected_actions"]
+        if item["action"] == "create_beam"
+    )
+    assert column["projected_geometry"]["center"] == [11.0, 7.0, 0.0]
+    assert beam["projected_geometry"]["centerline"][0] == [10.0, 5.0, 3.0]
+    assert result["counts"]["would_create_column"] == 1
+    assert result["counts"]["would_create_beam"] == 1
+
+
+def test_normalized_preview_blocks_missing_non_demo_transform():
+    plan = _normalized_plan()
+    plan["coordinate_status"] = {
+        "status": "missing",
+        "local_to_project": [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        ],
+        "allow_local_placement_for_demo": False,
+    }
+
+    with pytest.raises(
+        preview.PreviewValidationError,
+        match="local_placement_forbidden",
+    ):
+        preview.build_preview(plan, source_action_plan="normalized.json")

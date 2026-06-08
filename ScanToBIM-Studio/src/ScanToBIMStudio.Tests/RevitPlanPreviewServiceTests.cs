@@ -21,6 +21,32 @@ namespace ScanToBIMStudio.Tests
             Assert.Single(preview.Warnings);
             Assert.Contains("read-only", preview.ToDisplayText("Ready."));
         }
+
+        [Fact]
+        public void Build_ReportsStructuralAndConsolidationCountsWithoutWarningDump()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.Actions.Add(RoomShellPlanFixture.Column());
+            plan.Actions.Add(RoomShellPlanFixture.Beam());
+            plan.Consolidations.Add(
+                new ConsolidationRecord
+                {
+                    CanonicalActionId = "column_01",
+                    Rule = "column_overlap"
+                });
+
+            RevitPlanPreview preview =
+                new RevitPlanPreviewService().Build(plan);
+            string text = preview.ToDisplayText("Ready.");
+
+            Assert.Equal(1, preview.ColumnCount);
+            Assert.Equal(1, preview.BeamCount);
+            Assert.Equal(1, preview.ConsolidationCount);
+            Assert.Contains("Columns: 1", text);
+            Assert.Contains("Beams: 1", text);
+            Assert.DoesNotContain("Warnings:", text);
+            Assert.DoesNotContain("Family sizing decisions:", text);
+        }
     }
 }
 

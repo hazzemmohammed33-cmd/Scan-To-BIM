@@ -2,111 +2,138 @@
 
 ## Supported Inputs
 
-- Legacy `ai_revit_action_plan` retains the existing count-only flow.
-- `normalized_room_shell_plan` uses topology review and the rules below.
+- Legacy `ai_revit_action_plan`: existing count-only flow.
+- `normalized_room_shell_plan` schema `1.0`: legacy topology compatibility.
+- `normalized_room_shell_plan` schema `1.1`: transforms, generated types,
+  columns, beams, consolidation, and item-scoped deferrals.
 
 ## Modal Review
 
-The WPF review window displays:
+The main WPF table contains only actionable inferred walls and openings. Each
+row exposes a working `pending`, `approved`, or `rejected` decision and shows
+provenance, host, source IDs, confidence, grouped estimates, rounded targets,
+and expected realization policy.
 
-- room and coordinate status
-- dominant floor and ceiling
-- closure and orthogonality status
-- walls grouped by observed, normalized, extended, and inferred provenance
-- openings with host wall, dimensions, evidence, and confidence
-- hosted-family availability/deferred status
-- validation errors and warnings
+Non-actionable diagnostics do not appear in the main table. They may appear in
+a collapsed details section with no decision control.
 
-Each inferred wall and opening exposes an independent `Approve` or `Reject`
-decision. Overall `Confirm` is enabled only when:
+Confirm is enabled only when all actionable items have decisions, all required
+inferred closure walls are approved, the shell is valid, and no executable
+opening depends on a rejected host. Cancellation changes neither artifact nor
+document.
 
-- every inferred item has a non-pending decision
-- every required inferred wall is approved
-- the resulting room remains a valid closed shell
-- no executable opening depends on a rejected host
+## Concise Confirmation
 
-Cancellation modifies neither the source artifact nor the Revit document.
+The final confirmation shows counts only:
 
-## Approved Execution Snapshot
+- walls, floors, ceilings
+- doors, windows, columns, beams
+- existing/reused/generated family types
+- approved raw fallback openings
+- consolidations and superseded actions
+- pending approvals, review-only diagnostics, rejected and deferred items
+- coordinate status
 
-The command builds an immutable snapshot from:
-
-- exact normalized-plan bytes
-- per-item approval states
-- executable action IDs
-- rejected action IDs
-- deferred hosted-family action IDs
-
-The snapshot identity is a deterministic SHA-256 digest. The command repeats
-stale-file and duplicate-ledger checks before transaction start.
+Detailed warning and family-decision lists are excluded.
 
 ## Preflight
 
-Preflight must resolve:
+Preflight resolves:
 
-- one active Revit document
-- all levels and wall/floor/ceiling types
-- four shell wall hosts keyed by `host_key`
-- all approved opening host references and contained rectangles
-- optional hosted-family symbols and categories
-- Extensible Storage and ledger schemas
+- active Revit document and immutable approved snapshot
+- canonical finite invertible transform
+- required levels and shell types
+- host wall keys and opening containment
+- candidate symbols and readable/writable family parameters
+- architectural column category `OST_Columns`, preferring
+  `M_Rectangular Column`; `OST_StructuralColumns` is fallback content
+- beam category `OST_StructuralFraming`
+- metadata and execution ledger schemas
+- consolidation uniqueness and dependency ordering
 
-Missing required references block execution. Missing optional family symbols
-mark only those family actions deferred.
+Missing required references block execution. Missing or non-resizable optional
+family content marks only that item as eligible for deferred execution.
 
-## Revit Creation Order
+## Family Type Realization
 
-Within one transaction:
+For each door, window, column, or beam:
+
+1. Search the category for a matching generated `ScanToBIM_*` type.
+2. Search compatible loaded symbols and read Width/Height, Rough Width/Rough
+   Height, or configured rectangular section parameters.
+3. Use the nearest type inside tolerance when available.
+4. Otherwise duplicate the nearest compatible resizable type.
+5. Set rounded target dimensions on the duplicate.
+6. Call `Document.Regenerate`.
+7. Verify actual dimensions within 5 mm.
+8. Activate and place the symbol.
+
+Existing project types are never resized in place. Failed duplicate/parameter/
+verification/activation/placement attempts leave no residue.
+
+## Revit Creation And Transactions
+
+Use one outer manual transaction:
 
 1. Create floor.
-2. Create all complete shell walls and map `host_key` to Revit element IDs.
-3. Create approved rectangular wall openings with
-   `Document.Create.NewOpening(Wall, XYZ, XYZ)`.
-4. Place available approved hosted door/window families with
-   `Document.Create.NewFamilyInstance(...)`.
-5. Create ceiling.
-6. Attach metadata and Comments to every created element.
-7. Record the approved snapshot in the document execution ledger.
-8. Commit.
+2. Create complete shell walls and host-key map.
+3. Execute each approved door/window in its own `SubTransaction`.
+4. Execute each column in its own `SubTransaction`.
+5. Execute each beam in its own `SubTransaction`.
+6. For an approved opening, attempt hosted family realization first; after all
+   family attempts fail, create one grouped-evidence raw opening in the same
+   optional-item lifecycle.
+7. Create ceiling.
+8. Attach required metadata to every committed element.
+9. Record the snapshot in the document ledger.
+10. Commit the outer transaction.
 
-Any required creation, metadata, or ledger failure rolls back the full run.
-Unavailable optional family content is not a transaction failure.
+An optional subtransaction commits only after its type and instance/fallback
+are complete and valid. Otherwise it rolls back and adds a deferred action.
+Any required shell, transform, metadata, ledger, or outer commit failure rolls
+back the entire room.
+
+Architectural columns are native non-structural `FamilyInstance` elements.
+Beams use the transformed centerline and
+`StructuralType.Beam`. Doors/windows remain hosted by completed walls.
+
+If the execution ledger already contains the approved identity, creation asks
+whether to draw another copy. No duplicate is created without that explicit
+confirmation.
 
 ## Result Reporting
 
-The execution result extends the existing envelope with:
+The result includes:
 
-- `room_id`
-- `approved_actions[]`
-- `rejected_actions[]`
-- `deferred_actions[]`
-- `created_openings[]`
-- `created_hosted_families[]`
-- `shell_status`
+- `room_id`, plan/snapshot/transform identities
+- `transaction_status`, `shell_status`
+- created walls/floors/ceilings/openings/hosted families/columns/beams
+- approved, rejected, deferred, and failed actions
+- original, rounded, and actual dimensions
+- selected/reused/duplicated family and type
+- match score and raw fallback usage
+- canonical and superseded action IDs
+- merged source IDs and consolidation rule/tolerance
 
-Expected committed shell status:
-
-```text
-closed_host_ready
-```
-
-Expected room-blocked status:
-
-```text
-review_required_incomplete_shell
-```
+Expected required success: `closed_host_ready`.
+Expected blocked review: `review_required_incomplete_shell`.
+Expected optional failure: committed shell plus item in `deferred_actions`.
 
 ## Metadata
 
-Created elements additionally record:
+Created elements retain:
 
-- room ID
-- host key
-- provenance
-- approval state where applicable
-- normalized source action-plan identity
-- approved execution snapshot identity
+- room, action, canonical action, and superseded action IDs
+- all source IDs
+- host key and provenance
+- approval state
+- normalized plan, snapshot, and transform identities
+- family/type realization
+- original, rounded, and actual dimensions
+- consolidation reason where applicable
 
-Existing source IDs, action ID/type, confidence, reason, Comments, and ledger
-requirements remain mandatory.
-
+Schema `1.0` normalized elements continue using `ScanToBimElementAuditV3`
+(`3f3f5974-a2f4-40d8-91c9-a89e6fcb7784`). Schema `1.1` elements use
+`ScanToBimElementAuditV4`
+(`a60d59ea-4f01-4ff0-b290-6eb7cf6659c1`) for transform, consolidation, type
+realization, and dimension audit fields. Legacy V2/V3 schemas remain read-only.

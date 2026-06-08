@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "metric": "SC-005",
+  "description": "Reviewed open door leaves adjacent to the east host wall.",
+  "threshold_percent": 90,
+  "cases": [
+    {"id": "door_01", "bounds": [[4.00, 0.40, 0.00], [4.90, 1.30, 2.10]], "expected_host": "wall:east"},
+    {"id": "door_02", "bounds": [[4.05, 0.55, 0.00], [4.95, 1.45, 2.05]], "expected_host": "wall:east"},
+    {"id": "door_03", "bounds": [[4.10, 0.70, 0.00], [4.92, 1.60, 2.20]], "expected_host": "wall:east"},
+    {"id": "door_04", "bounds": [[4.00, 0.85, 0.00], [4.88, 1.75, 2.10]], "expected_host": "wall:east"},
+    {"id": "door_05", "bounds": [[4.12, 1.00, 0.00], [4.98, 1.90, 2.00]], "expected_host": "wall:east"},
+    {"id": "door_06", "bounds": [[4.08, 1.20, 0.00], [4.90, 2.10, 2.15]], "expected_host": "wall:east"},
+    {"id": "door_07", "bounds": [[4.02, 1.40, 0.00], [4.94, 2.30, 2.10]], "expected_host": "wall:east"},
+    {"id": "door_08", "bounds": [[4.15, 1.60, 0.00], [4.99, 2.50, 2.05]], "expected_host": "wall:east"},
+    {"id": "door_09", "bounds": [[4.05, 1.80, 0.00], [4.91, 2.70, 2.20]], "expected_host": "wall:east"},
+    {"id": "door_10", "bounds": [[4.10, 2.00, 0.00], [4.96, 2.90, 2.10]], "expected_host": "wall:east"}
+  ]
+}

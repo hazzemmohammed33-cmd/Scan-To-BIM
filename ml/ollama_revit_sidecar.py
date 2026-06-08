@@ -8,6 +8,7 @@ hydrates trusted Revit parameters from the deterministic compact handoff.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -21,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:8b"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
+DEFAULT_MAX_OUTPUT_TOKENS = 2048
 SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 ALLOWED_ACTIONS = {
@@ -97,16 +99,20 @@ class RevitActionPlan(BaseModel):
     needs_user_confirmation: Literal[True] = True
     actions: list[RevitAction] = Field(default_factory=list)
     coordinate_status: dict[str, Any] = Field(default_factory=dict)
+    planning_input_identity: str = Field(min_length=64, max_length=64)
+    planning_model: str = Field(min_length=1)
 
 
 class PlanFromFileRequest(BaseModel):
     input_path: str = Field(min_length=1)
     output_path: str | None = None
+    force: bool = False
 
 
 class PlanFromFileResponse(BaseModel):
     output_path: str
     plan: RevitActionPlan
+    cache_hit: bool = False
 
 
 app = FastAPI(title="Ollama Revit AI bridge")
@@ -133,25 +139,49 @@ def plan_from_compact(compact_handoff: dict[str, Any]) -> RevitActionPlan:
         )
 
     decisions = _request_ollama_decisions(compact_handoff)
-    return _hydrate_action_plan(decisions, compact_handoff)
+    return _hydrate_action_plan(
+        decisions,
+        compact_handoff,
+        planning_input_identity=_planning_input_identity(compact_handoff),
+        planning_model=_ollama_model(),
+    )
 
 
 @app.post("/ai/plan-file", response_model=PlanFromFileResponse)
 def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
     input_path = Path(request.input_path)
     compact_handoff = _read_compact_handoff(input_path)
-    plan = plan_from_compact(compact_handoff)
     output_path = (
         Path(request.output_path)
         if request.output_path
         else _default_action_plan_path(input_path)
     )
+    planning_input_identity = _planning_input_identity(compact_handoff)
+    planning_model = _ollama_model()
+    if not request.force:
+        cached = _read_cached_plan(
+            output_path,
+            planning_input_identity=planning_input_identity,
+            planning_model=planning_model,
+        )
+        if cached is not None:
+            return PlanFromFileResponse(
+                output_path=str(output_path),
+                plan=cached,
+                cache_hit=True,
+            )
+
+    plan = plan_from_compact(compact_handoff)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(plan.model_dump(mode="json"), indent=2),
         encoding="utf-8",
     )
-    return PlanFromFileResponse(output_path=str(output_path), plan=plan)
+    return PlanFromFileResponse(
+        output_path=str(output_path),
+        plan=plan,
+        cache_hit=False,
+    )
 
 
 @app.post("/ai/plan-from-handoff", response_model=RevitActionPlan)
@@ -229,14 +259,19 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any]) -> dict[str, Any]:
         "using only source_ids in the handoff. Never emit parameters, Revit "
         "metadata, geometry, centerlines, profiles, or projection instructions. "
         "Use review or ignore for ambiguous, tiny, disabled, or low-confidence "
-        "candidates. needs_user_confirmation must be true."
+        "candidates. Emit at most one action per candidate, keep every reason "
+        "under 12 words, and stop immediately after the JSON object. "
+        "needs_user_confirmation must be true."
     )
     return {
         "model": _ollama_model(),
         "stream": False,
         "think": False,
         "format": AiDecisionPlan.model_json_schema(),
-        "options": {"temperature": 0},
+        "options": {
+            "temperature": 0,
+            "num_predict": DEFAULT_MAX_OUTPUT_TOKENS,
+        },
         "messages": [
             {"role": "system", "content": prompt},
             {
@@ -254,6 +289,8 @@ def _model_handoff_view(compact_handoff: dict[str, Any]) -> dict[str, Any]:
     summaries: list[dict[str, Any]] = []
     for candidate in compact_handoff.get("candidates", []):
         if not isinstance(candidate, dict):
+            continue
+        if str(candidate.get("rule_status", "")) in CREATE_ACTION_BY_RULE:
             continue
         inference = candidate.get("inference", {})
         summaries.append(
@@ -283,6 +320,9 @@ def _model_handoff_view(compact_handoff: dict[str, Any]) -> dict[str, Any]:
 def _hydrate_action_plan(
     decisions: AiDecisionPlan,
     compact_handoff: dict[str, Any],
+    *,
+    planning_input_identity: str,
+    planning_model: str,
 ) -> RevitActionPlan:
     candidates = [
         candidate
@@ -327,7 +367,44 @@ def _hydrate_action_plan(
         needs_user_confirmation=True,
         actions=actions,
         coordinate_status=_copy_dict(compact_handoff.get("coordinate_status")),
+        planning_input_identity=planning_input_identity,
+        planning_model=planning_model,
     )
+
+
+def _planning_input_identity(compact_handoff: dict[str, Any]) -> str:
+    payload = {
+        "model": _ollama_model(),
+        "handoff": _model_handoff_view(compact_handoff),
+    }
+    canonical = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _read_cached_plan(
+    output_path: Path,
+    *,
+    planning_input_identity: str,
+    planning_model: str,
+) -> RevitActionPlan | None:
+    if not output_path.exists() or not output_path.is_file():
+        return None
+    try:
+        decoded = json.loads(output_path.read_text(encoding="utf-8-sig"))
+        plan = RevitActionPlan.model_validate(decoded)
+    except (OSError, json.JSONDecodeError, ValidationError):
+        return None
+    if (
+        plan.planning_input_identity != planning_input_identity
+        or plan.planning_model != planning_model
+    ):
+        return None
+    return plan
 
 
 def _normalize_decisions(

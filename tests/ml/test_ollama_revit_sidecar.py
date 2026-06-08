@@ -296,6 +296,53 @@ def test_plan_file_writes_default_path_and_artifact_metadata(monkeypatch, tmp_pa
     assert saved["schema_version"] == sidecar.SCHEMA_VERSION
     assert saved["artifact_type"] == sidecar.ACTION_PLAN_ARTIFACT_TYPE
     assert saved["needs_user_confirmation"] is True
+    assert len(saved["planning_input_identity"]) == 64
+    assert saved["planning_model"] == sidecar.DEFAULT_MODEL
+    assert response.cache_hit is False
+
+
+def test_plan_file_reuses_matching_cached_plan(monkeypatch, tmp_path):
+    _ready(monkeypatch)
+    calls = 0
+
+    def fake_request(path, payload):
+        nonlocal calls
+        calls += 1
+        return _valid_model_response()
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fake_request)
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+    request = sidecar.PlanFromFileRequest(input_path=str(input_path))
+
+    first = sidecar.plan_file(request)
+    second = sidecar.plan_file(request)
+
+    assert first.cache_hit is False
+    assert second.cache_hit is True
+    assert calls == 1
+
+
+def test_plan_file_force_bypasses_matching_cache(monkeypatch, tmp_path):
+    _ready(monkeypatch)
+    calls = 0
+
+    def fake_request(path, payload):
+        nonlocal calls
+        calls += 1
+        return _valid_model_response()
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fake_request)
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+
+    sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
+    forced = sidecar.plan_file(
+        sidecar.PlanFromFileRequest(input_path=str(input_path), force=True)
+    )
+
+    assert forced.cache_hit is False
+    assert calls == 2
 
 
 def test_health_distinguishes_liveness_from_model_readiness(monkeypatch):
@@ -312,3 +359,14 @@ def test_health_distinguishes_liveness_from_model_readiness(monkeypatch):
     assert result["ollama_reachable"] is True
     assert result["model_available"] is False
     assert result["status"] == "not_ready"
+
+
+def test_model_payload_excludes_deterministic_strong_candidates_and_caps_output():
+    payload = sidecar._ollama_plan_payload(_compact_handoff())
+    model_view = json.loads(payload["messages"][1]["content"])
+
+    assert payload["options"]["num_predict"] == sidecar.DEFAULT_MAX_OUTPUT_TOKENS
+    assert all(
+        candidate["rule_status"] not in sidecar.CREATE_ACTION_BY_RULE
+        for candidate in model_view["candidates"]
+    )

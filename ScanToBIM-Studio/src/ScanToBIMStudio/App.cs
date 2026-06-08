@@ -24,21 +24,21 @@ public sealed class App : IExternalApplication
 
             var loadPlan = new PushButtonData(
                 "LoadAiRevitPlan",
-                "Load and\nPreview",
+                "Load and\nReview",
                 assemblyPath,
                 "ScanToBIMStudio.Commands.LoadAiPlanCommand")
             {
-                ToolTip = "Load a saved AI Revit action plan and show a read-only preview."
+                ToolTip = "Load a saved action plan; normalized shells open per-item topology review."
             };
             panel.AddItem(loadPlan);
 
             var createPlan = new PushButtonData(
                 "CreateFromAiRevitPlan",
-                "Confirm and\nCreate",
+                "Create\nApproved",
                 assemblyPath,
                 "ScanToBIMStudio.Commands.CreateFromAiPlanCommand")
             {
-                ToolTip = "Confirm and create all native elements atomically from the loaded plan."
+                ToolTip = "Create the approved room shell atomically, including exclusive opening realization."
             };
             panel.AddItem(createPlan);
         }

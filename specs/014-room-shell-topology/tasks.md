@@ -3,300 +3,221 @@
 **Input**: Design documents from `specs/014-room-shell-topology/`  
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 
-**Tests**: Included because the specification defines independent acceptance
-tests and measurable geometry, approval, rollback, and performance outcomes.
+**Tests**: Required because the specification defines measurable geometry,
+family realization, consolidation, transaction, UI, and coordinate outcomes.
 
-**Organization**: Tasks are grouped by user story. Each story ends with an
-independent validation checkpoint.
+**History**: T001-T075 are the completed baseline recorded by the previous task
+plan. This correction backlog continues at T076 and does not reopen that
+history. Interactive baseline tasks T067-T068 are superseded by the expanded
+interactive validation tasks below.
 
-## Format: `[ID] [P?] [Story] Description`
+## Phase 1: Correction Setup
 
-- **[P]**: Can run in parallel because it touches different files and has no
-  dependency on another incomplete task in the same phase.
-- **[Story]**: Maps the task to a specification user story.
-- Every task names an exact file path.
+**Purpose**: Establish schema/default ownership and fixtures for the expanded
+scope without changing native behavior.
 
-## Phase 1: Setup
-
-**Purpose**: Establish fixtures, configuration ownership, and build coverage
-without changing runtime behavior.
-
-- [ ] T001 Add normalized room-shell fixture builders and Office_1 source-plan discovery helpers in `tests/ml/room_shell_topology_fixtures.py`
-- [ ] T002 [P] Add C# normalized-plan and approval fixture builders in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RoomShellPlanFixture.cs`
-- [ ] T003 [P] Add topology tolerance fields, defaults, and JSON binding to `config/project_context.json` and `PointCloudEngine/Bim/RevitProjectContext.cs`
-- [ ] T004 Verify the Revit 2024 build/test baseline and record the commands and current result in `specs/014-room-shell-topology/quickstart.md`
+- [X] T076 Add schema 1.1 transform, structural, family-realization, consolidation, and deferral fixture builders in `tests/ml/room_shell_topology_fixtures.py`
+- [X] T077 [P] Add matching schema 1.1 C# fixture builders in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RoomShellPlanFixture.cs`
+- [X] T078 [P] Add column grouping, beam grouping, dimension rounding, type verification, and consolidation defaults to `config/project_context.json` and `PointCloudEngine/Bim/RevitProjectContext.cs`
+- [X] T079 [P] Add adjacent-room coordinate metadata and overlapping-element fixture manifests under `tests/evaluation/fixtures/room_shell/`
 
 ---
 
-## Phase 2: Foundational
+## Phase 2: Foundational Contracts And Services
 
-**Purpose**: Implement shared artifact, validation, approval, identity, and
-preview structures required by all user stories.
+**Purpose**: Implement shared models, validation, transform, consolidation, and
+category-neutral family realization required by all stories.
 
-**CRITICAL**: No user-story implementation begins until this phase is complete.
+**CRITICAL**: Complete this phase before story implementation.
 
-- [ ] T005 Create the normalized-plan CLI, envelope parser, source SHA-256 identity check, tolerance precedence, deterministic JSON writer, and non-zero failure handling in `execution/room_shell_topology.py`
-- [ ] T006 [P] Add envelope, source-identity, tolerance-precedence, deterministic-output, and no-output-on-failure tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T007 Extend normalized-plan, footprint, provenance, approval, opening, family, and review-item JSON models in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/AiRevitActionPlanModels.cs`
-- [ ] T008 [P] Add normalized-plan parsing and round-trip tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/AiRevitActionPlanModelsTests.cs`
-- [ ] T009 Extend allowed actions and common topology envelope validation in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitActionPlanValidator.cs`
-- [ ] T010 [P] Add legacy compatibility and normalized-envelope validator tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitActionPlanValidatorTests.cs`
-- [ ] T011 Implement per-item approval state evaluation, room-level blocking, executable filtering, dependency ordering, and immutable approved snapshot construction in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RoomShellApprovalService.cs`
-- [ ] T012 [P] Add approval, required-wall rejection, pending-opening exclusion, and snapshot determinism tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RoomShellApprovalServiceTests.cs`
-- [ ] T013 Extend session state with normalized-plan bytes, topology review decisions, approved snapshot, and snapshot identity in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/ScanToBimSession.cs`
-- [ ] T014 Extend preview counts and groups for provenance, openings, hosted families, pending approvals, rejected items, and room-blocked status in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitPlanPreviewService.cs`
-- [ ] T015 [P] Add topology preview grouping and executable-count tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitPlanPreviewServiceTests.cs`
+- [X] T080 Extend schema 1.1 models for canonical transforms, rounded targets, structural geometry, type realization, consolidation, and optional deferrals in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/AiRevitActionPlanModels.cs`
+- [X] T081 [P] Add schema 1.0 compatibility and schema 1.1 round-trip tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/AiRevitActionPlanModelsTests.cs`
+- [X] T082 Extend allowed-action, matrix, structural geometry, consolidation provenance, and dependency validation in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitActionPlanValidator.cs`
+- [X] T083 [P] Add malformed transform, invalid structural action, duplicate canonical ID, and false consolidation validator tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitActionPlanValidatorTests.cs`
+- [X] T084 Implement canonical row-major 4x4 parsing, validation, identity hashing, and point/vector projection in `PointCloudEngine/Models/ProjectLocalTransform.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitProjectionService.cs`
+- [X] T085 Implement deterministic category-partitioned overlap consolidation with canonical IDs and superseded provenance in `execution/room_shell_topology.py`
+- [X] T086 [P] Add wall/floor/ceiling/opening/column/beam consolidation and touching-only false-merge tests in `tests/ml/test_room_shell_topology.py`
+- [X] T087 Refactor category-neutral symbol enumeration, generated-type reuse, nearest matching, duplicate/resize, regenerate, and 5 mm verification into `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitFamilyTypeRealizationService.cs`
+- [X] T088 [P] Add pure matching, generated-name, reuse-before-duplicate, writable-parameter, and verification tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitFamilyTypeRealizationServiceTests.cs`
+- [X] T089 Extend approved snapshot identity and dependency ordering to include transform identity, canonical actions, superseded IDs, `create_column`, and `create_beam` in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RoomShellApprovalService.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/ActionPlanExecutionIdentity.cs`
+- [X] T090 [P] Add snapshot determinism and action-order tests for transformed consolidated structural plans in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RoomShellApprovalServiceTests.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/ActionPlanExecutionIdentityTests.cs`
 
-**Checkpoint**: Both legacy and normalized artifacts parse safely; inferred
-items cannot become executable without explicit approval.
+**Checkpoint**: Schema 1.1 plans validate deterministically and shared transform,
+consolidation, and family-realization primitives are testable without Revit UI.
 
 ---
 
-## Phase 3: User Story 1 - Create Floor-to-Ceiling Walls (Priority: P1) MVP
+## Phase 3: User Story 1 - Create Floor-to-Ceiling Walls (Priority: P1)
 
-**Goal**: Normalize main room walls to one dominant floor-to-ceiling span while
-preserving observed evidence and excluding partial-height partitions.
+**Goal**: Preserve the completed vertical shell behavior when transforms and
+consolidation are applied.
 
-**Independent Test**: A fixture with vertically partial wall observations emits
-walls whose executable bases/tops match the selected dominant floor/ceiling
-within 20 mm, while observed geometry remains unchanged.
+**Independent Test**: Partial wall evidence still emits one transformed,
+floor-to-ceiling wall per side with observed geometry unchanged.
 
-### Tests
+- [X] T091 [P] [US1] Add transformed vertical-bound and overlapping-wall consolidation regression tests in `tests/ml/test_room_shell_topology.py`
+- [X] T092 [US1] Apply canonical action consolidation after wall normalization without changing observed evidence in `execution/room_shell_topology.py`
+- [X] T093 [US1] Apply `local_to_project` consistently to wall projection before Revit unit conversion in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitProjectionService.cs`
+- [X] T094 [US1] Run the US1 pytest and projection test slices and record the new result in `specs/014-room-shell-topology/quickstart.md`
 
-- [ ] T016 [P] [US1] Add dominant floor/ceiling selection, ambiguity, missing-surface, and shared-profile tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T017 [P] [US1] Add wall vertical-normalization, observed-geometry preservation, and partial-partition exclusion tests in `tests/ml/test_room_shell_topology.py`
-
-### Implementation
-
-- [ ] T018 [US1] Implement dominant floor/ceiling candidate extraction, compatibility scoring, ambiguity handling, and shared vertical bounds in `execution/room_shell_topology.py`
-- [ ] T019 [US1] Implement main-wall vertical normalization with separate observed and executable geometry in `execution/room_shell_topology.py`
-- [ ] T020 [US1] Implement partial-height partition detection/preservation and review reasons in `execution/room_shell_topology.py`
-- [ ] T021 [US1] Emit dominant-surface provenance, effective vertical tolerance, and normalized wall reasons in `execution/room_shell_topology.py`
-- [ ] T022 [US1] Run the US1 pytest slice and document the fixture result in `specs/014-room-shell-topology/quickstart.md`
-
-**Checkpoint**: User Story 1 independently produces auditable floor-to-ceiling
-walls without requiring footprint completion or Revit.
+**Checkpoint**: Existing wall normalization remains correct under schema 1.1.
 
 ---
 
 ## Phase 4: User Story 2 - Complete A Closed Room Footprint (Priority: P2)
 
-**Goal**: Snap and extend observed fragments to four connected sides and propose
-approval-gated missing boundary walls.
+**Goal**: Preserve four-side closure and inferred-wall approval after transform
+and consolidation.
 
-**Independent Test**: A rectangular fixture with one shortened side and one
-hidden side emits four non-crossing sides with corner gaps no greater than
-50 mm; the hidden side is marked inferred and pending approval.
+**Independent Test**: The hidden-wall fixture remains a four-side closed shell,
+and adjacent-room contact does not falsely merge walls.
 
-### Tests
+- [X] T095 [P] [US2] Add transformed closure, inferred-side approval, adjacent-room contact, and incompatible-wall non-merge tests in `tests/ml/test_room_shell_topology.py`
+- [X] T096 [US2] Make footprint and wall consolidation room/side/role aware so adjacent-room boundaries remain distinct in `execution/room_shell_topology.py`
+- [X] T097 [US2] Extend normalized preview validation for canonical/superseded wall actions and transformed closure in `execution/revit_execution_preview.py`
+- [X] T098 [P] [US2] Add schema 1.1 closed-shell preview regressions in `tests/ml/test_revit_execution_preview.py`
+- [X] T099 [US2] Run the hidden-wall benchmark and record closure, inference, and false-merge results in `specs/014-room-shell-topology/quickstart.md`
 
-- [ ] T023 [P] [US2] Add orthogonal footprint derivation, side assignment, and corner snapping tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T024 [P] [US2] Add missing-side inference, provenance, evidence, and pending-approval tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T025 [P] [US2] Add rejection tests for duplicate sides, crossings, unsupported gaps, non-orthogonal rooms, split levels, and ambiguous footprints in `tests/ml/test_room_shell_topology.py`
-
-### Implementation
-
-- [ ] T026 [US2] Implement shared floor/ceiling orthogonal footprint derivation and support scoring in `execution/room_shell_topology.py`
-- [ ] T027 [US2] Implement wall-fragment-to-side assignment with at-most-one-side ownership in `execution/room_shell_topology.py`
-- [ ] T028 [US2] Implement corner snapping, shortened-wall extension, four-side closure, and normalized centerline emission in `execution/room_shell_topology.py`
-- [ ] T029 [US2] Implement evidence-backed missing-wall inference with `pending` per-item approval and `required_for_closure` in `execution/room_shell_topology.py`
-- [ ] T030 [US2] Implement topology validation for closure, dimensions, duplicates, crossings, unsupported gaps, and out-of-scope footprints in `execution/room_shell_topology.py`
-- [ ] T031 [US2] Run the US2 pytest slice against synthetic fixtures and Office_1 and record side counts, closure gaps, and provenance in `specs/014-room-shell-topology/quickstart.md`
-
-**Checkpoint**: User Stories 1 and 2 produce a closed, floor-to-ceiling,
-reviewable shell proposal without modifying Revit.
+**Checkpoint**: A transformed room remains closed and adjacent rooms remain
+separate physical shells.
 
 ---
 
 ## Phase 5: User Story 3 - Locate Door And Window Openings (Priority: P3)
 
-**Goal**: Associate door/window observations with completed walls, derive valid
-rectangular openings, and keep optional family placement separate.
+**Goal**: Realize grouped evidence through a verified native family type or one
+approved grouped-evidence fallback opening.
 
-**Independent Test**: A fixture containing an open door leaf and a
-window-occluded wall emits one valid host-wall opening for each observation; an
-approved opening remains executable when no family is available.
+**Independent Test**: A fragmented 2.033 x 1.699 m window rounds to
+2.05 x 1.70 m, reuses or creates one matching type, and is never silently
+omitted or double-realized.
 
-### Tests
+- [X] T100 [P] [US3] Add grouped opening estimate, 0.05/0.10 m rounding, sanity threshold, and overlapping opening consolidation tests in `tests/ml/test_room_shell_topology.py`
+- [X] T101 [P] [US3] Add existing/generated/duplicated type and approved fallback execution tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionPreflightServiceTests.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitOpeningGeometryTests.cs`
+- [X] T102 [US3] Emit original estimates, rounded targets, generated names, and single-approval fallback policy for grouped openings in `execution/room_shell_topology.py`
+- [X] T103 [US3] Replace door/window-only matching with the shared realization service and preserve host/sill placement in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitHostedFamilyService.cs`
+- [X] T104 [US3] Resolve reusable/generated door and window types during preflight without mutating the document in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionPreflightService.cs`
+- [X] T105 [US3] Execute one approved opening lifecycle as hosted family then grouped-evidence raw fallback, never both, in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`
+- [X] T106 [US3] Extend opening/family result and audit fields with original, rounded, actual, type source, score, and fallback usage in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionResultWriter.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitSourceMetadataService.cs`
+- [X] T107 [P] [US3] Add result and metadata regression tests for reused, duplicated, fallback, and no-double-realization cases in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionResultWriterTests.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitSourceMetadataServiceTests.cs`
+- [X] T108 [US3] Run the open-door/window Python and add-in test slices and record type-reuse and fallback evidence in `specs/014-room-shell-topology/quickstart.md`
 
-- [ ] T032 [P] [US3] Add open-door leaf projection, nearby wall-gap, floor-contact, and wrong-nearest-wall tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T033 [P] [US3] Add window-occluded host inference, unique-host, dimensions, sill/base, corner-clearance, and overlap tests in `tests/ml/test_room_shell_topology.py`
-- [ ] T034 [P] [US3] Add approval-gated opening and family-independent execution tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RoomShellApprovalServiceTests.cs`
-- [ ] T035 [P] [US3] Add metric-to-Revit opening-corner and host-containment tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitOpeningGeometryTests.cs`
-
-### Implementation
-
-- [ ] T036 [US3] Implement door/window observation extraction and completed-host-wall association in `execution/room_shell_topology.py`
-- [ ] T037 [US3] Implement open-door opening inference from host gap, floor contact, and panel evidence instead of leaf centroid in `execution/room_shell_topology.py`
-- [ ] T038 [US3] Implement window opening and occluded-host evidence resolution in `execution/room_shell_topology.py`
-- [ ] T039 [US3] Implement opening rectangle validation, per-item approval fields, ambiguity routing, and hosted-family candidate emission in `execution/room_shell_topology.py`
-- [ ] T040 [US3] Implement rectangular opening coordinate conversion and Revit `NewOpening` creation in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitOpeningCreationService.cs`
-- [ ] T041 [US3] Implement optional loaded-symbol resolution, activation, hosted door/window placement, and missing-family deferral in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitHostedFamilyService.cs`
-- [ ] T042 [US3] Extend Revit preflight to validate host keys/opening rectangles and classify missing family symbols as deferred rather than fatal in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionPreflightService.cs`
-- [ ] T043 [US3] Add host, opening, and deferred-family preflight tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionPreflightServiceTests.cs`
-- [ ] T044 [US3] Run the US3 Python and .NET test slices and record opening accuracy/deferred-family results in `specs/014-room-shell-topology/quickstart.md`
-
-**Checkpoint**: Openings are independently valid, approval-gated host
-modifications; family content remains optional.
+**Checkpoint**: Door/window fragments can no longer directly become tiny final
+dimensions.
 
 ---
 
-## Phase 6: User Story 4 - Review Topology Before Native Creation (Priority: P4)
+## Phase 6: User Story 4 - Create Grouped Columns And Beams (Priority: P4)
 
-**Goal**: Provide a provenance-aware approval UI and execute the approved room
-snapshot atomically in Revit.
+**Goal**: Emit and place native grouped structural elements without duplicates.
 
-**Independent Test**: Load a normalized plan containing normalized, extended,
-inferred, approved, rejected, and deferred items; the UI excludes unresolved
-items, blocks a room with a rejected required wall, and a confirmed valid room
-either commits all required elements or leaves none.
+**Independent Test**: Three qualifying column fragments create one native
+column with all source IDs; compatible beam fragments create one native beam.
 
-### Tests
+- [X] T109 [P] [US4] Add column footprint/proximity/60%-vertical-overlap and beam direction/elevation/collinearity grouping tests in `tests/ml/test_room_shell_topology.py`
+- [X] T110 [P] [US4] Add structural symbol matching, duplicate/resize failure, and placement description tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitStructuralFamilyServiceTests.cs`
+- [X] T111 [US4] Extract column and beam evidence and emit rounded `create_column`/`create_beam` actions in `execution/room_shell_topology.py`
+- [X] T112 [US4] Implement column and beam category resolution, type realization, and native `FamilyInstance` placement in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitStructuralFamilyService.cs`
+- [X] T113 [US4] Extend preflight and reference validation for column levels/categories and beam centerlines/categories in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionPreflightService.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionReferenceValidator.cs`
+- [X] T114 [US4] Add structural actions to creation ordering, metadata, created-element descriptions, and execution results in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`, `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitElementCreationService.cs`, and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionResultWriter.cs`
+- [X] T115 [P] [US4] Add result/metadata tests proving one native element and complete merged provenance for overlapping columns and beams in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionResultWriterTests.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitSourceMetadataServiceTests.cs`
+- [X] T116 [US4] Run the structural grouping and add-in test slices and record created/deferred outcomes in `specs/014-room-shell-topology/quickstart.md`
 
-- [ ] T045 [P] [US4] Add review-view-model tests for provenance grouping, independent decisions, confirm enablement, and cancel behavior in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/TopologyReviewViewModelTests.cs`
-- [ ] T046 [P] [US4] Add approved-snapshot identity, stale-file, changed-approval, and duplicate-ledger tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/ActionPlanExecutionIdentityTests.cs`
-- [ ] T047 [P] [US4] Add execution-result tests for room status, approved/rejected/deferred actions, openings, and hosted families in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionResultWriterTests.cs`
-- [ ] T048 [P] [US4] Add extended metadata/Comments payload tests for room ID, host key, provenance, approval, and snapshot identity in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitSourceMetadataServiceTests.cs`
-
-### Implementation
-
-- [ ] T049 [US4] Implement topology review item/view-model classes and approval commands in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/TopologyReviewViewModel.cs`
-- [ ] T050 [US4] Build the modal provenance, evidence, dimensions, approval, warning, and confirmation UI in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/TopologyReviewWindow.xaml`
-- [ ] T051 [US4] Wire modal window lifecycle, result capture, and cancellation in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/TopologyReviewWindow.xaml.cs`
-- [ ] T052 [US4] Extend plan loading to accept normalized artifacts, preserve exact bytes, validate source identity, show topology review, and store the approved snapshot in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/LoadAiPlanCommand.cs`
-- [ ] T053 [US4] Extend snapshot hashing to include exact normalized-plan bytes and canonical approval states in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/ActionPlanExecutionIdentity.cs`
-- [ ] T054 [US4] Refactor native creation into floor, host-wall map, approved openings, optional families, and ceiling dependency order in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitElementCreationService.cs`
-- [ ] T055 [US4] Extend confirmation, stale checks, preflight, atomic transaction, room blocking, skipped/deferred reporting, and ledger identity use in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`
-- [ ] T056 [US4] Extend Extensible Storage and Comments with room, host, provenance, approval, source-plan identity, and snapshot identity in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitSourceMetadataService.cs`
-- [ ] T057 [US4] Extend created-element and execution-result models/writer with openings, hosted families, approved/rejected/deferred actions, and shell status in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionResultWriter.cs`
-- [ ] T058 [US4] Update ribbon labels/tooltips and normalized-plan file filters for topology review in `ScanToBIM-Studio/src/ScanToBIMStudio/App.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/LoadAiPlanCommand.cs`
-- [ ] T059 [US4] Run the complete add-in test suite and Revit 2024 build and record results in `specs/014-room-shell-topology/quickstart.md`
-
-**Checkpoint**: All four user stories work through the approved deterministic
-artifact; Revit execution is atomic and auditable.
+**Checkpoint**: Supported structural evidence is no longer skipped.
 
 ---
 
-## Phase 7: Polish And Cross-Cutting Validation
+## Phase 7: User Story 5 - Review Topology Before Native Creation (Priority: P5)
 
-**Purpose**: Reconcile contracts, defaults, documentation, deployment, and
-end-to-end evidence.
+**Goal**: Make review actionable and let optional failures defer without
+rolling back valid required shell work.
 
-- [ ] T060 [P] Extend the dry-run preview to support normalized walls, openings, approvals, host keys, deferred families, and shell status in `execution/revit_execution_preview.py`
-- [ ] T061 [P] Add normalized-plan preview regression tests while preserving legacy preview behavior in `tests/ml/test_revit_execution_preview.py`
-- [ ] T062 Update topology tolerance ownership, CLI precedence, artifact examples, stage ordering, approval flow, and Revit opening/family execution in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`
-- [ ] T063 Reconcile runtime defaults across `execution/room_shell_topology.py`, `config/project_context.json`, `PointCloudEngine/Bim/RevitProjectContext.cs`, `specs/014-room-shell-topology/contracts/normalized-room-shell-contract.md`, and `specs/014-room-shell-topology/quickstart.md`
-- [ ] T064 Update build, deployment, supported artifact, review UI, and Revit 2024 instructions in `ScanToBIM-Studio/README.md` and `ScanToBIM-Studio/deploy-revit-2024.ps1`
-- [ ] T065 Run the complete Python and .NET regression suites and record exact pass/fail counts in `specs/014-room-shell-topology/quickstart.md`
-- [ ] T066 Run the Office_1 normalization benchmark, verify the 20 mm vertical and 50 mm closure criteria plus under-10-second preview, and record artifact evidence in `specs/014-room-shell-topology/quickstart.md`
-- [ ] T067 Perform the interactive Revit 2024 approval, closed-shell, opening, missing-family, rollback, metadata, stale-file, and duplicate-run smoke checklist in `specs/014-room-shell-topology/quickstart.md`
-- [ ] T068 Capture the topology review, closed shell, openings, deferred-family warning, and properties screenshots at the evidence locations documented in `specs/014-room-shell-topology/quickstart.md`
-- [ ] T069 Run `/speckit-analyze`, resolve or explicitly defer every HIGH/CRITICAL finding in `specs/014-room-shell-topology/plan.md`, and confirm `.tmp/` plus generated Revit binaries are not staged
+**Independent Test**: The main table has no disabled rows, confirmation contains
+counts only, and one forced optional failure leaves a committed shell plus an
+explicit deferral.
+
+- [X] T117 [P] [US5] Add actionable-row, collapsed-diagnostics, concise-count, and no-warning-dump tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/TopologyReviewViewModelTests.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitPlanPreviewServiceTests.cs`
+- [X] T118 [P] [US5] Add optional subtransaction deferral versus required rollback result tests in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitExecutionResultWriterTests.cs`
+- [X] T119 [US5] Remove diagnostic rows from the actionable collection and expose collapsed diagnostic details in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/TopologyReviewViewModel.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/Views/TopologyReviewWindow.xaml`
+- [X] T120 [US5] Replace family/warning detail output with concise category, type, fallback, consolidation, approval, deferral, and coordinate counts in `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitPlanPreviewService.cs`
+- [X] T121 [US5] Wrap each optional door/window/column/beam realization in a Revit `SubTransaction`, roll back residue on failure, and continue with a deterministic deferral in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`
+- [X] T122 [US5] Preserve full outer rollback for transform, required shell, metadata, ledger, or commit failure and add structured failure codes in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionResultWriter.cs`
+- [X] T123 [US5] Run UI/view-model/result tests and record the optional-failure smoke procedure in `specs/014-room-shell-topology/quickstart.md`
+
+**Checkpoint**: Review communicates only choices, and optional content cannot
+erase a valid room shell.
+
+---
+
+## Phase 8: User Story 6 - Place Rooms In Project Coordinates (Priority: P6)
+
+**Goal**: Derive placement automatically from scan metadata and preserve
+multi-room adjacency.
+
+**Independent Test**: Two adjacent room fixtures align within 50 mm in preview
+and Revit projection without user-entered transforms.
+
+- [X] T124 [P] [US6] Add matrix and origin/orientation/scale metadata normalization, identity, malformed, and missing-transform tests in `tests/PointCloudPipeline.Tests/IO/AiRevitReviewArtifactWriterTests.cs` and `tests/ml/test_room_shell_topology.py`
+- [X] T125 [P] [US6] Add adjacent-room transformed preview and Revit projection tests in `tests/ml/test_revit_execution_preview.py` and `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitActionPlanRevisionServiceTests.cs`
+- [X] T126 [US6] Extract authoritative point-cloud coordinate metadata and write canonical transform/status into the AI review handoff in `PointCloudEngine/IO/AiRevitReviewArtifactWriter.cs` and `PointCloudEngine/Bim/RevitProjectContext.cs`
+- [X] T127 [US6] Propagate and validate the canonical matrix and identity through normalized plan generation in `execution/room_shell_topology.py`
+- [X] T128 [US6] Apply the same transform implementation to offline preview and every Revit geometry kind in `execution/revit_execution_preview.py` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitProjectionService.cs`
+- [X] T129 [US6] Block missing non-demo transforms in Python and Revit preflight while reporting configured identity correctly in `execution/revit_execution_preview.py` and `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitExecutionPreflightService.cs`
+- [X] T130 [US6] Run the adjacent-room fixture and record matrix identities and shared-boundary error in `specs/014-room-shell-topology/quickstart.md`
+
+**Checkpoint**: Independently processed rooms land in one shared project frame.
+
+---
+
+## Phase 9: Polish And End-To-End Validation
+
+- [X] T131 [P] Update schema/default/stage/action/transaction behavior in `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` and reconcile it with `specs/014-room-shell-topology/contracts/`
+- [X] T132 Reconcile effective defaults across `config/project_context.json`, `PointCloudEngine/Bim/RevitProjectContext.cs`, `execution/room_shell_topology.py`, artifact output, contracts, and quickstart smoke reports
+- [X] T133 [P] Update Revit 2024 deployment and supported-action guidance in `ScanToBIM-Studio/README.md` and `ScanToBIM-Studio/deploy-revit-2024.ps1`
+- [X] T134 Run the complete Python, PointCloudPipeline .NET, Revit add-in, and Revit 2024 build commands from `specs/014-room-shell-topology/quickstart.md` and record exact results there
+- [X] T135 Run hidden-wall, open-door, structural grouping, overlap consolidation, and adjacent-room manifests and record SC-003, SC-005, SC-013, SC-017, SC-019, and SC-020 results in `specs/014-room-shell-topology/quickstart.md`
+- [ ] T136 Perform the interactive Revit 2024 review, generated-type reuse, window fallback, native column/beam, optional deferral, required rollback, metadata, stale-file, and duplicate-run checklist in `specs/014-room-shell-topology/quickstart.md`
+- [ ] T137 Capture the required review, confirmation, native element, multi-room placement, and result/metadata evidence at the locations documented in `specs/014-room-shell-topology/quickstart.md`
+- [X] T138 Run `speckit-analyze`, resolve or explicitly defer all HIGH/CRITICAL findings in `specs/014-room-shell-topology/plan.md`, and verify `.tmp/`, Revit binaries, and unrelated worktree files are not staged
 
 ---
 
 ## Dependencies And Execution Order
 
-### Phase Dependencies
+- Phase 1 starts immediately.
+- Phase 2 depends on Phase 1 and blocks all stories.
+- US1 and US2 preserve the required shell baseline and should complete before
+  native optional work.
+- US3 and US4 may proceed in parallel after Phase 2 and shell contract
+  stabilization.
+- US5 depends on shared family realization and structural creation paths.
+- US6 metadata extraction may proceed in parallel, but final projection tests
+  depend on all geometry kinds.
+- Phase 9 depends on every selected story.
 
-- **Setup (Phase 1)**: Starts immediately.
-- **Foundational (Phase 2)**: Depends on Setup and blocks all user stories.
-- **US1 (Phase 3)**: Depends on Foundational.
-- **US2 (Phase 4)**: Depends on US1 vertical bounds and shared evidence models.
-- **US3 (Phase 5)**: Depends on US2 completed host-wall topology.
-- **US4 (Phase 6)**: Depends on US1-US3 artifact/actions; UI work T049-T051 may
-  begin after Foundational using fixtures.
-- **Polish (Phase 7)**: Depends on all selected user stories.
+## Parallel Opportunities
 
-### User Story Dependencies
-
-- **US1**: Independently proves vertical normalization.
-- **US2**: Builds on US1 geometry but independently proves footprint closure.
-- **US3**: Builds on US2 host walls but independently proves opening and family
-  separation.
-- **US4**: Integrates approved actions into native Revit creation and proves UI,
-  atomicity, audit, and rollback.
-
-### Parallel Opportunities
-
-- T001-T003 can proceed in parallel.
-- T006, T008, T010, T012, and T015 can be authored in parallel after their
-  corresponding interfaces are agreed.
-- Test groups T016-T017, T023-T025, T032-T035, and T045-T048 are parallel within
-  their stories.
-- WPF tasks T049-T051 can proceed alongside deterministic US1-US3 work using
-  `RoomShellPlanFixture.cs`.
-- T060-T061 can proceed alongside documentation tasks T062-T064 after the
-  normalized contract stabilizes.
-
-## Parallel Examples
-
-### User Story 1
-
-```text
-T016: dominant surface selection tests
-T017: wall normalization and partition tests
-```
-
-### User Story 2
-
-```text
-T023: footprint and snapping tests
-T024: inferred side tests
-T025: invalid topology tests
-```
-
-### User Story 3
-
-```text
-T032: door projection tests
-T033: window/host validation tests
-T034: approval/family separation tests
-T035: Revit opening geometry tests
-```
-
-### User Story 4
-
-```text
-T045: review view-model tests
-T046: snapshot identity tests
-T047: result contract tests
-T048: metadata tests
-```
+- T076-T079 can run in parallel.
+- Model/validator tests T081, T083, T086, T088, and T090 can be authored in
+  parallel after field names are fixed.
+- US3 test tasks T100-T101 and US4 test tasks T109-T110 can run in parallel.
+- UI tests T117-T118 can run while US6 metadata tests T124-T125 are developed.
+- Documentation T131/T133 can proceed after contracts stabilize.
 
 ## Implementation Strategy
 
-### MVP First
-
-1. Complete Setup and Foundational.
-2. Implement US1 only.
-3. Validate floor-to-ceiling wall normalization outside Revit.
-4. Continue to US2 before presenting a Revit shell, because US1 alone does not
-   guarantee room closure.
-
-### Recommended Demonstrable Increment
-
-1. Setup + Foundational.
-2. US1 vertical normalization.
-3. US2 four-side closure and inferred-wall review.
-4. Run deterministic Office_1 preview.
-
-This is the smallest increment that fixes the visible incomplete-shell failure.
-
-### Full Incremental Delivery
-
-1. US1: correct vertical extents.
-2. US2: closed host-ready shell.
-3. US3: valid host-wall openings and optional families.
-4. US4: per-item review and atomic native Revit creation.
-5. Polish: regression, documentation, deployment, and evidence.
+The smallest safe correction increment is Phase 1, Phase 2, US1, US2, and US3:
+it preserves the closed shell and fixes the missing/undersized window behavior.
+US4 adds the requested columns and beams. US5 makes failures and review usable.
+US6 is required before processing multiple rooms as a correctly geolocated
+project.
 
 ## Notes
 
-- Write each test task before its paired implementation task and confirm the new
-  assertion fails for the expected reason.
-- Do not mutate the source AI action plan or silently approve inferred items.
-- Keep generated artifacts under `.tmp/` or the selected run folder and out of
-  version control.
-- Revit API calls remain on Revit's main thread inside the external command.
-- The optional Git hooks were not executed; commit only scoped feature changes.
+- Write each new test first and verify it fails for the intended reason.
+- Do not resize existing project family types in place.
+- Do not create duplicate native elements and merge them afterward.
+- Do not treat touching boundaries as proof of one physical element.
+- Keep optional Revit work inside subtransactions and required room work inside
+  the outer transaction.
+- The optional Spec Kit git hooks were not executed.

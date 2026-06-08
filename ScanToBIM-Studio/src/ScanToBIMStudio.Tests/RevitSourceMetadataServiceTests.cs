@@ -17,7 +17,9 @@ namespace ScanToBIMStudio.Tests
                 Confidence = 0.951,
                 Parameters = new AiRevitParameters
                 {
-                    CandidateId = "candidate_1"
+                    CandidateId = "candidate_1",
+                    Provenance = "inferred",
+                    HostKey = "wall:west"
                 }
             };
 
@@ -29,37 +31,33 @@ namespace ScanToBIMStudio.Tests
             Assert.Contains("candidate_1", summary);
             Assert.Contains("segment_1,segment_2", summary);
             Assert.Contains("0.951", summary);
+            Assert.Contains("provenance=inferred", summary);
+            Assert.Contains("host=wall:west", summary);
             Assert.Contains("1234567890ab", summary);
         }
 
         [Fact]
-        public void ValidateCommentsParameter_RejectsMissingParameter()
+        public void CanWriteCommentsParameter_ReturnsFalseForMissingParameter()
         {
-            RevitMetadataException error = Assert.Throws<RevitMetadataException>(
-                () => RevitSourceMetadataService.ValidateCommentsParameter(
-                    parameterExists: false,
-                    isReadOnly: false));
-
-            Assert.Equal("comments_missing", error.Code);
+            Assert.False(RevitSourceMetadataService.CanWriteCommentsParameter(
+                parameterExists: false,
+                isReadOnly: false));
         }
 
         [Fact]
-        public void ValidateCommentsParameter_RejectsReadOnlyParameter()
+        public void CanWriteCommentsParameter_ReturnsFalseForReadOnlyParameter()
         {
-            RevitMetadataException error = Assert.Throws<RevitMetadataException>(
-                () => RevitSourceMetadataService.ValidateCommentsParameter(
-                    parameterExists: true,
-                    isReadOnly: true));
-
-            Assert.Equal("comments_read_only", error.Code);
-        }
-
-        [Fact]
-        public void ValidateCommentsParameter_AcceptsWritableParameter()
-        {
-            RevitSourceMetadataService.ValidateCommentsParameter(
+            Assert.False(RevitSourceMetadataService.CanWriteCommentsParameter(
                 parameterExists: true,
-                isReadOnly: false);
+                isReadOnly: true));
+        }
+
+        [Fact]
+        public void CanWriteCommentsParameter_ReturnsTrueForWritableParameter()
+        {
+            Assert.True(RevitSourceMetadataService.CanWriteCommentsParameter(
+                parameterExists: true,
+                isReadOnly: false));
         }
 
         [Fact]
@@ -68,6 +66,24 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal(
                 "0.95125",
                 RevitSourceMetadataService.FormatConfidence(0.95125));
+        }
+
+        [Fact]
+        public void BuildDimensionAudit_ContainsOriginalRoundedAndActualValues()
+        {
+            AiRevitAction action = RoomShellPlanFixture.Column();
+            action.Parameters.FamilyMatch.EstimatedDimensionsM =
+                new List<double> { 0.28, 0.29 };
+            action.Parameters.FamilyMatch.ActualDimensionsM =
+                new List<double> { 0.30, 0.30 };
+
+            string audit =
+                RevitSourceMetadataService.BuildDimensionAudit(action);
+
+            Assert.Contains("estimated=0.28,0.29", audit);
+            Assert.Contains("rounded=0.3,0.3", audit);
+            Assert.Contains("actual=0.3,0.3", audit);
+            Assert.Contains("ScanToBIM_Column_300x300mm", audit);
         }
     }
 }

@@ -44,7 +44,9 @@ New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 
 $handoffPath = Join-Path $outputDirectory "${roomName}_ai_revit_review.json"
 $planPath = Join-Path $outputDirectory "${roomName}_ai_revit_action_plan.json"
+$normalizedPlanPath = Join-Path $outputDirectory "${roomName}_normalized_room_shell_plan.json"
 $previewPath = Join-Path $outputDirectory "${roomName}_revit_execution_preview.json"
+$projectContextPath = Join-Path $repoRoot "config\project_context.json"
 $scan2BimPython = "C:\Users\Nour\miniconda3\envs\scan2bim\python.exe"
 $ollamaExe = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
 
@@ -56,7 +58,12 @@ if (-not (Test-Path -LiteralPath $ollamaExe -PathType Leaf)) {
 }
 
 if ($Force) {
-    foreach ($generatedPath in @($handoffPath, $planPath, $previewPath)) {
+    foreach ($generatedPath in @(
+        $handoffPath,
+        $planPath,
+        $normalizedPlanPath,
+        $previewPath
+    )) {
         if (Test-Path -LiteralPath $generatedPath) {
             Remove-Item -LiteralPath $generatedPath -Force
         }
@@ -64,7 +71,7 @@ if ($Force) {
 }
 
 Write-Host ""
-Write-Host "1/4 Running integrated point-cloud pipeline for $roomName..."
+Write-Host "1/5 Running integrated point-cloud pipeline for $roomName..."
 $env:RANDLA_BACKEND = "custom_tf1_xyzrgb_bridge"
 $env:RANDLA_TF1_CONDA_EXE = "conda"
 $env:RANDLA_TF1_ENV_NAME = "randla-tf1"
@@ -100,7 +107,7 @@ if (-not (Test-Path -LiteralPath $handoffPath -PathType Leaf)) {
 }
 
 Write-Host ""
-Write-Host "2/4 Ensuring Ollama and $OllamaModel are ready..."
+Write-Host "2/5 Ensuring Ollama and $OllamaModel are ready..."
 try {
     Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/version" -TimeoutSec 5 | Out-Null
 }
@@ -118,7 +125,7 @@ if ($OllamaModel -notin @($ollamaTags.models | ForEach-Object { $_.name })) {
 }
 
 Write-Host ""
-Write-Host "3/4 Starting/checking the AI Revit sidecar and generating the action plan..."
+Write-Host "3/5 Starting/checking the AI Revit sidecar and resolving the action plan..."
 $sidecarBase = "http://127.0.0.1:$AiSidecarPort"
 try {
     $sidecarHealth = Invoke-RestMethod -Uri "$sidecarBase/health" -TimeoutSec 5
@@ -146,27 +153,51 @@ $planningTimer = [Diagnostics.Stopwatch]::StartNew()
 $body = @{
     input_path = $handoffPath
     output_path = $planPath
+    force = $Force.IsPresent
 } | ConvertTo-Json
-Invoke-RestMethod `
+$planningResponse = Invoke-RestMethod `
     -Uri "$sidecarBase/ai/plan-file" `
     -Method Post `
     -ContentType "application/json" `
-    -Body $body | Out-Null
+    -Body $body
 $planningTimer.Stop()
+if ($planningResponse.cache_hit) {
+    Write-Host "Reused cached AI action plan; Ollama generation was skipped."
+}
+else {
+    Write-Host "Generated a new AI action plan with Ollama."
+}
 
 Write-Host ""
-Write-Host "4/4 Generating deterministic Revit execution preview..."
+Write-Host "4/5 Normalizing the room shell..."
+$normalizationTimer = [Diagnostics.Stopwatch]::StartNew()
+& $scan2BimPython `
+    ".\execution\room_shell_topology.py" `
+    "--action-plan", $planPath `
+    "--review-handoff", $handoffPath `
+    "--project-context", $projectContextPath `
+    "--output", $normalizedPlanPath
+if ($LASTEXITCODE -ne 0) {
+    throw "Room-shell normalization failed with exit code $LASTEXITCODE."
+}
+if (-not (Test-Path -LiteralPath $normalizedPlanPath -PathType Leaf)) {
+    throw "Room-shell normalization completed without the expected artifact: $normalizedPlanPath"
+}
+$normalizationTimer.Stop()
+
+Write-Host ""
+Write-Host "5/5 Generating normalized deterministic Revit execution preview..."
 $previewTimer = [Diagnostics.Stopwatch]::StartNew()
 & $scan2BimPython `
     ".\execution\revit_execution_preview.py" `
-    "--action-plan", $planPath `
+    "--action-plan", $normalizedPlanPath `
     "--output", $previewPath
 if ($LASTEXITCODE -ne 0) {
     throw "Revit execution preview failed with exit code $LASTEXITCODE."
 }
 $previewTimer.Stop()
 
-$plan = Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+$plan = Get-Content -LiteralPath $normalizedPlanPath -Raw | ConvertFrom-Json
 $preview = Get-Content -LiteralPath $previewPath -Raw | ConvertFrom-Json
 $actionCounts = $plan.actions |
     Group-Object action |
@@ -176,12 +207,16 @@ $actionCounts = $plan.actions |
 Write-Host ""
 Write-Host "Completed."
 Write-Host "AI planning: $([Math]::Round($planningTimer.Elapsed.TotalSeconds, 2)) seconds"
+Write-Host "Room-shell normalization: $([Math]::Round($normalizationTimer.Elapsed.TotalSeconds, 2)) seconds"
 Write-Host "Revit preview: $([Math]::Round($previewTimer.Elapsed.TotalSeconds, 2)) seconds"
-Write-Host "Actions: $($actionCounts -join ', ')"
+Write-Host "Normalized actions: $($actionCounts -join ', ')"
+Write-Host "Topology review items: $($plan.review_items.Count)"
 Write-Host "Preview rejections: $($preview.counts.rejected)"
 Write-Host ""
 Write-Host "Handoff: $handoffPath"
 Write-Host "Action plan: $planPath"
-Write-Host "Revit preview: $previewPath"
+Write-Host "Normalized room shell: $normalizedPlanPath"
+Write-Host "Normalized Revit preview: $previewPath"
 Write-Host ""
-Write-Host "Load the action plan with the Revit add-in's 'Load AI Plan' command."
+Write-Host "Load the normalized room shell with Revit's 'Load and Review' command:"
+Write-Host $normalizedPlanPath

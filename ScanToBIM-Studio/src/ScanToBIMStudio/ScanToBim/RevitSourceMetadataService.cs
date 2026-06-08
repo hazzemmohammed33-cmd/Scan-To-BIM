@@ -18,8 +18,14 @@ namespace ScanToBIMStudio.ScanToBim
     {
         public static readonly Guid SchemaGuid =
             new Guid("efc17d67-574d-4a1d-96fe-5262c9088edc");
+        public static readonly Guid TopologySchemaGuid =
+            new Guid("3f3f5974-a2f4-40d8-91c9-a89e6fcb7784");
+        public static readonly Guid TopologySchemaV4Guid =
+            new Guid("a60d59ea-4f01-4ff0-b290-6eb7cf6659c1");
 
         private const string SchemaName = "ScanToBimElementAuditV2";
+        private const string TopologySchemaName = "ScanToBimElementAuditV3";
+        private const string TopologySchemaV4Name = "ScanToBimElementAuditV4";
 
         public Schema EnsureSchema()
         {
@@ -45,15 +51,28 @@ namespace ScanToBIMStudio.ScanToBim
             return builder.Finish();
         }
 
-        public void Write(
+        public bool Write(
             Element element,
             AiRevitAction action,
             string sourcePlan,
-            string executionIdentity)
+            string executionIdentity,
+            AiRevitActionPlan? plan = null,
+            string? sourcePlanIdentity = null)
         {
-            Schema schema = EnsureSchema();
+            bool useV4 =
+                plan?.IsNormalizedRoomShell == true &&
+                string.Equals(plan.SchemaVersion, "1.1", StringComparison.Ordinal);
+            Schema schema = useV4
+                ? EnsureTopologySchemaV4()
+                : plan?.IsNormalizedRoomShell == true
+                    ? EnsureTopologySchema()
+                : EnsureSchema();
             var entity = new Entity(schema);
-            entity.Set(schema.GetField("SchemaVersion"), "1.0");
+            entity.Set(
+                schema.GetField("SchemaVersion"),
+                useV4
+                    ? "4.0"
+                    : plan?.IsNormalizedRoomShell == true ? "3.0" : "1.0");
             entity.Set(schema.GetField("ExecutionIdentity"), executionIdentity);
             entity.Set(schema.GetField("SourceActionPlan"), sourcePlan);
             entity.Set(schema.GetField("ActionId"), action.ActionId);
@@ -68,38 +87,125 @@ namespace ScanToBIMStudio.ScanToBim
                 schema.GetField("Confidence"),
                 FormatConfidence(action.Confidence));
             entity.Set(schema.GetField("Reason"), action.Reason);
+            if (plan?.IsNormalizedRoomShell == true)
+            {
+                entity.Set(schema.GetField("RoomId"), plan.RoomId ?? string.Empty);
+                entity.Set(
+                    schema.GetField("HostKey"),
+                    action.Parameters.HostKey ?? string.Empty);
+                entity.Set(
+                    schema.GetField("Provenance"),
+                    action.Parameters.Provenance ?? string.Empty);
+                entity.Set(
+                    schema.GetField("ApprovalState"),
+                    action.Parameters.Approval.State);
+                entity.Set(
+                    schema.GetField("SourcePlanIdentity"),
+                    sourcePlanIdentity ?? plan.SourceActionPlanIdentity ?? string.Empty);
+                entity.Set(
+                    schema.GetField("SnapshotIdentity"),
+                    executionIdentity);
+                if (useV4)
+                {
+                    entity.Set(
+                        schema.GetField("TransformIdentity"),
+                        plan.CoordinateStatus.MatrixIdentity ?? string.Empty);
+                    entity.Set(
+                        schema.GetField("CanonicalActionId"),
+                        action.CanonicalActionId ?? action.ActionId);
+                    entity.Set<IList<string>>(
+                        schema.GetField("SupersededActionIds"),
+                        action.SupersededActionIds);
+                    entity.Set(
+                        schema.GetField("TypeRealization"),
+                        action.Parameters.FamilyMatch.Realization ?? string.Empty);
+                    entity.Set(
+                        schema.GetField("DimensionAudit"),
+                        BuildDimensionAudit(action));
+                }
+            }
             element.SetEntity(entity);
 
             string summary = BuildCommentsSummary(action, executionIdentity);
             Parameter? comments = element.get_Parameter(
                 BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
-            ValidateCommentsParameter(
+            if (!CanWriteCommentsParameter(
                 comments != null,
-                comments?.IsReadOnly ?? false);
-            if (!comments!.Set(summary))
+                comments?.IsReadOnly ?? false))
             {
-                throw new RevitMetadataException(
-                    "comments_write_failed",
-                    "Built-in Comments parameter rejected the audit summary.");
+                return false;
             }
+            return comments!.Set(summary);
         }
 
-        public static void ValidateCommentsParameter(
+        public Schema EnsureTopologySchema()
+        {
+            Schema? schema = Schema.Lookup(TopologySchemaGuid);
+            if (schema != null)
+            {
+                return schema;
+            }
+            var builder = new SchemaBuilder(TopologySchemaGuid);
+            builder.SetSchemaName(TopologySchemaName);
+            builder.SetReadAccessLevel(AccessLevel.Public);
+            builder.SetWriteAccessLevel(AccessLevel.Public);
+            builder.AddSimpleField("SchemaVersion", typeof(string));
+            builder.AddSimpleField("ExecutionIdentity", typeof(string));
+            builder.AddSimpleField("SourceActionPlan", typeof(string));
+            builder.AddSimpleField("ActionId", typeof(string));
+            builder.AddSimpleField("ActionType", typeof(string));
+            builder.AddSimpleField("CandidateId", typeof(string));
+            builder.AddArrayField("SourceSegmentIds", typeof(string));
+            builder.AddSimpleField("Confidence", typeof(string));
+            builder.AddSimpleField("Reason", typeof(string));
+            builder.AddSimpleField("RoomId", typeof(string));
+            builder.AddSimpleField("HostKey", typeof(string));
+            builder.AddSimpleField("Provenance", typeof(string));
+            builder.AddSimpleField("ApprovalState", typeof(string));
+            builder.AddSimpleField("SourcePlanIdentity", typeof(string));
+            builder.AddSimpleField("SnapshotIdentity", typeof(string));
+            return builder.Finish();
+        }
+
+        public Schema EnsureTopologySchemaV4()
+        {
+            Schema? schema = Schema.Lookup(TopologySchemaV4Guid);
+            if (schema != null)
+            {
+                return schema;
+            }
+            var builder = new SchemaBuilder(TopologySchemaV4Guid);
+            builder.SetSchemaName(TopologySchemaV4Name);
+            builder.SetReadAccessLevel(AccessLevel.Public);
+            builder.SetWriteAccessLevel(AccessLevel.Public);
+            builder.AddSimpleField("SchemaVersion", typeof(string));
+            builder.AddSimpleField("ExecutionIdentity", typeof(string));
+            builder.AddSimpleField("SourceActionPlan", typeof(string));
+            builder.AddSimpleField("ActionId", typeof(string));
+            builder.AddSimpleField("ActionType", typeof(string));
+            builder.AddSimpleField("CandidateId", typeof(string));
+            builder.AddArrayField("SourceSegmentIds", typeof(string));
+            builder.AddSimpleField("Confidence", typeof(string));
+            builder.AddSimpleField("Reason", typeof(string));
+            builder.AddSimpleField("RoomId", typeof(string));
+            builder.AddSimpleField("HostKey", typeof(string));
+            builder.AddSimpleField("Provenance", typeof(string));
+            builder.AddSimpleField("ApprovalState", typeof(string));
+            builder.AddSimpleField("SourcePlanIdentity", typeof(string));
+            builder.AddSimpleField("SnapshotIdentity", typeof(string));
+            builder.AddSimpleField("TransformIdentity", typeof(string));
+            builder.AddSimpleField("CanonicalActionId", typeof(string));
+            builder.AddArrayField("SupersededActionIds", typeof(string));
+            builder.AddSimpleField("TypeRealization", typeof(string));
+            builder.AddSimpleField("DimensionAudit", typeof(string));
+            return builder.Finish();
+        }
+
+        public static bool CanWriteCommentsParameter(
             bool parameterExists,
             bool isReadOnly)
         {
-            if (!parameterExists)
-            {
-                throw new RevitMetadataException(
-                    "comments_missing",
-                    "Built-in Comments parameter is missing.");
-            }
-            if (isReadOnly)
-            {
-                throw new RevitMetadataException(
-                    "comments_read_only",
-                    "Built-in Comments parameter is read-only.");
-            }
+            return parameterExists && !isReadOnly;
         }
 
         public static string BuildCommentsSummary(
@@ -115,7 +221,21 @@ namespace ScanToBIMStudio.ScanToBim
                 $"candidate={action.Parameters.CandidateId}",
                 $"sources={string.Join(",", action.SourceIds)}",
                 $"confidence={action.Confidence:0.###}",
+                $"provenance={action.Parameters.Provenance}",
+                $"host={action.Parameters.HostKey}",
+                $"canonical={action.CanonicalActionId ?? action.ActionId}",
                 $"run={identityPrefix}");
+        }
+
+        public static string BuildDimensionAudit(AiRevitAction action)
+        {
+            FamilyMatchDecision match = action.Parameters.FamilyMatch;
+            return string.Join(
+                ";",
+                $"estimated={string.Join(",", match.EstimatedDimensionsM)}",
+                $"rounded={string.Join(",", match.RoundedTargetDimensionsM)}",
+                $"actual={string.Join(",", match.ActualDimensionsM)}",
+                $"generated={match.GeneratedTypeName}");
         }
 
         public static string FormatConfidence(double confidence)

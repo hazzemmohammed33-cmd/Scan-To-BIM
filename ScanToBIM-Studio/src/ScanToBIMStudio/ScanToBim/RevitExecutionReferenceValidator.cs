@@ -37,6 +37,18 @@
                     errors.Add($"{prefix}: {action.Action} type '{typeName}' was not found.");
                 }
             }
+            foreach (AiRevitAction action in plan.Actions.Where(IsStructuralAction))
+            {
+                string prefix = string.IsNullOrWhiteSpace(action.ActionId)
+                    ? action.Action
+                    : action.ActionId;
+                string? levelName = action.Parameters.Revit.Level;
+                if (string.IsNullOrWhiteSpace(levelName) ||
+                    !availableLevels.Contains(levelName!))
+                {
+                    errors.Add($"{prefix}: level '{levelName}' was not found.");
+                }
+            }
             return errors;
         }
 
@@ -45,6 +57,12 @@
             return action.Action == "create_wall" ||
                    action.Action == "create_floor" ||
                    action.Action == "create_ceiling";
+        }
+
+        private static bool IsStructuralAction(AiRevitAction action)
+        {
+            return action.Action == "create_column" ||
+                   action.Action == "create_beam";
         }
     }
 }

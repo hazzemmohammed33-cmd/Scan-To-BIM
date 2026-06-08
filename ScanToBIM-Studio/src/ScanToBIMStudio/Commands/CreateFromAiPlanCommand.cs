@@ -47,6 +47,9 @@ namespace ScanToBIMStudio.Commands
             }
             string sourcePlanPath = planPath!;
             string loadedIdentity = executionIdentity!;
+            byte[]? loadedPlanBytes = ScanToBimSession.ExactPlanBytes;
+            ApprovedExecutionSnapshot? approvedSnapshot =
+                ScanToBimSession.ApprovedSnapshot;
             if (ScanToBimSession.DocumentRuntimeId != document.GetHashCode())
             {
                 ScanToBimSession.Clear();
@@ -56,7 +59,10 @@ namespace ScanToBIMStudio.Commands
                 return Result.Cancelled;
             }
             if (!File.Exists(sourcePlanPath) ||
-                ActionPlanExecutionIdentity.ComputeFile(sourcePlanPath) != loadedIdentity)
+                (plan.IsNormalizedRoomShell
+                    ? loadedPlanBytes == null ||
+                      !File.ReadAllBytes(sourcePlanPath).SequenceEqual(loadedPlanBytes)
+                    : ActionPlanExecutionIdentity.ComputeFile(sourcePlanPath) != loadedIdentity))
             {
                 ScanToBimSession.Clear();
                 TaskDialog.Show(
@@ -75,14 +81,45 @@ namespace ScanToBIMStudio.Commands
 
             var metadata = new RevitSourceMetadataService();
             var ledger = new RevitExecutionLedgerService();
-            metadata.EnsureSchema();
+            if (plan.IsNormalizedRoomShell)
+            {
+                if (string.Equals(
+                    plan.SchemaVersion,
+                    "1.1",
+                    StringComparison.Ordinal))
+                {
+                    metadata.EnsureTopologySchemaV4();
+                }
+                else
+                {
+                    metadata.EnsureTopologySchema();
+                }
+                if (approvedSnapshot == null || approvedSnapshot.RoomBlocked)
+                {
+                    TaskDialog.Show(
+                        "Scan to BIM",
+                        "The reviewed room shell is incomplete. Load and review it again.");
+                    return Result.Cancelled;
+                }
+            }
+            else
+            {
+                metadata.EnsureSchema();
+            }
             ledger.EnsureSchema();
+            bool redrawApproved = false;
             if (ledger.HasSuccessfulExecution(document, loadedIdentity))
             {
-                TaskDialog.Show(
-                    "Scan to BIM",
-                    "This action plan has already been executed in the active document.");
-                return Result.Cancelled;
+                TaskDialogResult redraw = TaskDialog.Show(
+                    "Redraw Scan to BIM Elements",
+                    "This action plan has already been created in the active document.\n\n" +
+                    "Draw another copy of all approved elements?",
+                    TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
+                if (redraw != TaskDialogResult.Yes)
+                {
+                    return Result.Cancelled;
+                }
+                redrawApproved = true;
             }
 
             IReadOnlyList<string> preflightErrors =
@@ -109,7 +146,19 @@ namespace ScanToBIMStudio.Commands
             {
                 SourceActionPlan = sourcePlanPath,
                 ExecutionIdentity = loadedIdentity,
-                ConfirmedByUser = true
+                ConfirmedByUser = true,
+                RoomId = plan.RoomId,
+                ShellStatus = approvedSnapshot?.ShellStatus,
+                ApprovedActions = approvedSnapshot?.ApprovedActionIds.ToList() ??
+                    new List<string>(),
+                RejectedActions = approvedSnapshot?.RejectedActionIds.ToList() ??
+                    new List<string>(),
+                DeferredActions = approvedSnapshot?.DeferredActionIds.ToList() ??
+                    new List<string>(),
+                CoordinateStatus = plan.CoordinateStatus.Status ??
+                    plan.CoordinateStatus.Source,
+                TransformIdentity = plan.CoordinateStatus.MatrixIdentity,
+                Consolidations = plan.Consolidations.ToList()
             };
             var creation = new RevitElementCreationService();
             Transaction? transaction = null;
@@ -123,12 +172,14 @@ namespace ScanToBIMStudio.Commands
                         "The loaded action-plan file no longer exists. Load it again.");
                     return Result.Cancelled;
                 }
-                string currentIdentity =
-                    ActionPlanExecutionIdentity.ComputeFile(sourcePlanPath);
-                if (!string.Equals(
-                    currentIdentity,
-                    loadedIdentity,
-                    StringComparison.Ordinal))
+                byte[] currentBytes = File.ReadAllBytes(sourcePlanPath);
+                string currentIdentity = plan.IsNormalizedRoomShell
+                    ? RoomShellApprovalService.ComputeSnapshotIdentity(
+                        currentBytes,
+                        plan.Actions,
+                        plan.CoordinateStatus.MatrixIdentity)
+                    : ActionPlanExecutionIdentity.ComputeBytes(currentBytes);
+                if (!string.Equals(currentIdentity, loadedIdentity, StringComparison.Ordinal))
                 {
                     ScanToBimSession.Clear();
                     TaskDialog.Show(
@@ -137,42 +188,52 @@ namespace ScanToBIMStudio.Commands
                         "Load and validate it again.");
                     return Result.Cancelled;
                 }
-                if (ledger.HasSuccessfulExecution(document, loadedIdentity))
+                if (ledger.HasSuccessfulExecution(document, loadedIdentity) &&
+                    !redrawApproved)
                 {
-                    TaskDialog.Show(
-                        "Scan to BIM",
-                        "This action plan was executed while confirmation was open.");
-                    return Result.Cancelled;
+                    TaskDialogResult redraw = TaskDialog.Show(
+                        "Redraw Scan to BIM Elements",
+                        "This action plan was executed while confirmation was open.\n\n" +
+                        "Draw another copy of all approved elements?",
+                        TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
+                    if (redraw != TaskDialogResult.Yes)
+                    {
+                        return Result.Cancelled;
+                    }
+                    redrawApproved = true;
                 }
 
                 transaction = new Transaction(document, "Create from AI Revit plan");
                 transaction.Start();
-                foreach (AiRevitAction action in plan.Actions)
+                if (plan.IsNormalizedRoomShell)
                 {
-                    if (!action.Action.StartsWith("create_", StringComparison.Ordinal))
+                    ExecuteNormalizedRoom(
+                        document,
+                        plan,
+                        approvedSnapshot!,
+                        sourcePlanPath,
+                        loadedIdentity,
+                        creation,
+                        metadata,
+                        result);
+                }
+                else
+                {
+                    foreach (AiRevitAction action in plan.Actions)
                     {
-                        result.SkippedActions.Add(action.ActionId);
-                        continue;
-                    }
-                    try
-                    {
-                        result.CreatedElements.Add(
-                            creation.Create(
-                                document,
-                                action,
-                                sourcePlanPath,
-                                loadedIdentity));
-                    }
-                    catch (Exception actionException)
-                    {
-                        string code = actionException is RevitMetadataException metadataError
-                            ? metadataError.Code
-                            : "action_execution_failed";
-                        throw new RevitActionExecutionException(
-                            action.ActionId,
-                            code,
-                            actionException.Message,
-                            actionException);
+                        if (!action.Action.StartsWith("create_", StringComparison.Ordinal))
+                        {
+                            result.SkippedActions.Add(action.ActionId);
+                            continue;
+                        }
+                        ExecuteLegacyAction(
+                            document,
+                            plan,
+                            action,
+                            sourcePlanPath,
+                            loadedIdentity,
+                            creation,
+                            result);
                     }
                 }
                 ledger.RecordSuccessfulExecution(
@@ -250,6 +311,462 @@ namespace ScanToBIMStudio.Commands
             {
                 transaction?.Dispose();
             }
+        }
+
+        private static void ExecuteLegacyAction(
+            Document document,
+            AiRevitActionPlan plan,
+            AiRevitAction action,
+            string sourcePlanPath,
+            string loadedIdentity,
+            RevitElementCreationService creation,
+            RevitExecutionResult result)
+        {
+            try
+            {
+                result.CreatedElements.Add(
+                    creation.Create(
+                        document,
+                        action,
+                        sourcePlanPath,
+                        loadedIdentity,
+                        plan));
+            }
+            catch (Exception actionException)
+            {
+                ThrowActionError(action, actionException);
+            }
+        }
+
+        private static void ExecuteNormalizedRoom(
+            Document document,
+            AiRevitActionPlan plan,
+            ApprovedExecutionSnapshot snapshot,
+            string sourcePlanPath,
+            string loadedIdentity,
+            RevitElementCreationService creation,
+            RevitSourceMetadataService metadata,
+            RevitExecutionResult result)
+        {
+            var hosts = new Dictionary<string, Wall>(StringComparer.Ordinal);
+            IEnumerable<AiRevitAction> baseActions = snapshot.ExecutableActions
+                .Where(item =>
+                    item.Action == "create_floor" ||
+                    item.Action == "create_wall");
+            foreach (AiRevitAction action in baseActions)
+            {
+                try
+                {
+                    CreatedRevitElement created = creation.Create(
+                        document,
+                        action,
+                        sourcePlanPath,
+                        loadedIdentity,
+                        plan);
+                    result.CreatedElements.Add(created);
+                    if (action.Action == "create_wall")
+                    {
+                        hosts[action.Parameters.HostKey ?? string.Empty] =
+                            (Wall)document.GetElement(new ElementId(created.ElementId));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ThrowActionError(action, ex);
+                }
+            }
+
+            var openingService = new RevitOpeningCreationService();
+            var familyService = new RevitHostedFamilyService();
+            foreach (AiRevitAction openingAction in snapshot.ExecutableActions
+                .Where(item => item.Action == "create_wall_opening"))
+            {
+                if (!hosts.TryGetValue(
+                    openingAction.Parameters.HostKey ?? string.Empty,
+                    out Wall? host))
+                {
+                    throw new RevitActionExecutionException(
+                        openingAction.ActionId,
+                        "opening_host_missing",
+                        "Approved opening host wall was not created.",
+                        new InvalidOperationException("Opening host missing."));
+                }
+                AiRevitAction? familyAction = snapshot.ExecutableActions
+                    .FirstOrDefault(item =>
+                        item.Action == "place_hosted_family" &&
+                        item.Parameters.OpeningActionId == openingAction.ActionId);
+                HostedFamilyPlacement placement = new HostedFamilyPlacement();
+                if (familyAction != null)
+                {
+                    using (var familyAttempt = new SubTransaction(document))
+                    {
+                        familyAttempt.Start();
+                        try
+                        {
+                            Level level = RevitElementCreationService.ResolveLevel(
+                                document,
+                                familyAction.Parameters.Revit.Level ??
+                                openingAction.Parameters.Revit.Level);
+                            placement = familyService.TryCreate(
+                                document,
+                                host,
+                                level,
+                                familyAction,
+                                openingAction,
+                                plan.CoordinateStatus);
+                            if (!placement.Created)
+                            {
+                                familyAttempt.RollBack();
+                            }
+                            else
+                            {
+                                bool commentsWritten = metadata.Write(
+                                    placement.Instance!,
+                                    familyAction,
+                                    sourcePlanPath,
+                                    loadedIdentity,
+                                    plan,
+                                    plan.SourceActionPlanIdentity);
+                                if (!commentsWritten)
+                                {
+                                    result.Warnings.Add(
+                                        $"Hosted family '{familyAction.ActionId}' has Extensible Storage audit metadata, but its Comments parameter was unavailable.");
+                                }
+                                familyAttempt.Commit();
+                            }
+                        }
+                        catch (RevitMetadataException)
+                        {
+                            if (familyAttempt.GetStatus() ==
+                                TransactionStatus.Started)
+                            {
+                                familyAttempt.RollBack();
+                            }
+                            throw;
+                        }
+                        catch (Exception familyException)
+                        {
+                            if (familyAttempt.GetStatus() ==
+                                TransactionStatus.Started)
+                            {
+                                familyAttempt.RollBack();
+                            }
+                            placement.DeferredReason =
+                                $"Hosted family '{familyAction.ActionId}' could not be placed and was routed to review: {familyException.Message}";
+                        }
+                    }
+                }
+                if (placement.Created)
+                {
+                    try
+                    {
+                        CreatedRevitElement created =
+                            RevitElementCreationService.Describe(
+                                placement.Instance!,
+                                familyAction!);
+                        result.CreatedElements.Add(created);
+                        result.CreatedHostedFamilies.Add(created);
+                        result.FamilySizingDecisions.Add(
+                            DescribeSizing(
+                                familyAction!,
+                                openingAction,
+                                rawOpeningFallbackUsed: false));
+                        result.DeferredActions.Remove(familyAction!.ActionId);
+                    }
+                    catch (Exception ex)
+                    {
+                        ThrowActionError(openingAction, ex);
+                    }
+                    continue;
+                }
+
+                bool rawFallbackApproved =
+                    openingAction.Parameters.Fallback.AllowRawOpening &&
+                    (
+                        openingAction.Parameters.Fallback.RawOpeningApproved ||
+                        (
+                            openingAction.Parameters.Fallback
+                                .AuthorizedByCandidateApproval &&
+                            RoomShellApprovalService.IsApproved(
+                                openingAction.Parameters.Approval)
+                        )
+                    );
+                if (!rawFallbackApproved)
+                {
+                    if (!result.DeferredActions.Contains(openingAction.ActionId))
+                    {
+                        result.DeferredActions.Add(openingAction.ActionId);
+                    }
+                    if (familyAction != null &&
+                        !result.DeferredActions.Contains(familyAction.ActionId))
+                    {
+                        result.DeferredActions.Add(familyAction.ActionId);
+                    }
+                    result.Warnings.Add(
+                        placement.DeferredReason ??
+                        $"Opening '{openingAction.ActionId}' was not cut because raw fallback is not approved.");
+                    continue;
+                }
+
+                using (var fallbackAttempt = new SubTransaction(document))
+                {
+                    fallbackAttempt.Start();
+                    try
+                    {
+                        Opening opening = openingService.Create(
+                            document,
+                            host,
+                            openingAction,
+                            plan.CoordinateStatus);
+                        bool commentsWritten = metadata.Write(
+                            opening,
+                            openingAction,
+                            sourcePlanPath,
+                            loadedIdentity,
+                            plan,
+                            plan.SourceActionPlanIdentity);
+                        if (!commentsWritten)
+                        {
+                            result.Warnings.Add(
+                                $"Opening '{openingAction.ActionId}' has Extensible Storage audit metadata; Revit does not expose a writable instance Comments parameter for this element.");
+                        }
+                        fallbackAttempt.Commit();
+                        CreatedRevitElement created =
+                            RevitElementCreationService.Describe(
+                                opening,
+                                openingAction);
+                        result.CreatedElements.Add(created);
+                        result.CreatedOpenings.Add(created);
+                        if (familyAction != null)
+                        {
+                            result.FamilySizingDecisions.Add(
+                                DescribeSizing(
+                                    familyAction,
+                                    openingAction,
+                                    rawOpeningFallbackUsed: true));
+                        }
+                        if (familyAction != null &&
+                            !result.DeferredActions.Contains(familyAction.ActionId))
+                        {
+                            result.DeferredActions.Add(familyAction.ActionId);
+                        }
+                        if (!string.IsNullOrWhiteSpace(placement.DeferredReason))
+                        {
+                            result.Warnings.Add(placement.DeferredReason!);
+                        }
+                    }
+                    catch (RevitMetadataException)
+                    {
+                        if (fallbackAttempt.GetStatus() ==
+                            TransactionStatus.Started)
+                        {
+                            fallbackAttempt.RollBack();
+                        }
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (fallbackAttempt.GetStatus() ==
+                            TransactionStatus.Started)
+                        {
+                            fallbackAttempt.RollBack();
+                        }
+                        if (!result.DeferredActions.Contains(
+                            openingAction.ActionId))
+                        {
+                            result.DeferredActions.Add(
+                                openingAction.ActionId);
+                        }
+                        result.Warnings.Add(
+                            $"Optional opening '{openingAction.ActionId}' was deferred: {ex.Message}");
+                    }
+                }
+            }
+
+            var structuralService = new RevitStructuralFamilyService();
+            foreach (AiRevitAction structuralAction in snapshot.ExecutableActions
+                .Where(
+                    item =>
+                        item.Action == "create_column" ||
+                        item.Action == "create_beam"))
+            {
+                using (var optionalAttempt = new SubTransaction(document))
+                {
+                    optionalAttempt.Start();
+                    try
+                    {
+                        Level level = RevitElementCreationService.ResolveLevel(
+                            document,
+                            structuralAction.Parameters.Revit.Level);
+                        StructuralFamilyPlacement placement =
+                            structuralService.TryCreate(
+                                document,
+                                level,
+                                structuralAction,
+                                plan.CoordinateStatus);
+                        if (!placement.Created)
+                        {
+                            optionalAttempt.RollBack();
+                            result.DeferredActions.Add(
+                                structuralAction.ActionId);
+                            result.Warnings.Add(
+                                placement.DeferredReason ??
+                                $"Optional structural action '{structuralAction.ActionId}' was deferred.");
+                            continue;
+                        }
+                        bool commentsWritten = metadata.Write(
+                            placement.Instance!,
+                            structuralAction,
+                            sourcePlanPath,
+                            loadedIdentity,
+                            plan,
+                            plan.SourceActionPlanIdentity);
+                        if (!commentsWritten)
+                        {
+                            result.Warnings.Add(
+                                $"Structural element '{structuralAction.ActionId}' has audit metadata, but Comments was unavailable.");
+                        }
+                        optionalAttempt.Commit();
+                        CreatedRevitElement created =
+                            RevitElementCreationService.Describe(
+                                placement.Instance!,
+                                structuralAction);
+                        result.CreatedElements.Add(created);
+                        if (structuralAction.Action == "create_column")
+                        {
+                            result.CreatedColumns.Add(created);
+                        }
+                        else
+                        {
+                            result.CreatedBeams.Add(created);
+                        }
+                        result.FamilySizingDecisions.Add(
+                            DescribeStructuralSizing(structuralAction));
+                    }
+                    catch (RevitMetadataException)
+                    {
+                        if (optionalAttempt.GetStatus() ==
+                            TransactionStatus.Started)
+                        {
+                            optionalAttempt.RollBack();
+                        }
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (optionalAttempt.GetStatus() ==
+                            TransactionStatus.Started)
+                        {
+                            optionalAttempt.RollBack();
+                        }
+                        if (!result.DeferredActions.Contains(
+                            structuralAction.ActionId))
+                        {
+                            result.DeferredActions.Add(
+                                structuralAction.ActionId);
+                        }
+                        result.Warnings.Add(
+                            $"Optional structural action '{structuralAction.ActionId}' was deferred: {ex.Message}");
+                    }
+                }
+            }
+
+            foreach (AiRevitAction ceiling in snapshot.ExecutableActions
+                .Where(item => item.Action == "create_ceiling"))
+            {
+                try
+                {
+                    result.CreatedElements.Add(
+                        creation.Create(
+                            document,
+                            ceiling,
+                            sourcePlanPath,
+                            loadedIdentity,
+                            plan));
+                }
+                catch (Exception ex)
+                {
+                    ThrowActionError(ceiling, ex);
+                }
+            }
+        }
+
+        private static void ThrowActionError(
+            AiRevitAction action,
+            Exception actionException)
+        {
+            string code = actionException is RevitMetadataException metadataError
+                ? metadataError.Code
+                : "action_execution_failed";
+            throw new RevitActionExecutionException(
+                action.ActionId,
+                code,
+                actionException.Message,
+                actionException);
+        }
+
+        private static RevitFamilySizingResult DescribeSizing(
+            AiRevitAction familyAction,
+            AiRevitAction openingAction,
+            bool rawOpeningFallbackUsed)
+        {
+            FamilyMatchDecision match = familyAction.Parameters.FamilyMatch;
+            return new RevitFamilySizingResult
+            {
+                ActionId = familyAction.ActionId,
+                SourceIds = new List<string>(familyAction.SourceIds),
+                HostKey = familyAction.Parameters.HostKey,
+                EstimatedWidthM = match.EstimatedWidthM ??
+                    openingAction.Parameters.Opening.WidthM,
+                EstimatedHeightM = match.EstimatedHeightM ??
+                    openingAction.Parameters.Opening.HeightM,
+                EstimatedSillM = match.EstimatedSillM ??
+                    openingAction.Parameters.Opening.BaseOrSillM,
+                SelectedFamily = match.SelectedFamily,
+                SelectedType = match.SelectedType,
+                SelectedWidthM = match.SelectedWidthM,
+                SelectedHeightM = match.SelectedHeightM,
+                RoundedWidthM =
+                    openingAction.Parameters.Opening.RoundedWidthM,
+                RoundedHeightM =
+                    openingAction.Parameters.Opening.RoundedHeightM,
+                ActualDimensionsM =
+                    new List<double>(match.ActualDimensionsM),
+                Realization = match.Realization,
+                GeneratedTypeName = match.GeneratedTypeName,
+                MatchScore = match.MatchScore,
+                RawOpeningFallbackUsed = rawOpeningFallbackUsed
+            };
+        }
+
+        private static RevitFamilySizingResult DescribeStructuralSizing(
+            AiRevitAction action)
+        {
+            FamilyMatchDecision match = action.Parameters.FamilyMatch;
+            List<double> estimated = match.EstimatedDimensionsM;
+            List<double> rounded = match.RoundedTargetDimensionsM;
+            return new RevitFamilySizingResult
+            {
+                ActionId = action.ActionId,
+                SourceIds = new List<string>(action.SourceIds),
+                EstimatedWidthM =
+                    estimated.Count > 0 ? estimated[0] : null,
+                EstimatedHeightM =
+                    estimated.Count > 1 ? estimated[1] : null,
+                RoundedWidthM =
+                    rounded.Count > 0 ? rounded[0] : null,
+                RoundedHeightM =
+                    rounded.Count > 1 ? rounded[1] : null,
+                SelectedFamily = match.SelectedFamily,
+                SelectedType = match.SelectedType,
+                SelectedWidthM = match.SelectedWidthM,
+                SelectedHeightM = match.SelectedHeightM,
+                ActualDimensionsM =
+                    new List<double>(match.ActualDimensionsM),
+                MatchScore = match.MatchScore,
+                Realization = match.Realization,
+                GeneratedTypeName = match.GeneratedTypeName
+            };
         }
     }
 

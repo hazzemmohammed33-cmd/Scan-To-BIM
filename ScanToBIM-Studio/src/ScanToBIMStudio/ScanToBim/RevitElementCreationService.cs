@@ -11,6 +11,13 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("source_ids")]
         public List<string> SourceIds { get; set; } = new List<string>();
 
+        [JsonPropertyName("canonical_action_id")]
+        public string? CanonicalActionId { get; set; }
+
+        [JsonPropertyName("superseded_action_ids")]
+        public List<string> SupersededActionIds { get; set; } =
+            new List<string>();
+
         [JsonPropertyName("element_id")]
         public long ElementId { get; set; }
 
@@ -33,7 +40,8 @@ namespace ScanToBIMStudio.ScanToBim
             Document document,
             AiRevitAction action,
             string sourcePlan,
-            string executionIdentity)
+            string executionIdentity,
+            AiRevitActionPlan? plan = null)
         {
             Level level = ResolveLevel(document, action.Parameters.Revit.Level);
             Element element;
@@ -47,7 +55,11 @@ namespace ScanToBIMStudio.ScanToBim
                     ?? throw new InvalidOperationException("Wall height is required.");
                 element = Wall.Create(
                     document,
-                    _projection.ProjectWall(action),
+                    plan?.IsNormalizedRoomShell == true
+                        ? _projection.ProjectWall(
+                            action,
+                            plan.CoordinateStatus)
+                        : _projection.ProjectWall(action),
                     type.Id,
                     level.Id,
                     RevitProjectionService.ToFeet(height),
@@ -63,9 +75,21 @@ namespace ScanToBIMStudio.ScanToBim
                     action.Action);
                 element = Floor.Create(
                     document,
-                    new List<CurveLoop> { _projection.ProjectHorizontalProfile(action) },
+                    new List<CurveLoop>
+                    {
+                        plan?.IsNormalizedRoomShell == true
+                            ? _projection.ProjectHorizontalProfile(
+                                action,
+                                plan.CoordinateStatus)
+                            : _projection.ProjectHorizontalProfile(action)
+                    },
                     type.Id,
                     level.Id);
+                SetRequiredOffset(
+                    element,
+                    BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM,
+                    action.Parameters.Revit.BaseOffsetM,
+                    action.ActionId);
             }
             else if (action.Action == "create_ceiling")
             {
@@ -75,28 +99,78 @@ namespace ScanToBIMStudio.ScanToBim
                     action.Action);
                 element = Ceiling.Create(
                     document,
-                    new List<CurveLoop> { _projection.ProjectHorizontalProfile(action) },
+                    new List<CurveLoop>
+                    {
+                        plan?.IsNormalizedRoomShell == true
+                            ? _projection.ProjectHorizontalProfile(
+                                action,
+                                plan.CoordinateStatus)
+                            : _projection.ProjectHorizontalProfile(action)
+                    },
                     type.Id,
                     level.Id);
+                SetRequiredOffset(
+                    element,
+                    BuiltInParameter.CEILING_HEIGHTABOVELEVEL_PARAM,
+                    action.Parameters.Revit.BaseOffsetM,
+                    action.ActionId);
             }
             else
             {
                 throw new InvalidOperationException($"Action '{action.Action}' is not creatable.");
             }
 
-            _metadata.Write(element, action, sourcePlan, executionIdentity);
+            _metadata.Write(
+                element,
+                action,
+                sourcePlan,
+                executionIdentity,
+                plan,
+                plan?.SourceActionPlanIdentity);
+            return Describe(element, action);
+        }
+
+        private static void SetRequiredOffset(
+            Element element,
+            BuiltInParameter parameterId,
+            double offsetM,
+            string actionId)
+        {
+            Parameter? parameter = element.get_Parameter(parameterId);
+            if (parameter == null || parameter.IsReadOnly)
+            {
+                throw new InvalidOperationException(
+                    $"{actionId}: the created element has no writable level offset.");
+            }
+            if (!parameter.Set(RevitProjectionService.ToFeet(offsetM)))
+            {
+                throw new InvalidOperationException(
+                    $"{actionId}: Revit rejected the level offset.");
+            }
+        }
+
+        public static CreatedRevitElement Describe(
+            Element element,
+            AiRevitAction action)
+        {
             return new CreatedRevitElement
             {
                 ActionId = action.ActionId,
                 SourceIds = new List<string>(action.SourceIds),
+                CanonicalActionId = action.CanonicalActionId ?? action.ActionId,
+                SupersededActionIds =
+                    new List<string>(action.SupersededActionIds),
                 ElementId = element.Id.Value,
                 Category = action.Parameters.Category ?? action.Action,
-                Type = action.Parameters.Revit.TargetType ?? string.Empty,
+                Type = action.Parameters.FamilyMatch.SelectedType ??
+                       action.Parameters.Revit.TargetType ??
+                       action.Parameters.RequestedType ??
+                       string.Empty,
                 Level = action.Parameters.Revit.Level ?? string.Empty
             };
         }
 
-        private static Level ResolveLevel(Document document, string? name)
+        public static Level ResolveLevel(Document document, string? name)
         {
             Level? match = new FilteredElementCollector(document)
                 .OfClass(typeof(Level))

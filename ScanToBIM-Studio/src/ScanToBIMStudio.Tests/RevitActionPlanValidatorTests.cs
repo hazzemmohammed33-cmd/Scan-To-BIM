@@ -1,0 +1,116 @@
+using ScanToBIMStudio.ScanToBim;
+using System.Collections.Generic;
+using System.Linq;
+using Xunit;
+
+namespace ScanToBIMStudio.Tests
+{
+    public sealed class RevitActionPlanValidatorTests
+    {
+        [Fact]
+        public void Validate_AcceptsNormalizedRoomShellFixture()
+        {
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(
+                    RoomShellPlanFixture.CreatePlan());
+
+            Assert.True(result.IsValid, string.Join("\n", result.Errors));
+        }
+
+        [Fact]
+        public void Validate_RejectsInvalidOpeningHostAndGeometry()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            AiRevitAction opening = plan.Actions.Single(
+                item => item.Action == "create_wall_opening");
+            opening.Parameters.HostKey = string.Empty;
+            opening.Parameters.Opening.CornerPoints.Clear();
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(result.Errors, item => item.Contains("host_key"));
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("opening geometry"));
+        }
+
+        [Fact]
+        public void Validate_PreservesLegacyDuplicateSourceProtection()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.ArtifactType = "ai_revit_action_plan";
+            plan.Actions[1].SourceIds = plan.Actions[0].SourceIds.ToList();
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("duplicate source ID"));
+        }
+
+        [Fact]
+        public void Validate_RejectsUndersizedDoorAndUnenabledFallbackApproval()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            AiRevitAction opening = plan.Actions.Single(
+                item => item.Action == "create_wall_opening");
+            opening.Parameters.Opening.WidthM = 0.30;
+            opening.Parameters.Opening.HeightM = 1.20;
+            opening.Parameters.Fallback.RawOpeningApproved = true;
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("sanity thresholds"));
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("fallback to be enabled"));
+        }
+
+        [Fact]
+        public void Validate_AcceptsStructuralActionsAndRejectsMalformedTransform()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.Actions.Add(RoomShellPlanFixture.Column());
+            plan.Actions.Add(RoomShellPlanFixture.Beam());
+
+            ActionPlanValidationResult valid =
+                new RevitActionPlanValidator().Validate(plan);
+            Assert.True(valid.IsValid, string.Join("\n", valid.Errors));
+
+            plan.CoordinateStatus.LocalToProject =
+                Enumerable.Repeat(0.0, 16).ToList();
+            ActionPlanValidationResult invalid =
+                new RevitActionPlanValidator().Validate(plan);
+            Assert.Contains(
+                invalid.Errors,
+                item => item.Contains("local_to_project"));
+        }
+
+        [Fact]
+        public void Validate_RejectsInvalidConsolidationProvenance()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.Consolidations.Add(
+                new ConsolidationRecord
+                {
+                    CanonicalActionId = "missing",
+                    Rule = "column_overlap",
+                    EffectiveOverlapToleranceM = 0.02,
+                    SourceActionIds = new List<string> { "a", "b" },
+                    MergedSourceIds = new List<string> { "segment_a" }
+                });
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("canonical_action_id"));
+        }
+    }
+}

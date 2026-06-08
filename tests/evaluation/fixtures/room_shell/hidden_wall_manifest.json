@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "metric": "SC-003",
+  "description": "Reviewed rectangular rooms with one fully hidden boundary.",
+  "threshold_percent": 90,
+  "cases": [
+    {"id": "hidden_south_01", "missing_side": "south"},
+    {"id": "hidden_east_01", "missing_side": "east"},
+    {"id": "hidden_north_01", "missing_side": "north"},
+    {"id": "hidden_west_01", "missing_side": "west"},
+    {"id": "hidden_south_02", "missing_side": "south"},
+    {"id": "hidden_east_02", "missing_side": "east"},
+    {"id": "hidden_north_02", "missing_side": "north"},
+    {"id": "hidden_west_02", "missing_side": "west"},
+    {"id": "hidden_south_03", "missing_side": "south"},
+    {"id": "hidden_west_03", "missing_side": "west"}
+  ]
+}

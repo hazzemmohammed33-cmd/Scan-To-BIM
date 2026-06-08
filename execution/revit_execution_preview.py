@@ -12,6 +12,12 @@ from typing import Any
 SCHEMA_VERSION = "1.0"
 ARTIFACT_TYPE = "revit_execution_preview"
 CREATE_ACTIONS = {"create_wall", "create_floor", "create_ceiling"}
+NORMALIZED_ACTIONS = CREATE_ACTIONS | {
+    "create_wall_opening",
+    "create_column",
+    "create_beam",
+    "place_hosted_family",
+}
 ALLOWED_ACTIONS = CREATE_ACTIONS | {
     "merge_wall_fragments",
     "review",
@@ -36,6 +42,11 @@ def build_preview(
     source_action_plan: str,
 ) -> dict[str, Any]:
     _validate_envelope(action_plan)
+    if action_plan.get("artifact_type") == "normalized_room_shell_plan":
+        return _build_normalized_preview(
+            action_plan,
+            source_action_plan=source_action_plan,
+        )
     coordinate_status = action_plan.get("coordinate_status", {})
     projected: list[dict[str, Any]] = []
     reviews: list[dict[str, Any]] = []
@@ -145,6 +156,321 @@ def build_preview(
     }
 
 
+def _build_normalized_preview(
+    action_plan: dict[str, Any],
+    *,
+    source_action_plan: str,
+) -> dict[str, Any]:
+    actions = action_plan["actions"]
+    required_walls = [
+        action
+        for action in actions
+        if action.get("action") == "create_wall"
+        and action.get("parameters", {}).get("required_for_closure") is True
+    ]
+    room_blocked = any(not _approval_is_approved(action) for action in required_walls)
+    projected: list[dict[str, Any]] = []
+    reviews: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+    coordinate_status = action_plan.get("coordinate_status", {})
+    matrix = _coordinate_matrix(coordinate_status)
+    ready_family_openings = {
+        action.get("parameters", {}).get("opening_action_id")
+        for action in actions
+        if action.get("action") == "place_hosted_family"
+        and action.get("parameters", {}).get("execution_state") == "ready"
+    }
+
+    for index, action in enumerate(actions, start=1):
+        action_id = action.get("action_id", f"action_{index:04d}")
+        action_name = action.get("action")
+        if action_name not in NORMALIZED_ACTIONS:
+            rejected.append(_rejection(action_id, "unknown_action", action_name))
+            continue
+        approval = action.get("parameters", {}).get("approval", {})
+        if approval.get("required") is True and approval.get("state") != "approved":
+            reviews.append(_preserved_action(action))
+            continue
+        if room_blocked:
+            continue
+        if action_name == "place_hosted_family":
+            if action.get("parameters", {}).get("execution_state") != "ready":
+                deferred.append(_preserved_action(action))
+                continue
+            projected.append(_normalized_projected_action(action))
+            continue
+        if action_name == "create_wall_opening":
+            if action_id in ready_family_openings:
+                continue
+            fallback = action.get("parameters", {}).get("fallback", {})
+            if not (
+                fallback.get("allow_raw_opening") is True
+                and (
+                    fallback.get("raw_opening_approved") is True
+                    or fallback.get("authorized_by_candidate_approval") is True
+                )
+            ):
+                deferred.append(_preserved_action(action))
+                continue
+        try:
+            if action_name in CREATE_ACTIONS:
+                geometry = _project_normalized_create_action(action, matrix)
+            elif action_name == "create_column":
+                geometry = _project_column(action, matrix)
+            elif action_name == "create_beam":
+                geometry = _project_beam(action, matrix)
+            else:
+                geometry = _project_opening(action, matrix)
+        except (KeyError, PreviewValidationError) as exc:
+            rejected.append(_rejection(action_id, str(exc)))
+            continue
+        projected.append(_normalized_projected_action(action, geometry))
+
+    counts = {
+        "would_create_wall": sum(
+            item["action"] == "create_wall" for item in projected
+        ),
+        "would_create_floor": sum(
+            item["action"] == "create_floor" for item in projected
+        ),
+        "would_create_ceiling": sum(
+            item["action"] == "create_ceiling" for item in projected
+        ),
+        "would_create_opening": sum(
+            item["action"] == "create_wall_opening" for item in projected
+        ),
+        "would_place_hosted_family": sum(
+            item["action"] == "place_hosted_family" for item in projected
+        ),
+        "would_create_column": sum(
+            item["action"] == "create_column" for item in projected
+        ),
+        "would_create_beam": sum(
+            item["action"] == "create_beam" for item in projected
+        ),
+        "pending_or_rejected_approval": len(reviews),
+        "deferred_family": sum(
+            item["action"] == "place_hosted_family" for item in deferred
+        ),
+        "deferred_opening": sum(
+            item["action"] == "create_wall_opening" for item in deferred
+        ),
+        "rejected": len(rejected),
+    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "artifact_type": ARTIFACT_TYPE,
+        "source_action_plan": source_action_plan,
+        "source_artifact_type": "normalized_room_shell_plan",
+        "room_id": action_plan.get("room_id"),
+        "shell_status": (
+            "review_required_incomplete_shell"
+            if room_blocked
+            else "closed_host_ready"
+        ),
+        "room_blocked": room_blocked,
+        "needs_user_confirmation": True,
+        "counts": counts,
+        "projected_actions": projected,
+        "review_actions": reviews,
+        "ignored_actions": [],
+        "deferred_actions": deferred,
+        "rejections": rejected,
+        "warnings": action_plan.get("warnings", []),
+        "coordinate_status": coordinate_status,
+        "consolidations": action_plan.get("consolidations", []),
+        "diagnostics": action_plan.get("diagnostics", []),
+    }
+
+
+def _approval_is_approved(action: dict[str, Any]) -> bool:
+    approval = action.get("parameters", {}).get("approval", {})
+    return approval.get("required") is not True or approval.get("state") == "approved"
+
+
+def _normalized_projected_action(
+    action: dict[str, Any],
+    geometry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    parameters = action.get("parameters", {})
+    return {
+        "action_id": action.get("action_id"),
+        "action": action.get("action"),
+        "source_ids": action.get("source_ids"),
+        "confidence": action.get("confidence"),
+        "reason": action.get("reason"),
+        "host_key": parameters.get("host_key"),
+        "provenance": parameters.get("provenance"),
+        "approval": parameters.get("approval"),
+        "projected_geometry": geometry,
+    }
+
+
+def _project_normalized_create_action(
+    action: dict[str, Any],
+    matrix: list[float],
+) -> dict[str, Any]:
+    parameters = action.get("parameters")
+    if not isinstance(parameters, dict):
+        raise PreviewValidationError("missing_create_parameters")
+    geometry = parameters.get("geometry_for_revit")
+    if not isinstance(geometry, dict):
+        raise PreviewValidationError("missing_geometry")
+    if action["action"] == "create_wall":
+        return _transform_projected_geometry(
+            project_wall_centerline(geometry),
+            matrix,
+        )
+    return _transform_projected_geometry(
+        project_horizontal_profile(geometry),
+        matrix,
+    )
+
+
+def _project_column(
+    action: dict[str, Any],
+    matrix: list[float],
+) -> dict[str, Any]:
+    geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+    center = geometry.get("center")
+    if not _valid_point(center):
+        raise PreviewValidationError("invalid_column_center")
+    base = geometry.get("base_elevation_m")
+    top = geometry.get("top_elevation_m")
+    section = geometry.get("rounded_section_m")
+    if (
+        not _finite(base)
+        or not _finite(top)
+        or float(top) <= float(base)
+        or not isinstance(section, list)
+        or len(section) != 2
+        or any(not _positive_finite(item) for item in section)
+    ):
+        raise PreviewValidationError("invalid_column_geometry")
+    return {
+        "kind": "projected_column",
+        "center": _transform_point(center, matrix),
+        "base_elevation_m": float(base),
+        "top_elevation_m": float(top),
+        "rounded_section_m": [float(item) for item in section],
+    }
+
+
+def _project_beam(
+    action: dict[str, Any],
+    matrix: list[float],
+) -> dict[str, Any]:
+    geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+    centerline = geometry.get("centerline")
+    section = geometry.get("rounded_section_m")
+    if (
+        not isinstance(centerline, list)
+        or len(centerline) != 2
+        or any(not _valid_point(point) for point in centerline)
+        or not isinstance(section, list)
+        or len(section) != 2
+        or any(not _positive_finite(item) for item in section)
+    ):
+        raise PreviewValidationError("invalid_beam_geometry")
+    return {
+        "kind": "projected_beam",
+        "centerline": [
+            _transform_point(point, matrix)
+            for point in centerline
+        ],
+        "rounded_section_m": [float(item) for item in section],
+    }
+
+
+def _project_opening(
+    action: dict[str, Any],
+    matrix: list[float],
+) -> dict[str, Any]:
+    opening = json.loads(
+        json.dumps(action.get("parameters", {}).get("opening", {}))
+    )
+    points = opening.get("corner_points")
+    if (
+        not isinstance(points, list)
+        or len(points) != 2
+        or any(not _valid_point(point) for point in points)
+    ):
+        raise PreviewValidationError("invalid_opening_geometry")
+    opening["corner_points"] = [
+        _transform_point(point, matrix)
+        for point in points
+    ]
+    return opening
+
+
+def _coordinate_matrix(status: Any) -> list[float]:
+    if not isinstance(status, dict):
+        raise PreviewValidationError("missing_coordinate_status")
+    raw = status.get("local_to_project")
+    if raw is None and status.get("source") == "project_transform_pending":
+        if status.get("allow_local_placement_for_demo") is not True:
+            raise PreviewValidationError("local_placement_forbidden")
+        return _identity_matrix()
+    if raw == "identity" or raw is None:
+        return _identity_matrix()
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 16
+        or any(not _finite(value) for value in raw)
+    ):
+        raise PreviewValidationError("invalid_local_to_project")
+    matrix = [float(value) for value in raw]
+    determinant = (
+        matrix[0] * (matrix[5] * matrix[10] - matrix[6] * matrix[9])
+        - matrix[1] * (matrix[4] * matrix[10] - matrix[6] * matrix[8])
+        + matrix[2] * (matrix[4] * matrix[9] - matrix[5] * matrix[8])
+    )
+    if abs(determinant) <= 1e-9:
+        raise PreviewValidationError("non_invertible_local_to_project")
+    if status.get("status") == "missing" and (
+        status.get("allow_local_placement_for_demo") is not True
+    ):
+        raise PreviewValidationError("local_placement_forbidden")
+    return matrix
+
+
+def _identity_matrix() -> list[float]:
+    return [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]
+
+
+def _transform_point(point: list[Any], matrix: list[float]) -> list[float]:
+    x, y, z = (float(value) for value in point)
+    return [
+        matrix[0] * x + matrix[1] * y + matrix[2] * z + matrix[3],
+        matrix[4] * x + matrix[5] * y + matrix[6] * z + matrix[7],
+        matrix[8] * x + matrix[9] * y + matrix[10] * z + matrix[11],
+    ]
+
+
+def _transform_projected_geometry(
+    geometry: dict[str, Any],
+    matrix: list[float],
+) -> dict[str, Any]:
+    transformed = json.loads(json.dumps(geometry))
+    if "centerline" in transformed:
+        transformed["centerline"] = [
+            _transform_point(point, matrix)
+            for point in transformed["centerline"]
+        ]
+    if "profile" in transformed:
+        transformed["profile"] = [
+            _transform_point(point, matrix)
+            for point in transformed["profile"]
+        ]
+    return transformed
+
+
 def write_preview(
     action_plan_path: Path,
     output_path: Path | None = None,
@@ -229,8 +555,13 @@ def project_horizontal_profile(geometry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_envelope(action_plan: dict[str, Any]) -> None:
-    if action_plan.get("artifact_type") != "ai_revit_action_plan":
-        raise PreviewValidationError("Expected artifact_type 'ai_revit_action_plan'.")
+    if action_plan.get("artifact_type") not in {
+        "ai_revit_action_plan",
+        "normalized_room_shell_plan",
+    }:
+        raise PreviewValidationError(
+            "Expected an AI Revit action plan or normalized room-shell plan."
+        )
     if not action_plan.get("schema_version"):
         raise PreviewValidationError("Action plan is missing schema_version.")
     if action_plan.get("needs_user_confirmation") is not True:

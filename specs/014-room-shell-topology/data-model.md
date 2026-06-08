@@ -2,149 +2,188 @@
 
 ## Room Shell Evidence
 
-Input evidence associated with one selected room.
-
-Fields:
+Immutable evidence for one selected room:
 
 - `room_id`
-- `source_action_plan`
+- `source_action_plan`, `source_review_handoff`, and SHA-256 identities
 - `source_ids[]`
-- `floor_candidates[]`
-- `ceiling_candidates[]`
-- `wall_fragments[]`
-- `door_observations[]`
-- `window_observations[]`
-- `coordinate_status`
+- floor, ceiling, wall, door, window, column, and beam observations
+- point-cloud coordinate metadata reference
 
-Validation:
+All coordinates are finite metric values. Evidence may be shared by dependent
+actions but is never replaced by executable geometry.
 
-- One room is processed per normalized artifact.
-- Source IDs must exist in the source action plan.
-- Coordinates must be finite metric values.
-- Evidence remains immutable and separate from executable geometry.
-
-## Dominant Floor/Ceiling Pair
+## Local-to-Project Transform
 
 Fields:
 
-- `floor_action_id`
-- `ceiling_action_id`
-- `floor_elevation_m`
-- `ceiling_elevation_m`
-- `shared_profile`
-- `height_m`
-- `support_score`
-- `selection_reason`
+- `status`: `configured`, `identity`, `missing`, `demo-local-placement`
+- `source_kind`: `matrix`, `origin_orientation_scale`, `identity`, `demo`
+- `source_metadata`
+- `matrix[16]`: canonical row-major affine 4x4 matrix
+- `matrix_identity`: SHA-256 of canonical matrix values and source metadata
+- `allow_local_placement_for_demo`
 
 Validation:
 
-- Ceiling elevation must exceed floor elevation.
-- Shared profile must have positive area.
-- Ambiguous pairs remain review-only.
-- Height and footprint must satisfy effective topology tolerances.
+- Matrix values are finite.
+- Affine last row is valid within tolerance.
+- Scale is non-zero and matrix is invertible.
+- `missing` blocks non-demo execution.
+- Preview and Revit projection consume the same matrix.
 
-## Room Footprint
+## Dominant Floor/Ceiling Pair And Room Footprint
 
-Fields:
-
-- `footprint_id`
-- `kind`: `orthogonal_four_sided`
-- `corners[4]`
-- `sides[4]`
-- `closure_gap_m`
-- `orthogonality_error_deg`
-- `support_score`
-- `status`: `valid`, `review_required`, `rejected`
-
-Relationships:
-
-- Derived from one dominant floor/ceiling pair.
-- Each shell wall maps to exactly one footprint side.
-
-Validation:
-
-- Four non-crossing sides form one closed loop.
-- Adjacent sides are orthogonal within the effective tolerance.
-- No side is duplicated or degenerate.
+The existing dominant pair and orthogonal four-sided footprint remain the
+required shell basis. The pair records floor/ceiling elevations, level,
+shared profile, height, support, and selection reason. The footprint records
+four corners/sides, closure gap, orthogonality error, support, and status.
 
 ## Shell Wall
 
 Fields:
 
-- `action_id`
-- `side_id`
-- `source_ids[]`
-- `host_key`
+- `action_id`, `side_id`, `host_key`
+- `source_ids[]`, `observed_geometry[]`
 - `provenance`: `observed`, `normalized`, `extended`, `inferred`
-- `observed_geometry[]`
-- `executable_centerline`
-- `base_elevation_m`
-- `top_elevation_m`
-- `height_m`
-- `thickness_m`
-- `confidence`
-- `evidence[]`
-- `required_for_closure`
-- `approval_state`
-- `execution_state`
+- executable centerline/base/top/height/thickness
+- confidence/evidence
+- `required_for_closure`, approval, and execution state
+- optional consolidation provenance
 
-Validation:
-
-- One wall per footprint side.
-- Executable centerline endpoints match side corners within tolerance.
-- Base/top match the selected floor/ceiling.
-- Inferred walls begin in `pending`.
-- A required inferred wall is executable only when `approved`.
+One wall maps to one footprint side. Inferred required walls begin pending and
+block the room until approved.
 
 ## Opening Candidate
 
 Fields:
 
-- `action_id`
-- `opening_kind`: `door` or `window`
-- `host_key`
-- `source_ids[]`
-- `provenance`: `observed_gap`, `projected_open_leaf`, `window_occlusion`, `inferred`
+- `action_id`, `opening_kind`, `host_key`
+- grouped `source_ids[]`
 - `observed_geometry[]`
-- `center_parameter`
-- `width_m`
-- `height_m`
-- `base_or_sill_m`
-- `corner_points`
-- `confidence`
-- `evidence[]`
-- `approval_state`
-- `execution_state`
+- host-coordinate center/interval
+- `estimated_width_m`, `estimated_height_m`, `estimated_sill_m`
+- `rounded_width_m`, `rounded_height_m`
+- corner points, confidence, evidence
+- approval and execution state
 
 Validation:
 
-- Exactly one valid shell-wall host.
-- Positive width and height.
-- Rectangle remains inside the wall's horizontal and vertical extents.
-- Required corner clearance is satisfied.
-- Openings on one host do not overlap.
-- Inferred openings begin in `pending`.
+- Exactly one valid completed host wall.
+- Related same-kind fragments are grouped before estimation.
+- Window minimum is `0.35 x 0.35 m`.
+- Door minimum is `0.60 x 1.80 m` with credible floor contact.
+- Opening is contained in the host and does not cross corners or incompatible
+  openings.
 
-## Hosted Family Candidate
+## Family Type Realization
+
+Used by doors, windows, columns, and beams.
+
+Fields:
+
+- `category`
+- `mode`: `reuse_generated`, `matched_existing`, `duplicated_resized`,
+  `raw_opening_fallback`, `deferred`
+- `source_family`, `source_type`
+- `selected_family`, `selected_type`
+- `generated_type_name`
+- `estimated_dimensions_m`
+- `rounded_target_dimensions_m`
+- `actual_dimensions_m`
+- `dimension_parameter_names`
+- `match_score`
+- `verification_tolerance_m`
+- `status`
+- `failure_code`, `failure_reason`
+
+Validation:
+
+- Generated type lookup precedes duplication.
+- Existing project types are never resized in place.
+- A duplicated type is accepted only after regeneration and dimension
+  verification within `0.005 m`.
+- One opening candidate has exactly one final realization.
+
+## Column Candidate
 
 Fields:
 
 - `action_id`
-- `opening_action_id`
-- `family_category`
-- `requested_family`
-- `requested_type`
-- `placement_point`
-- `host_key`
-- `level`
-- `execution_state`: `ready`, `deferred_missing_family`, `review_required`, `created`
+- grouped `source_ids[]`
+- center point and footprint
+- base/top elevations and height
+- estimated and rounded width/depth
+- level and structural role
+- confidence/evidence
+- family realization
+- approval/execution state
+
+Grouping requires footprint overlap or distance at most `0.10 m` and vertical
+overlap at least `0.60` of the shorter span.
+
+## Beam Candidate
+
+Fields:
+
+- `action_id`
+- grouped `source_ids[]`
+- centerline, elevation, direction, and length
+- estimated and rounded width/depth
+- level and structural role
+- confidence/evidence
+- family realization
+- approval/execution state
+
+Grouping requires compatible direction, elevation, collinearity, proximity,
+and linear interval continuity.
+
+## Consolidated Element Action
+
+Fields:
+
+- `canonical_action_id`
+- `action`, category, target type, level, host, and role
+- `source_action_ids[]`
+- `superseded_action_ids[]`
+- merged `source_ids[]` and evidence
+- union executable geometry
+- confidence provenance
+- `consolidation_rule`
+- `effective_overlap_tolerance_m`
+- overlap metrics
 
 Validation:
 
-- Depends on an approved valid opening and created host wall.
-- Family symbol must match category and be active before placement.
-- Missing family content defers this entity only; it does not invalidate the
-  opening.
+- Consolidation occurs before Revit creation.
+- All members have compatible category, type, level, host, room, and role.
+- Required geometric overlap exceeds tolerance.
+- Touching only at a boundary does not consolidate.
+- Canonical IDs and merged provenance are deterministic.
+
+## Optional Item Execution
+
+Fields:
+
+- `action_id`
+- `state`: `ready`, `attempting`, `created`, `fallback_created`, `deferred`
+- `attempts[]`
+- `created_element_id`
+- `created_type_id`
+- `failure_code`, `failure_reason`
+
+State transitions:
+
+```text
+ready
+-> attempting existing/reused type
+-> attempting duplicated type
+-> attempting applicable fallback
+-> created | fallback_created | deferred
+```
+
+Each optional item executes inside a Revit subtransaction. Rollback of that
+subtransaction leaves no type or instance residue.
 
 ## Inference Approval
 
@@ -152,81 +191,60 @@ Fields:
 
 - `item_action_id`
 - `item_kind`: `wall` or `opening`
-- `state`: `pending`, `approved`, `rejected`
-- `reviewed_by`
-- `reviewed_at_utc`
+- `state`: `pending`, `approved`, `rejected`, `locked`
+- reviewer and UTC timestamp
 
-State transitions:
-
-```text
-pending -> approved
-pending -> rejected
-approved -> rejected (before execution snapshot)
-rejected -> approved (before execution snapshot)
-approved -> locked (inside approved execution snapshot)
-```
-
-Validation:
-
-- Overall confirmation does not change a per-item state.
-- Every inferred executable item must be `approved`.
-- Rejected or pending required walls block the target room.
+Approval of a door/window candidate authorizes the ordered hosted-family and
+raw-opening fallback policy. Overall confirmation never changes per-item state.
 
 ## Normalized Room Shell Plan
 
-Fields:
+Schema `1.1` fields:
 
-- `schema_version`
-- `artifact_type`
-- `source_action_plan`
-- `source_action_plan_identity`
-- `room_id`
-- `message_to_user`
-- `needs_user_confirmation`
-- `coordinate_status`
+- source artifacts and identities
+- `room_id`, message, confirmation requirement
+- `coordinate_status` with canonical transform
 - `effective_tolerances`
-- `dominant_surfaces`
-- `footprint`
+- dominant surfaces and footprint
 - `actions[]`
 - `review_items[]`
-- `warnings[]`
+- `diagnostics[]`
+- `consolidations[]`
+- warnings
 
-Validation:
-
-- `artifact_type` is `normalized_room_shell_plan`.
-- Source identity is SHA-256 of exact source action-plan bytes.
-- All action IDs and host keys are unique.
-- The shell is closed before openings become executable.
-- Pending approvals remain non-executable.
+Action IDs are unique after consolidation. Source IDs may repeat only for
+documented dependencies or consolidation provenance.
 
 ## Approved Execution Snapshot
 
-Immutable in-memory representation created after review.
+Immutable representation containing:
+
+- exact normalized-plan identity
+- canonical transform identity
+- approval states
+- canonical executable action IDs
+- superseded action IDs
+- rejected and deferred action IDs
+- dependency-ordered actions
+- snapshot identity
+
+Any file, transform, consolidation, or approval change produces a different
+snapshot identity.
+
+## Revit Execution Result
 
 Fields:
 
-- normalized-plan identity
-- approved item IDs
-- rejected item IDs
-- deferred family item IDs
-- executable actions in dependency order
-- snapshot identity
+- room and snapshot identities
+- transaction status and shell status
+- created elements and native IDs
+- approved, rejected, deferred, and failed actions
+- family sizing decisions
+- generated/reused type decisions
+- raw fallback usage
+- coordinate transform identity/status
+- consolidation records
+- warnings limited to execution/result concerns
 
-State transitions:
-
-```text
-plan loaded
--> topology validated
--> approvals collected
--> room executable or room blocked
--> snapshot locked
--> Revit preflight
--> transaction committed or rolled back
-```
-
-Validation:
-
-- Snapshot identity covers normalized-plan bytes plus explicit approval states.
-- A stale file or changed approval set requires a new snapshot.
-- Duplicate ledger checks use the snapshot identity.
-
+Required failures report `rolled_back`. Optional realization failures report
+`committed` with item-specific `deferred_actions`.

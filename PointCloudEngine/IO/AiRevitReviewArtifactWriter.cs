@@ -5,6 +5,7 @@ using PointCloudEngine.Bim;
 using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
 using PointCloudEngine.Pipeline;
+using PointCloudEngine.Models;
 
 namespace PointCloudEngine.IO
 {
@@ -96,15 +97,10 @@ namespace PointCloudEngine.IO
                         level.ElevationM
                     }).ToArray(),
                     default_level = projectContext.DefaultLevel,
-                    ai_policy = projectContext.AiPolicy
+                    ai_policy = projectContext.AiPolicy,
+                    topology_tolerances = projectContext.TopologyTolerances
                 },
-                coordinate_status = new
-                {
-                    projectContext.Coordinates.CoordinateSystem,
-                    projectContext.Coordinates.LocalToProject,
-                    projectContext.Coordinates.Source,
-                    projectContext.Coordinates.AllowLocalPlacementForDemo
-                },
+                coordinate_status = CoordinateStatus(context, projectContext),
                 allowed_actions = AllowedActions,
                 action_plan_contract = new
                 {
@@ -133,6 +129,67 @@ namespace PointCloudEngine.IO
             };
 
             JsonArtifactWriter.Write(filePath, payload);
+        }
+
+        private static object CoordinateStatus(
+            PipelineContext context,
+            RevitProjectContext projectContext)
+        {
+            PointCloudMetadata? metadata =
+                context.InputCloud?.Metadata ??
+                context.ReducedCloud?.Metadata;
+            ProjectLocalTransform? transform =
+                ProjectLocalTransform.FromMetadata(metadata);
+            if (transform != null)
+            {
+                return new
+                {
+                    status = transform.Matrix4x4.SequenceEqual(
+                        new double[]
+                        {
+                            1, 0, 0, 0,
+                            0, 1, 0, 0,
+                            0, 0, 1, 0,
+                            0, 0, 0, 1
+                        })
+                        ? "identity"
+                        : "configured",
+                    source_kind = transform.OriginPolicy,
+                    source_metadata = metadata?.InputPath,
+                    local_to_project = transform.Matrix4x4,
+                    matrix_identity = transform.ComputeIdentity(),
+                    allow_local_placement_for_demo = false
+                };
+            }
+            bool identity = string.Equals(
+                projectContext.Coordinates.LocalToProject,
+                "identity",
+                StringComparison.OrdinalIgnoreCase);
+            return new
+            {
+                status = projectContext.Coordinates.Source ==
+                    "project_transform_pending"
+                    ? projectContext.Coordinates.AllowLocalPlacementForDemo
+                        ? "demo-local-placement"
+                        : "missing"
+                    : identity ? "identity" : "configured",
+                source_kind = "project_context_fallback",
+                source_metadata = projectContext.Coordinates.Source,
+                local_to_project = identity
+                    ? new double[]
+                    {
+                        1, 0, 0, 0,
+                        0, 1, 0, 0,
+                        0, 0, 1, 0,
+                        0, 0, 0, 1
+                    }
+                    : Array.Empty<double>(),
+                matrix_identity = identity
+                    ? new ProjectLocalTransform().ComputeIdentity()
+                    : string.Empty,
+                allow_local_placement_for_demo =
+                    projectContext.Coordinates.AllowLocalPlacementForDemo
+            };
         }
 
         private static object? TryBuildCandidate(
@@ -205,6 +262,17 @@ namespace PointCloudEngine.IO
                         min = new[] { geometry.MinX, geometry.MinY, geometry.MinZ },
                         max = new[] { geometry.MaxX, geometry.MaxY, geometry.MaxZ }
                     },
+                    source_bounds = new
+                    {
+                        min = new[] { geometry.MinX, geometry.MinY, geometry.MinZ },
+                        max = new[] { geometry.MaxX, geometry.MaxY, geometry.MaxZ }
+                    },
+                    review_subtype = category is "Door" or "Window"
+                        ? "opening_review"
+                        : null,
+                    opening_kind = category is "Door" or "Window"
+                        ? category.ToLowerInvariant()
+                        : null,
                     dimensions_m = new
                     {
                         x = geometry.SizeX,
@@ -245,6 +313,14 @@ namespace PointCloudEngine.IO
             float confidence,
             float finalExportMinConfidence)
         {
+            if (category.Equals("Door", StringComparison.OrdinalIgnoreCase) ||
+                category.Equals("Window", StringComparison.OrdinalIgnoreCase))
+            {
+                return confidence < finalExportMinConfidence
+                    ? "review_confidence_below_export_threshold"
+                    : "review_opening_candidate";
+            }
+
             if (!rule.Create)
             {
                 return "review_category_disabled_by_project_context";
@@ -291,6 +367,21 @@ namespace PointCloudEngine.IO
                 return category.Equals("Floor", StringComparison.OrdinalIgnoreCase)
                     ? "strong_floor_candidate"
                     : "strong_ceiling_candidate";
+            }
+
+            if (category.Equals("Column", StringComparison.OrdinalIgnoreCase))
+            {
+                return geometry.SizeZ >= (rule.MinHeightM ?? 1.0f)
+                    ? "review_structural_column_candidate"
+                    : "review_column_too_short";
+            }
+
+            if (category.Equals("Beam", StringComparison.OrdinalIgnoreCase))
+            {
+                float length = Math.Max(geometry.SizeX, geometry.SizeY);
+                return length >= (rule.MinLengthM ?? 0.5f)
+                    ? "review_structural_beam_candidate"
+                    : "review_beam_too_short";
             }
 
             return "review_unsupported_for_ai_revit_v1";
@@ -376,6 +467,10 @@ namespace PointCloudEngine.IO
                 SegmentLabel.FloorCandidate => ("Floor", "Floors"),
                 SegmentLabel.Ceiling => ("Ceiling", "Ceilings"),
                 SegmentLabel.CeilingCandidate => ("Ceiling", "Ceilings"),
+                SegmentLabel.Door => ("Door", "Doors"),
+                SegmentLabel.Window => ("Window", "Windows"),
+                SegmentLabel.Column => ("Column", "Structural Columns"),
+                SegmentLabel.Beam => ("Beam", "Structural Framing"),
                 _ => (string.Empty, string.Empty)
             };
 

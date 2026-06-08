@@ -1,0 +1,2299 @@
+"""Build a deterministic, approval-gated room shell from Revit handoff artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable
+
+
+SCHEMA_VERSION = "1.1"
+ARTIFACT_TYPE = "normalized_room_shell_plan"
+DEFAULT_TOLERANCES = {
+    "closure_m": 0.05,
+    "vertical_bound_m": 0.02,
+    "orthogonality_deg": 5.0,
+    "side_assignment_m": 0.25,
+    "minimum_wall_span_m": 0.80,
+    "opening_host_m": 0.35,
+    "opening_corner_clearance_m": 0.15,
+    "opening_overlap_m": 0.05,
+    "column_grouping_distance_m": 0.10,
+    "column_vertical_overlap_ratio": 0.60,
+    "window_rounding_m": 0.05,
+    "door_rounding_m": 0.10,
+    "structural_section_rounding_m": 0.05,
+    "beam_unobserved_depth_m": 0.30,
+    "type_dimension_verify_m": 0.005,
+    "element_consolidation_overlap_m": 0.02,
+}
+
+
+class TopologyValidationError(ValueError):
+    """Raised when no trusted normalized room shell can be produced."""
+
+
+@dataclass(frozen=True)
+class Bounds:
+    minimum: tuple[float, float, float]
+    maximum: tuple[float, float, float]
+
+    @property
+    def width(self) -> float:
+        return self.maximum[0] - self.minimum[0]
+
+    @property
+    def depth(self) -> float:
+        return self.maximum[1] - self.minimum[1]
+
+    @property
+    def height(self) -> float:
+        return self.maximum[2] - self.minimum[2]
+
+    @property
+    def center(self) -> tuple[float, float, float]:
+        return tuple(
+            (self.minimum[index] + self.maximum[index]) / 2.0
+            for index in range(3)
+        )
+
+
+def build_normalized_plan(
+    action_plan: dict[str, Any],
+    review_handoff: dict[str, Any],
+    *,
+    action_plan_path: str,
+    review_handoff_path: str,
+    action_plan_identity: str,
+    review_handoff_identity: str,
+    overrides: dict[str, float | None] | None = None,
+    project_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    _validate_envelopes(action_plan, review_handoff)
+    candidates = review_handoff["candidates"]
+    by_source = _candidate_index(candidates)
+    _validate_action_sources(action_plan, by_source)
+    tolerances = _effective_tolerances(
+        review_handoff,
+        project_context=project_context,
+        overrides=overrides or {},
+    )
+
+    floors = _candidates_by_category(candidates, "Floor")
+    ceilings = _candidates_by_category(candidates, "Ceiling")
+    if not floors or not ceilings:
+        raise TopologyValidationError(
+            "One floor and one ceiling candidate are required."
+        )
+    floor = _select_dominant(
+        floors,
+        ambiguity_tolerance=tolerances["vertical_bound_m"],
+        surface_name="floor",
+    )
+    ceiling = _select_dominant(
+        ceilings,
+        ambiguity_tolerance=tolerances["vertical_bound_m"],
+        surface_name="ceiling",
+    )
+    floor_bounds = _candidate_bounds(floor)
+    ceiling_bounds = _candidate_bounds(ceiling)
+    _validate_surface_orientation(
+        floor,
+        tolerances["orthogonality_deg"],
+        "floor",
+    )
+    _validate_surface_orientation(
+        ceiling,
+        tolerances["orthogonality_deg"],
+        "ceiling",
+    )
+    base = _candidate_elevation(floor, floor_bounds.minimum[2])
+    top = _candidate_elevation(ceiling, ceiling_bounds.minimum[2])
+    if top - base <= tolerances["vertical_bound_m"]:
+        raise TopologyValidationError(
+            "Dominant ceiling must be above the dominant floor."
+        )
+    footprint = _shared_footprint(floor_bounds, ceiling_bounds)
+    if (
+        footprint["max_x"] - footprint["min_x"]
+        < tolerances["minimum_wall_span_m"]
+        or footprint["max_y"] - footprint["min_y"]
+        < tolerances["minimum_wall_span_m"]
+    ):
+        raise TopologyValidationError("Shared floor/ceiling footprint is too small.")
+
+    level = _candidate_revit(floor).get("level") or "Level 1"
+    level_elevation = _resolve_level_elevation(
+        review_handoff, project_context, level
+    )
+    wall_actions, wall_hosts = _build_walls(
+        candidates,
+        footprint=footprint,
+        base=base,
+        top=top,
+        level=level,
+        level_elevation=level_elevation,
+        tolerances=tolerances,
+    )
+    _validate_shell_topology(wall_actions, tolerances)
+    surface_actions = [
+        _surface_action(
+            floor,
+            "create_floor",
+            base,
+            level,
+            level_elevation,
+            footprint,
+        ),
+        _surface_action(
+            ceiling,
+            "create_ceiling",
+            top,
+            level,
+            level_elevation,
+            footprint,
+        ),
+    ]
+    opening_actions, opening_review_items = _build_openings(
+        candidates,
+        wall_hosts=wall_hosts,
+        base=base,
+        top=top,
+        level=level,
+        tolerances=tolerances,
+    )
+    structural_actions, structural_review_items = _build_structural_actions(
+        candidates,
+        level=level,
+        tolerances=tolerances,
+    )
+    actions = [
+        surface_actions[0],
+        *wall_actions,
+        *opening_actions,
+        *structural_actions,
+        surface_actions[1],
+    ]
+    actions, consolidations = _consolidate_actions(
+        actions,
+        tolerances["element_consolidation_overlap_m"],
+    )
+    review_items = [
+        {
+            "action_id": item["action_id"],
+            "item_kind": (
+                "wall" if item["action"] == "create_wall" else "opening"
+            ),
+            "reason": item["reason"],
+            "source_ids": item.get("source_ids", []),
+            "confidence": float(item.get("confidence", 0.0)),
+            "provenance": item.get("parameters", {}).get("provenance"),
+            "host_key": item.get("parameters", {}).get("host_key"),
+            "approval": item["parameters"]["approval"],
+        }
+        for item in actions
+        if item.get("parameters", {}).get("approval", {}).get("required")
+    ]
+    diagnostics = [
+        *opening_review_items,
+        *structural_review_items,
+        *_partial_partition_review_items(candidates),
+    ]
+    approval_count = sum(
+        1
+        for item in review_items
+        if item.get("approval", {}).get("required")
+    )
+    review_only_count = len(diagnostics)
+    room_id = _room_id(action_plan_path)
+    coordinate_status = _canonical_coordinate_status(
+        action_plan.get("coordinate_status"),
+        review_handoff,
+        project_context,
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "artifact_type": ARTIFACT_TYPE,
+        "source_action_plan": action_plan_path,
+        "source_action_plan_identity": action_plan_identity,
+        "source_review_handoff": review_handoff_path,
+        "source_review_handoff_identity": review_handoff_identity,
+        "room_id": room_id,
+        "message_to_user": (
+            f"Prepared a four-side floor-to-ceiling shell for {room_id}. "
+            f"{approval_count} item(s) require approval and "
+            f"{review_only_count} item(s) are review-only."
+        ),
+        "needs_user_confirmation": True,
+        "coordinate_status": coordinate_status,
+        "effective_tolerances": tolerances,
+        "dominant_surfaces": {
+            "floor_action_id": surface_actions[0]["action_id"],
+            "ceiling_action_id": surface_actions[1]["action_id"],
+            "floor_elevation_m": base,
+            "ceiling_elevation_m": top,
+            "resolved_level": level,
+            "resolved_level_elevation_m": level_elevation,
+            "height_m": top - base,
+        },
+        "footprint": _footprint_payload(footprint),
+        "actions": actions,
+        "review_items": review_items,
+        "diagnostics": diagnostics,
+        "consolidations": consolidations,
+        "warnings": [],
+    }
+
+
+def write_normalized_plan(
+    action_plan_path: Path,
+    review_handoff_path: Path,
+    *,
+    output_path: Path | None = None,
+    project_context_path: Path | None = None,
+    overrides: dict[str, float | None] | None = None,
+) -> Path:
+    action_bytes = _read_bytes(action_plan_path, "Action plan")
+    review_bytes = _read_bytes(review_handoff_path, "Review handoff")
+    action_plan = _load_object(action_bytes, action_plan_path)
+    review_handoff = _load_object(review_bytes, review_handoff_path)
+    project_context = None
+    if project_context_path is not None:
+        project_context = _load_object(
+            _read_bytes(project_context_path, "Project context"),
+            project_context_path,
+        )
+    result = build_normalized_plan(
+        action_plan,
+        review_handoff,
+        action_plan_path=str(action_plan_path),
+        review_handoff_path=str(review_handoff_path),
+        action_plan_identity=hashlib.sha256(action_bytes).hexdigest(),
+        review_handoff_identity=hashlib.sha256(review_bytes).hexdigest(),
+        overrides=overrides,
+        project_context=project_context,
+    )
+    destination = output_path or _default_output(action_plan_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(
+        json.dumps(result, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return destination
+
+
+def _validate_envelopes(
+    action_plan: dict[str, Any],
+    review_handoff: dict[str, Any],
+) -> None:
+    if action_plan.get("artifact_type") != "ai_revit_action_plan":
+        raise TopologyValidationError(
+            "Expected artifact_type 'ai_revit_action_plan'."
+        )
+    if not action_plan.get("schema_version"):
+        raise TopologyValidationError("Action plan schema_version is required.")
+    if action_plan.get("needs_user_confirmation") is not True:
+        raise TopologyValidationError("Action plan must require confirmation.")
+    if not isinstance(action_plan.get("actions"), list):
+        raise TopologyValidationError("Action plan actions must be an array.")
+    if review_handoff.get("artifact_type") != "ai_revit_review_handoff":
+        raise TopologyValidationError(
+            "Expected artifact_type 'ai_revit_review_handoff'."
+        )
+    if not review_handoff.get("schema_version"):
+        raise TopologyValidationError("Review handoff schema_version is required.")
+    if not isinstance(review_handoff.get("candidates"), list):
+        raise TopologyValidationError("Review handoff candidates must be an array.")
+
+
+def _candidate_index(candidates: list[Any]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            raise TopologyValidationError("Every review candidate must be an object.")
+        sources = _candidate_sources(candidate)
+        if not sources:
+            raise TopologyValidationError("Every review candidate needs source IDs.")
+        for source in sources:
+            if source in result:
+                raise TopologyValidationError(
+                    f"Review source ID '{source}' belongs to multiple candidates."
+                )
+            result[source] = candidate
+    return result
+
+
+def _validate_action_sources(
+    action_plan: dict[str, Any],
+    candidate_by_source: dict[str, dict[str, Any]],
+) -> None:
+    unknown = sorted(
+        {
+            source
+            for action in action_plan["actions"]
+            if isinstance(action, dict)
+            for source in action.get("source_ids", [])
+            if source not in candidate_by_source
+        }
+    )
+    if unknown:
+        raise TopologyValidationError(
+            "Action plan contains source IDs absent from review handoff: "
+            + ", ".join(unknown)
+        )
+
+
+def _effective_tolerances(
+    review_handoff: dict[str, Any],
+    *,
+    project_context: dict[str, Any] | None,
+    overrides: dict[str, float | None],
+) -> dict[str, float]:
+    values = dict(DEFAULT_TOLERANCES)
+    embedded = review_handoff.get("project_context", {})
+    if isinstance(embedded, dict):
+        values.update(_numeric_values(embedded.get("topology_tolerances", {})))
+    if isinstance(project_context, dict):
+        values.update(_numeric_values(project_context.get("topology_tolerances", {})))
+    values.update({key: value for key, value in overrides.items() if value is not None})
+    for key, value in values.items():
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise TopologyValidationError(f"{key} must be numeric.")
+        value = float(value)
+        if not math.isfinite(value) or value <= 0:
+            raise TopologyValidationError(f"{key} must be finite and positive.")
+        if key == "orthogonality_deg" and value > 45:
+            raise TopologyValidationError(
+                "orthogonality_deg must be in (0, 45]."
+            )
+        values[key] = value
+    return values
+
+
+def _numeric_values(value: Any) -> dict[str, float]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: float(item)
+        for key, item in value.items()
+        if key in DEFAULT_TOLERANCES and isinstance(item, (int, float))
+    }
+
+
+def _build_walls(
+    candidates: list[dict[str, Any]],
+    *,
+    footprint: dict[str, float],
+    base: float,
+    top: float,
+    level: str,
+    level_elevation: float,
+    tolerances: dict[str, float],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    wall_candidates = _candidates_by_category(candidates, "Wall")
+    wall_candidates = [
+        candidate
+        for candidate in wall_candidates
+        if not _is_partial_height_partition(candidate)
+    ]
+    sides = _side_definitions(footprint, base)
+    assigned: dict[str, list[dict[str, Any]]] = {key: [] for key in sides}
+    for candidate in wall_candidates:
+        bounds = _candidate_bounds(candidate)
+        side = _assign_side(bounds, sides, tolerances["side_assignment_m"])
+        if side is not None:
+            assigned[side].append(candidate)
+    missing_sides = [
+        side_name
+        for side_name, supporting in assigned.items()
+        if not supporting
+    ]
+    if len(missing_sides) > 1:
+        raise TopologyValidationError(
+            "Room shell has more than one unsupported boundary side: "
+            + ", ".join(missing_sides)
+        )
+
+    actions: list[dict[str, Any]] = []
+    hosts: dict[str, dict[str, Any]] = {}
+    for side_name, line in sides.items():
+        supporting = assigned[side_name]
+        inferred = len(supporting) == 0
+        source_ids = list(
+            dict.fromkeys(
+                source
+                for candidate in supporting
+                for source in _candidate_sources(candidate)
+            )
+        )
+        if inferred:
+            source_ids = list(
+                dict.fromkeys(
+                    _candidate_sources(_select_dominant(_candidates_by_category(candidates, "Floor")))
+                    + _candidate_sources(_select_dominant(_candidates_by_category(candidates, "Ceiling")))
+                )
+            )
+        provenance = "inferred" if inferred else _wall_provenance(supporting, line)
+        action_id = f"shell_wall_{side_name}"
+        host_key = f"wall:{side_name}"
+        confidence = (
+            min(float(item.get("confidence", 0.0)) for item in supporting)
+            if supporting
+            else 0.65
+        )
+        thickness = _wall_thickness(supporting)
+        action = {
+            "action_id": action_id,
+            "action": "create_wall",
+            "source_ids": source_ids,
+            "confidence": confidence,
+            "reason": (
+                "Boundary side inferred from dominant surfaces and adjacent sides."
+                if inferred
+                else "Observed wall normalized to the closed room footprint."
+            ),
+            "parameters": {
+                "candidate_id": action_id,
+                "category": "Wall",
+                "rule_status": (
+                    "inferred_shell_wall" if inferred else "normalized_shell_wall"
+                ),
+                "host_key": host_key,
+                "provenance": provenance,
+                "required_for_closure": True,
+                "approval": {
+                    "required": inferred,
+                    "state": "pending" if inferred else "approved",
+                },
+                "observed_geometry": [
+                    _candidate_observed_geometry(item) for item in supporting
+                ],
+                "revit": {
+                    "target_category": "Walls",
+                    "target_type": _first_target_type(supporting, "Basic Wall"),
+                    "level": level,
+                    "base_offset_m": base - level_elevation,
+                },
+                "geometry_for_revit": {
+                    "kind": "normalized_shell_wall",
+                    "centerline": line,
+                    "height_m": top - base,
+                    "thickness_m": thickness,
+                },
+                "projection": {"mode": "use_normalized_wall_centerline"},
+            },
+        }
+        actions.append(action)
+        hosts[host_key] = action
+    return actions, hosts
+
+
+def _build_openings(
+    candidates: list[dict[str, Any]],
+    *,
+    wall_hosts: dict[str, dict[str, Any]],
+    base: float,
+    top: float,
+    level: str,
+    tolerances: dict[str, float],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    result: list[dict[str, Any]] = []
+    review_items: list[dict[str, Any]] = []
+    observations: list[dict[str, Any]] = []
+    for candidate in candidates:
+        category = str(candidate.get("category", "")).lower()
+        evidence = candidate.get("evidence", {})
+        opening_kind = str(
+            evidence.get("opening_kind", category) if isinstance(evidence, dict) else category
+        ).lower()
+        if opening_kind not in {"door", "window"}:
+            continue
+        try:
+            bounds = _candidate_bounds(candidate)
+            evidence_bounds = _opening_evidence_bounds(
+                candidate,
+                bounds,
+                opening_kind,
+            )
+            host_key = _nearest_host(
+                evidence_bounds,
+                wall_hosts,
+                tolerances["opening_host_m"],
+            )
+            if (
+                opening_kind == "door"
+                and bounds.minimum[2] - base > tolerances["opening_host_m"]
+            ):
+                raise TopologyValidationError(
+                    "Door observation does not have credible floor contact."
+                )
+        except TopologyValidationError as exc:
+            review_items.append(
+                _opening_review_item(candidate, opening_kind, str(exc))
+            )
+            continue
+        observations.append(
+            {
+                "candidate": candidate,
+                "kind": opening_kind,
+                "host_key": host_key,
+                "bounds": evidence_bounds,
+            }
+        )
+
+    for group in _group_opening_observations(
+        observations,
+        wall_hosts,
+        tolerances["opening_host_m"],
+    ):
+        candidate = max(
+            (item["candidate"] for item in group),
+            key=lambda item: float(item.get("confidence", 0.0)),
+        )
+        opening_kind = group[0]["kind"]
+        host_key = group[0]["host_key"]
+        line = wall_hosts[host_key]["parameters"]["geometry_for_revit"]["centerline"]
+        grouped_bounds = _bounds_envelope(item["bounds"] for item in group)
+        sources = list(
+            dict.fromkeys(
+                source
+                for item in group
+                for source in _candidate_sources(item["candidate"])
+            )
+        )
+        try:
+            _validate_opening_observation(
+                grouped_bounds,
+                line=line,
+                kind=opening_kind,
+            )
+            opening = _opening_rectangle(
+                grouped_bounds,
+                line=line,
+                kind=opening_kind,
+                base=base,
+                top=top,
+                corner_clearance=tolerances["opening_corner_clearance_m"],
+            )
+            estimated_width = opening["width_m"]
+            estimated_height = opening["height_m"]
+            rounding = tolerances[
+                "door_rounding_m"
+                if opening_kind == "door"
+                else "window_rounding_m"
+            ]
+            rounded_width = _round_to_step(estimated_width, rounding)
+            rounded_height = _round_to_step(estimated_height, rounding)
+            opening.update(
+                {
+                    "estimated_width_m": estimated_width,
+                    "estimated_height_m": estimated_height,
+                    "estimated_sill_m": opening["base_or_sill_m"],
+                    "rounded_width_m": rounded_width,
+                    "rounded_height_m": rounded_height,
+                }
+            )
+        except TopologyValidationError as exc:
+            review_item = _opening_review_item(candidate, opening_kind, str(exc))
+            review_item["source_ids"] = sources
+            review_item["host_key"] = host_key
+            review_items.append(review_item)
+            continue
+        action_id = f"opening_{_safe_id(candidate)}"
+        result.append(
+            {
+                "action_id": action_id,
+                "action": "create_wall_opening",
+                "source_ids": sources,
+                "confidence": float(candidate.get("confidence", 0.0)),
+                "reason": (
+                    "Open door observation projected to a completed host wall."
+                    if opening_kind == "door"
+                    else "Window observation projected to a completed host wall."
+                ),
+                "parameters": {
+                    "candidate_id": action_id,
+                    "category": f"{opening_kind.title()}Opening",
+                    "rule_status": "inferred_opening_candidate",
+                    "host_key": host_key,
+                    "provenance": (
+                        "projected_open_leaf"
+                        if opening_kind == "door"
+                        else "window_occlusion"
+                    ),
+                    "approval": {"required": True, "state": "pending"},
+                    "opening": opening,
+                    "fallback": {
+                        "allow_raw_opening": True,
+                        "raw_opening_approved": False,
+                        "authorized_by_candidate_approval": True,
+                    },
+                    "revit": {"level": level},
+                },
+            }
+        )
+        result.append(
+            {
+                "action_id": f"family_{_safe_id(candidate)}",
+                "action": "place_hosted_family",
+                "source_ids": sources,
+                "confidence": float(candidate.get("confidence", 0.0)),
+                "reason": "Optional hosted family for approved opening.",
+                "parameters": {
+                    "candidate_id": f"family_{_safe_id(candidate)}",
+                    "category": opening_kind.title(),
+                    "opening_action_id": action_id,
+                    "host_key": host_key,
+                    "family_category": (
+                        "Doors" if opening_kind == "door" else "Windows"
+                    ),
+                    "requested_family": None,
+                    "requested_type": None,
+                    "execution_state": "ready",
+                    "realization": "hosted_family",
+                    "family_match": {
+                        "mode": "reuse_match_or_duplicate",
+                        "estimated_width_m": opening["width_m"],
+                        "estimated_height_m": opening["height_m"],
+                        "estimated_sill_m": opening["base_or_sill_m"],
+                        "estimated_dimensions_m": [
+                            opening["estimated_width_m"],
+                            opening["estimated_height_m"],
+                        ],
+                        "rounded_target_dimensions_m": [
+                            opening["rounded_width_m"],
+                            opening["rounded_height_m"],
+                        ],
+                        "generated_type_name": _generated_type_name(
+                            opening_kind,
+                            opening["rounded_width_m"],
+                            opening["rounded_height_m"],
+                        ),
+                        "verification_tolerance_m": tolerances[
+                            "type_dimension_verify_m"
+                        ],
+                        "selected_family": None,
+                        "selected_type": None,
+                        "selected_width_m": None,
+                        "selected_height_m": None,
+                        "match_score": None,
+                        "status": "pending_revit_catalog",
+                    },
+                    "revit": {"level": level},
+                },
+            }
+        )
+    overlapping = _overlapping_opening_ids(
+        result,
+        tolerances["opening_overlap_m"],
+    )
+    if overlapping:
+        opening_by_id = {
+            action["action_id"]: action
+            for action in result
+            if action["action"] == "create_wall_opening"
+        }
+        losers = _overlapping_opening_losers(
+            list(opening_by_id.values()),
+            tolerances["opening_overlap_m"],
+        )
+        for action_id, winner_id in sorted(losers.items()):
+            action = opening_by_id[action_id]
+            review_items.append(
+                {
+                    "action_id": f"review_{action_id}",
+                    "item_kind": "opening",
+                    "reason": (
+                        "Duplicate opening overlaps a stronger candidate on the "
+                        f"same host wall; retained {winner_id}."
+                    ),
+                    "source_ids": action["source_ids"],
+                    "confidence": float(action.get("confidence", 0.0)),
+                    "provenance": action.get("parameters", {}).get("provenance"),
+                    "host_key": action.get("parameters", {}).get("host_key"),
+                    "approval": {
+                        "required": False,
+                        "state": "review_only",
+                    },
+                }
+            )
+        result = [
+            action
+            for action in result
+            if (
+                action["action_id"] not in losers
+                and action.get("parameters", {}).get("opening_action_id")
+                not in losers
+            )
+        ]
+    return result, review_items
+
+
+def _round_to_step(value: float, step: float) -> float:
+    if not math.isfinite(value) or not math.isfinite(step) or step <= 0:
+        raise TopologyValidationError("Rounding values must be finite and positive.")
+    return round(math.floor(value / step + 0.5) * step, 9)
+
+
+def _generated_type_name(
+    category: str,
+    first_dimension_m: float,
+    second_dimension_m: float,
+) -> str:
+    label = {
+        "door": "Door",
+        "window": "Window",
+        "column": "Column",
+        "beam": "Beam",
+    }.get(category.lower(), category.title())
+    return (
+        f"ScanToBIM_{label}_"
+        f"{int(round(first_dimension_m * 1000))}x"
+        f"{int(round(second_dimension_m * 1000))}mm"
+    )
+
+
+def _build_structural_actions(
+    candidates: list[dict[str, Any]],
+    *,
+    level: str,
+    tolerances: dict[str, float],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    actions: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
+    columns = _candidates_by_category(candidates, "Column")
+    beams = _candidates_by_category(candidates, "Beam")
+    for index, group in enumerate(
+        _group_column_candidates(
+            columns,
+            tolerances["column_grouping_distance_m"],
+            tolerances["column_vertical_overlap_ratio"],
+        ),
+        start=1,
+    ):
+        bounds = _bounds_envelope(_candidate_bounds(item) for item in group)
+        width = bounds.width
+        depth = bounds.depth
+        if width <= 0 or depth <= 0 or bounds.height <= 0:
+            diagnostics.append(
+                _structural_review_item(group, "column", "invalid grouped envelope")
+            )
+            continue
+        rounded = [
+            _round_to_step(width, tolerances["structural_section_rounding_m"]),
+            _round_to_step(depth, tolerances["structural_section_rounding_m"]),
+        ]
+        if any(value <= 0 for value in rounded):
+            diagnostics.append(
+                _structural_review_item(
+                    group,
+                    "column",
+                    "section is thinner than the configured rounding resolution",
+                )
+            )
+            continue
+        actions.append(
+            _structural_action(
+                group,
+                action_id=f"column_{index:02d}",
+                action="create_column",
+                category="StructuralColumn",
+                level=level,
+                geometry={
+                    "kind": "column",
+                    "center": list(bounds.center),
+                    "base_elevation_m": bounds.minimum[2],
+                    "top_elevation_m": bounds.maximum[2],
+                    "height_m": bounds.height,
+                    "footprint_bounds": {
+                        "min": list(bounds.minimum),
+                        "max": list(bounds.maximum),
+                    },
+                    "estimated_section_m": [width, depth],
+                    "rounded_section_m": rounded,
+                },
+                rounded=rounded,
+                tolerances=tolerances,
+            )
+        )
+    for index, group in enumerate(
+        _group_beam_candidates(
+            beams,
+            tolerances["column_grouping_distance_m"],
+        ),
+        start=1,
+    ):
+        bounds = _bounds_envelope(_candidate_bounds(item) for item in group)
+        horizontal_x = bounds.width >= bounds.depth
+        length = bounds.width if horizontal_x else bounds.depth
+        section_width = bounds.depth if horizontal_x else bounds.width
+        section_depth = bounds.height
+        if length <= 0 or section_width <= 0 or section_depth <= 0:
+            diagnostics.append(
+                _structural_review_item(group, "beam", "invalid grouped envelope")
+            )
+            continue
+        rounded = [
+            _round_to_step(
+                section_width,
+                tolerances["structural_section_rounding_m"],
+            ),
+            _round_to_step(
+                section_depth,
+                tolerances["structural_section_rounding_m"],
+            ),
+        ]
+        if rounded[0] <= 0:
+            diagnostics.append(
+                _structural_review_item(
+                    group,
+                    "beam",
+                    "observed beam width is thinner than the configured rounding resolution",
+                )
+            )
+            continue
+        depth_inferred = rounded[1] <= 0
+        if depth_inferred:
+            rounded[1] = _round_to_step(
+                tolerances["beam_unobserved_depth_m"],
+                tolerances["structural_section_rounding_m"],
+            )
+        z = (
+            bounds.maximum[2] + rounded[1] / 2.0
+            if depth_inferred
+            else bounds.center[2]
+        )
+        centerline = (
+            [[bounds.minimum[0], bounds.center[1], z],
+             [bounds.maximum[0], bounds.center[1], z]]
+            if horizontal_x
+            else [[bounds.center[0], bounds.minimum[1], z],
+                  [bounds.center[0], bounds.maximum[1], z]]
+        )
+        beam_action = _structural_action(
+            group,
+            action_id=f"beam_{index:02d}",
+            action="create_beam",
+            category="StructuralFraming",
+            level=level,
+            geometry={
+                "kind": "beam",
+                "centerline": centerline,
+                "elevation_m": z,
+                "length_m": length,
+                "estimated_section_m": [section_width, section_depth],
+                "rounded_section_m": rounded,
+                "section_depth_inferred": depth_inferred,
+                "observed_soffit_elevation_m": (
+                    bounds.center[2] if depth_inferred else None
+                ),
+            },
+            rounded=rounded,
+            tolerances=tolerances,
+        )
+        if depth_inferred:
+            beam_action["reason"] = (
+                "Beam soffit evidence supports the centerline and width; "
+                f"depth is unobserved and proposed as {rounded[1]:.3f} m."
+            )
+            beam_action["parameters"]["rule_status"] = "inferred_beam_depth"
+            beam_action["parameters"]["provenance"] = "inferred_unobserved_depth"
+            beam_action["parameters"]["approval"] = {
+                "required": True,
+                "state": "pending",
+            }
+        actions.append(beam_action)
+    return actions, diagnostics
+
+
+def _structural_action(
+    group: list[dict[str, Any]],
+    *,
+    action_id: str,
+    action: str,
+    category: str,
+    level: str,
+    geometry: dict[str, Any],
+    rounded: list[float],
+    tolerances: dict[str, float],
+) -> dict[str, Any]:
+    source_ids = list(
+        dict.fromkeys(
+            source
+            for candidate in group
+            for source in _candidate_sources(candidate)
+        )
+    )
+    kind = "column" if action == "create_column" else "beam"
+    return {
+        "action_id": action_id,
+        "action": action,
+        "source_ids": source_ids,
+        "confidence": max(float(item.get("confidence", 0)) for item in group),
+        "reason": f"Grouped {kind} evidence supports one native family instance.",
+        "parameters": {
+            "candidate_id": action_id,
+            "category": category,
+            "rule_status": f"grouped_{kind}_candidate",
+            "approval": {"required": False, "state": "approved"},
+            "revit": {
+                "target_category": category,
+                "target_type": (
+                    "M_Rectangular Column"
+                    if action == "create_column"
+                    else "Rectangular Beam"
+                ),
+                "level": level,
+                "base_offset_m": 0.0,
+            },
+            "geometry_for_revit": geometry,
+            "projection": {
+                "mode": (
+                    "project_column_to_level"
+                    if action == "create_column"
+                    else "project_beam_centerline"
+                )
+            },
+            "execution_state": "ready",
+            "family_match": {
+                "mode": "reuse_match_or_duplicate",
+                "estimated_dimensions_m": geometry["estimated_section_m"],
+                "rounded_target_dimensions_m": rounded,
+                "generated_type_name": _generated_type_name(
+                    kind,
+                    rounded[0],
+                    rounded[1],
+                ),
+                "preferred_family_name_contains": (
+                    "M_Rectangular Column"
+                    if action == "create_column"
+                    else None
+                ),
+                "verification_tolerance_m": tolerances[
+                    "type_dimension_verify_m"
+                ],
+                "status": "pending_revit_catalog",
+            },
+        },
+    }
+
+
+def _structural_review_item(
+    group: list[dict[str, Any]],
+    kind: str,
+    reason: str,
+) -> dict[str, Any]:
+    return {
+        "action_id": f"review_{kind}_{_safe_id(group[0])}",
+        "item_kind": kind,
+        "reason": f"{kind.title()} candidate is review-only: {reason}.",
+        "source_ids": list(
+            dict.fromkeys(
+                source
+                for item in group
+                for source in _candidate_sources(item)
+            )
+        ),
+        "confidence": max(float(item.get("confidence", 0)) for item in group),
+        "approval": {"required": False, "state": "review_only"},
+    }
+
+
+def _group_column_candidates(
+    candidates: list[dict[str, Any]],
+    maximum_distance: float,
+    minimum_vertical_overlap_ratio: float,
+) -> list[list[dict[str, Any]]]:
+    return _connected_candidate_groups(
+        candidates,
+        lambda first, second: (
+            _horizontal_bounds_distance(
+                _candidate_bounds(first),
+                _candidate_bounds(second),
+            ) <= maximum_distance
+            and _vertical_overlap_ratio(
+                _candidate_bounds(first),
+                _candidate_bounds(second),
+            ) >= minimum_vertical_overlap_ratio
+        ),
+    )
+
+
+def _group_beam_candidates(
+    candidates: list[dict[str, Any]],
+    maximum_gap: float,
+) -> list[list[dict[str, Any]]]:
+    def compatible(first: dict[str, Any], second: dict[str, Any]) -> bool:
+        a = _candidate_bounds(first)
+        b = _candidate_bounds(second)
+        a_x = a.width >= a.depth
+        b_x = b.width >= b.depth
+        if a_x != b_x or abs(a.center[2] - b.center[2]) > maximum_gap:
+            return False
+        cross_distance = (
+            abs(a.center[1] - b.center[1])
+            if a_x
+            else abs(a.center[0] - b.center[0])
+        )
+        if cross_distance > maximum_gap:
+            return False
+        a_interval = (
+            (a.minimum[0], a.maximum[0])
+            if a_x
+            else (a.minimum[1], a.maximum[1])
+        )
+        b_interval = (
+            (b.minimum[0], b.maximum[0])
+            if b_x
+            else (b.minimum[1], b.maximum[1])
+        )
+        return max(a_interval[0], b_interval[0]) <= (
+            min(a_interval[1], b_interval[1]) + maximum_gap
+        )
+
+    return _connected_candidate_groups(candidates, compatible)
+
+
+def _connected_candidate_groups(
+    candidates: list[dict[str, Any]],
+    connected: Any,
+) -> list[list[dict[str, Any]]]:
+    groups: list[list[dict[str, Any]]] = []
+    remaining = set(range(len(candidates)))
+    while remaining:
+        seed = min(remaining)
+        remaining.remove(seed)
+        component = [seed]
+        frontier = [seed]
+        while frontier:
+            current = frontier.pop()
+            for other in sorted(tuple(remaining)):
+                if connected(candidates[current], candidates[other]):
+                    remaining.remove(other)
+                    component.append(other)
+                    frontier.append(other)
+        groups.append([candidates[index] for index in sorted(component)])
+    return groups
+
+
+def _horizontal_bounds_distance(first: Bounds, second: Bounds) -> float:
+    dx = max(
+        first.minimum[0] - second.maximum[0],
+        second.minimum[0] - first.maximum[0],
+        0.0,
+    )
+    dy = max(
+        first.minimum[1] - second.maximum[1],
+        second.minimum[1] - first.maximum[1],
+        0.0,
+    )
+    return math.hypot(dx, dy)
+
+
+def _vertical_overlap_ratio(first: Bounds, second: Bounds) -> float:
+    overlap = max(
+        0.0,
+        min(first.maximum[2], second.maximum[2]) -
+        max(first.minimum[2], second.minimum[2]),
+    )
+    shorter = min(first.height, second.height)
+    return overlap / shorter if shorter > 0 else 0.0
+
+
+def _consolidate_actions(
+    actions: list[dict[str, Any]],
+    overlap_tolerance: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    canonical: list[dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
+    adjacency: dict[int, set[int]] = {
+        index: set() for index in range(len(actions))
+    }
+    for index, action in enumerate(actions):
+        for other in range(index + 1, len(actions)):
+            if _actions_overlap_compatibly(
+                action,
+                actions[other],
+                overlap_tolerance,
+            ):
+                adjacency[index].add(other)
+                adjacency[other].add(index)
+
+    visited: set[int] = set()
+    for index in range(len(actions)):
+        if index in visited:
+            continue
+        component: list[int] = []
+        pending = [index]
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            component.append(current)
+            pending.extend(sorted(adjacency[current] - visited))
+        if len(component) == 1:
+            canonical.append(actions[index])
+            continue
+        members = [actions[item] for item in sorted(component)]
+        winner = max(
+            members,
+            key=lambda item: (
+                float(item.get("confidence", 0)),
+                item["action_id"],
+            ),
+        )
+        merged = json.loads(json.dumps(winner))
+        _merge_action_geometry(merged, members)
+        source_action_ids = sorted(item["action_id"] for item in members)
+        merged["canonical_action_id"] = winner["action_id"]
+        merged["superseded_action_ids"] = [
+            item for item in source_action_ids if item != winner["action_id"]
+        ]
+        merged["source_ids"] = sorted(
+            {
+                source
+                for item in members
+                for source in item.get("source_ids", [])
+            }
+        )
+        canonical.append(merged)
+        records.append(
+            {
+                "canonical_action_id": winner["action_id"],
+                "source_action_ids": source_action_ids,
+                "superseded_action_ids": merged["superseded_action_ids"],
+                "merged_source_ids": merged["source_ids"],
+                "rule": f"{winner['action']}_compatible_overlap",
+                "overlap_metric": 1.0,
+                "effective_overlap_tolerance_m": overlap_tolerance,
+            }
+        )
+    return canonical, records
+
+
+def _actions_overlap_compatibly(
+    first: dict[str, Any],
+    second: dict[str, Any],
+    tolerance: float,
+) -> bool:
+    if first.get("action") != second.get("action"):
+        return False
+    if first.get("action") not in {
+        "create_wall",
+        "create_floor",
+        "create_ceiling",
+        "create_wall_opening",
+        "create_column",
+        "create_beam",
+    }:
+        return False
+    first_parameters = first.get("parameters", {})
+    second_parameters = second.get("parameters", {})
+    if (
+        first_parameters.get("category") != second_parameters.get("category")
+        or first_parameters.get("host_key") != second_parameters.get("host_key")
+        or first_parameters.get("revit", {}).get("level")
+        != second_parameters.get("revit", {}).get("level")
+        or first_parameters.get("revit", {}).get("target_type")
+        != second_parameters.get("revit", {}).get("target_type")
+    ):
+        return False
+    if first["action"] == "create_wall":
+        if (
+            first_parameters.get("required_for_closure")
+            != second_parameters.get("required_for_closure")
+            or first_parameters.get("rule_status")
+            != second_parameters.get("rule_status")
+        ):
+            return False
+        return _lines_overlap(first, second, tolerance)
+    if first["action"] in {"create_floor", "create_ceiling"}:
+        first_geometry = first_parameters.get("geometry_for_revit", {})
+        second_geometry = second_parameters.get("geometry_for_revit", {})
+        if abs(
+            float(first_geometry.get("elevation_m", 0))
+            - float(second_geometry.get("elevation_m", 0))
+        ) > tolerance:
+            return False
+        a = _profile_bounds(first_geometry)
+        b = _profile_bounds(second_geometry)
+        return _horizontal_overlap_area(a, b) > tolerance * tolerance
+    if first["action"] == "create_wall_opening":
+        first_opening = first_parameters.get("opening", {})
+        second_opening = second_parameters.get("opening", {})
+        if first_opening.get("kind") != second_opening.get("kind"):
+            return False
+        a = _opening_interval(first)
+        b = _opening_interval(second)
+        return min(a[1], b[1]) - max(a[0], b[0]) > tolerance
+    if first["action"] == "create_column":
+        a = _geometry_bounds(first_parameters.get("geometry_for_revit", {}))
+        b = _geometry_bounds(second_parameters.get("geometry_for_revit", {}))
+        return (
+            _rounded_sections_match(first_parameters, second_parameters)
+            and
+            _horizontal_overlap_area(a, b) > tolerance * tolerance
+            and _vertical_overlap_ratio(a, b) > 0
+        )
+    if not _rounded_sections_match(first_parameters, second_parameters):
+        return False
+    return _lines_overlap(first, second, tolerance)
+
+
+def _lines_overlap(
+    first: dict[str, Any],
+    second: dict[str, Any],
+    tolerance: float,
+) -> bool:
+    first_parameters = first.get("parameters", {})
+    second_parameters = second.get("parameters", {})
+    first_line = first_parameters.get("geometry_for_revit", {}).get("centerline", [])
+    second_line = second_parameters.get("geometry_for_revit", {}).get("centerline", [])
+    if len(first_line) != 2 or len(second_line) != 2:
+        return False
+    first_x = abs(first_line[1][0] - first_line[0][0]) >= abs(
+        first_line[1][1] - first_line[0][1]
+    )
+    second_x = abs(second_line[1][0] - second_line[0][0]) >= abs(
+        second_line[1][1] - second_line[0][1]
+    )
+    if first_x != second_x:
+        return False
+    axis = 0 if first_x else 1
+    cross = 1 - axis
+    if abs(first_line[0][cross] - second_line[0][cross]) > tolerance:
+        return False
+    a = sorted((first_line[0][axis], first_line[1][axis]))
+    b = sorted((second_line[0][axis], second_line[1][axis]))
+    return min(a[1], b[1]) - max(a[0], b[0]) > tolerance
+
+
+def _rounded_sections_match(
+    first_parameters: dict[str, Any],
+    second_parameters: dict[str, Any],
+) -> bool:
+    first = first_parameters.get("geometry_for_revit", {}).get(
+        "rounded_section_m"
+    )
+    second = second_parameters.get("geometry_for_revit", {}).get(
+        "rounded_section_m"
+    )
+    return first == second
+
+
+def _profile_bounds(geometry: dict[str, Any]) -> Bounds:
+    raw = geometry.get("profile_bounds")
+    if not isinstance(raw, dict):
+        raise TopologyValidationError("Surface profile bounds are required.")
+    return _bounds_from_payload(raw)
+
+
+def _merge_action_geometry(
+    merged: dict[str, Any],
+    members: list[dict[str, Any]],
+) -> None:
+    action = merged["action"]
+    geometry = merged["parameters"].get("geometry_for_revit", {})
+    member_geometry = [
+        item["parameters"].get("geometry_for_revit", {}) for item in members
+    ]
+    if action in {"create_wall", "create_beam"}:
+        lines = [item.get("centerline", []) for item in member_geometry]
+        valid_lines = [line for line in lines if len(line) == 2]
+        if valid_lines:
+            horizontal_x = abs(valid_lines[0][1][0] - valid_lines[0][0][0]) >= abs(
+                valid_lines[0][1][1] - valid_lines[0][0][1]
+            )
+            axis = 0 if horizontal_x else 1
+            points = [point for line in valid_lines for point in line]
+            start = min(points, key=lambda point: point[axis])
+            end = max(points, key=lambda point: point[axis])
+            geometry["centerline"] = [start, end]
+            if action == "create_beam":
+                geometry["length_m"] = abs(end[axis] - start[axis])
+    elif action in {"create_floor", "create_ceiling"}:
+        bounds = _bounds_envelope(_profile_bounds(item) for item in member_geometry)
+        geometry["profile_bounds"] = {
+            "min": list(bounds.minimum),
+            "max": list(bounds.maximum),
+        }
+    elif action == "create_column":
+        bounds = _bounds_envelope(_geometry_bounds(item) for item in member_geometry)
+        geometry["footprint_bounds"] = {
+            "min": list(bounds.minimum),
+            "max": list(bounds.maximum),
+        }
+        geometry["center"] = list(bounds.center)
+        geometry["base_elevation_m"] = bounds.minimum[2]
+        geometry["top_elevation_m"] = bounds.maximum[2]
+        geometry["height_m"] = bounds.height
+
+
+def _geometry_bounds(geometry: dict[str, Any]) -> Bounds:
+    raw = geometry.get("footprint_bounds")
+    if not isinstance(raw, dict):
+        raise TopologyValidationError("Column footprint bounds are required.")
+    return _bounds_from_payload(raw)
+
+
+def _bounds_from_payload(raw: dict[str, Any]) -> Bounds:
+    minimum = raw.get("min")
+    maximum = raw.get("max")
+    if (
+        not isinstance(minimum, list)
+        or not isinstance(maximum, list)
+        or len(minimum) != 3
+        or len(maximum) != 3
+    ):
+        raise TopologyValidationError("Bounds require min/max XYZ values.")
+    values = [float(value) for value in [*minimum, *maximum]]
+    if any(not math.isfinite(value) for value in values):
+        raise TopologyValidationError("Bounds values must be finite.")
+    return Bounds(tuple(values[:3]), tuple(values[3:]))
+
+
+def _opening_interval(action: dict[str, Any]) -> tuple[float, float]:
+    corners = action["parameters"]["opening"].get("corner_points", [])
+    if len(corners) != 2:
+        raise TopologyValidationError("Opening requires two corner points.")
+    first, second = corners
+    if abs(second[0] - first[0]) >= abs(second[1] - first[1]):
+        values = (float(first[0]), float(second[0]))
+    else:
+        values = (float(first[1]), float(second[1]))
+    return min(values), max(values)
+
+
+def _horizontal_overlap_area(first: Bounds, second: Bounds) -> float:
+    width = max(
+        0.0,
+        min(first.maximum[0], second.maximum[0]) -
+        max(first.minimum[0], second.minimum[0]),
+    )
+    depth = max(
+        0.0,
+        min(first.maximum[1], second.maximum[1]) -
+        max(first.minimum[1], second.minimum[1]),
+    )
+    return width * depth
+
+
+def _canonical_coordinate_status(
+    raw_status: Any,
+    review_handoff: dict[str, Any],
+    project_context: dict[str, Any] | None,
+) -> dict[str, Any]:
+    candidates = [
+        raw_status,
+        review_handoff.get("coordinate_status"),
+        (project_context or {}).get("coordinates"),
+    ]
+    source = next((item for item in candidates if isinstance(item, dict)), {})
+    matrix = source.get("local_to_project")
+    if matrix == "identity":
+        matrix = _identity_matrix()
+    if not isinstance(matrix, list):
+        matrix = _identity_matrix()
+    matrix = [float(value) for value in matrix]
+    _validate_transform_matrix(matrix)
+    legacy_source = source.get("source")
+    allow_demo = bool(source.get("allow_local_placement_for_demo", False))
+    configured = legacy_source not in {None, "", "project_transform_pending"}
+    status = source.get("status")
+    if not status:
+        if matrix == _identity_matrix() and configured:
+            status = "identity"
+        elif configured:
+            status = "configured"
+        elif allow_demo:
+            status = "demo-local-placement"
+        else:
+            status = "missing"
+    canonical = ",".join(format(value, ".17g") for value in matrix)
+    return {
+        "status": status,
+        "source_kind": source.get("source_kind", "matrix"),
+        "source_metadata": source.get("source_metadata", legacy_source),
+        "local_to_project": matrix,
+        "matrix_identity": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "allow_local_placement_for_demo": allow_demo,
+    }
+
+
+def _identity_matrix() -> list[float]:
+    return [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]
+
+
+def _validate_transform_matrix(matrix: list[float]) -> None:
+    if len(matrix) != 16 or any(not math.isfinite(value) for value in matrix):
+        raise TopologyValidationError(
+            "local_to_project must contain 16 finite values."
+        )
+    if any(abs(matrix[index]) > 1e-9 for index in (12, 13, 14)) or abs(
+        matrix[15] - 1.0
+    ) > 1e-9:
+        raise TopologyValidationError("local_to_project must be affine.")
+    determinant = (
+        matrix[0] * (matrix[5] * matrix[10] - matrix[6] * matrix[9])
+        - matrix[1] * (matrix[4] * matrix[10] - matrix[6] * matrix[8])
+        + matrix[2] * (matrix[4] * matrix[9] - matrix[5] * matrix[8])
+    )
+    if abs(determinant) <= 1e-9:
+        raise TopologyValidationError("local_to_project must be invertible.")
+
+
+def _group_opening_observations(
+    observations: list[dict[str, Any]],
+    wall_hosts: dict[str, dict[str, Any]],
+    maximum_gap: float,
+) -> list[list[dict[str, Any]]]:
+    grouped: list[list[dict[str, Any]]] = []
+    for key in sorted({(item["host_key"], item["kind"]) for item in observations}):
+        host_key, kind = key
+        line = wall_hosts[host_key]["parameters"]["geometry_for_revit"]["centerline"]
+        horizontal = abs(line[1][0] - line[0][0]) >= abs(line[1][1] - line[0][1])
+        ordered = sorted(
+            (
+                (
+                    item["bounds"].minimum[0 if horizontal else 1],
+                    item["bounds"].maximum[0 if horizontal else 1],
+                    item,
+                )
+                for item in observations
+                if item["host_key"] == host_key and item["kind"] == kind
+            ),
+            key=lambda item: (item[0], item[1]),
+        )
+        current: list[dict[str, Any]] = []
+        current_end = -math.inf
+        for start, end, item in ordered:
+            if current and start - current_end > maximum_gap:
+                grouped.append(current)
+                current = []
+            current.append(item)
+            current_end = max(current_end, end)
+        if current:
+            grouped.append(current)
+    return grouped
+
+
+def _bounds_envelope(bounds: Iterable[Bounds]) -> Bounds:
+    values = list(bounds)
+    return Bounds(
+        tuple(min(item.minimum[index] for item in values) for index in range(3)),
+        tuple(max(item.maximum[index] for item in values) for index in range(3)),
+    )
+
+
+def _opening_review_item(
+    candidate: dict[str, Any],
+    opening_kind: str,
+    reason: str,
+) -> dict[str, Any]:
+    return {
+        "action_id": f"review_opening_{_safe_id(candidate)}",
+        "item_kind": "opening",
+        "reason": f"{opening_kind.title()} candidate is review-only: {reason}",
+        "source_ids": _candidate_sources(candidate),
+        "confidence": float(candidate.get("confidence", 0.0)),
+        "provenance": (
+            "projected_open_leaf"
+            if opening_kind == "door"
+            else "window_occlusion"
+        ),
+        "host_key": None,
+        "approval": {"required": False, "state": "review_only"},
+    }
+
+
+def _surface_action(
+    candidate: dict[str, Any],
+    action_name: str,
+    elevation: float,
+    level: str,
+    level_elevation: float,
+    footprint: dict[str, float],
+) -> dict[str, Any]:
+    action_id = f"shell_{action_name.removeprefix('create_')}"
+    default_type = "Generic Floor" if action_name == "create_floor" else "Generic Ceiling"
+    return {
+        "action_id": action_id,
+        "action": action_name,
+        "source_ids": _candidate_sources(candidate),
+        "confidence": float(candidate.get("confidence", 0.0)),
+        "reason": "Dominant horizontal surface selected for room shell.",
+        "parameters": {
+            "candidate_id": _safe_id(candidate),
+            "category": "Floor" if action_name == "create_floor" else "Ceiling",
+            "rule_status": "normalized_shell_surface",
+            "provenance": "observed",
+            "approval": {"required": False, "state": "approved"},
+            "revit": {
+                "target_category": "Floors" if action_name == "create_floor" else "Ceilings",
+                "target_type": _candidate_revit(candidate).get("target_type") or default_type,
+                "level": level,
+                "base_offset_m": elevation - level_elevation,
+            },
+            "geometry_for_revit": {
+                "kind": "normalized_horizontal_profile",
+                "profile_bounds": {
+                    "min": [
+                        footprint["min_x"],
+                        footprint["min_y"],
+                        elevation,
+                    ],
+                    "max": [
+                        footprint["max_x"],
+                        footprint["max_y"],
+                        elevation,
+                    ],
+                },
+                "elevation_m": elevation,
+            },
+            "projection": {"mode": "project_profile_to_horizontal_plane"},
+        },
+    }
+
+
+def _shared_footprint(floor: Bounds, ceiling: Bounds) -> dict[str, float]:
+    min_x = max(floor.minimum[0], ceiling.minimum[0])
+    min_y = max(floor.minimum[1], ceiling.minimum[1])
+    max_x = min(floor.maximum[0], ceiling.maximum[0])
+    max_y = min(floor.maximum[1], ceiling.maximum[1])
+    if max_x <= min_x or max_y <= min_y:
+        raise TopologyValidationError(
+            "Dominant floor and ceiling do not share a valid footprint."
+        )
+    return {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y}
+
+
+def _side_definitions(
+    footprint: dict[str, float],
+    base: float,
+) -> dict[str, list[list[float]]]:
+    x0, y0 = footprint["min_x"], footprint["min_y"]
+    x1, y1 = footprint["max_x"], footprint["max_y"]
+    return {
+        "south": [[x0, y0, base], [x1, y0, base]],
+        "east": [[x1, y0, base], [x1, y1, base]],
+        "north": [[x1, y1, base], [x0, y1, base]],
+        "west": [[x0, y1, base], [x0, y0, base]],
+    }
+
+
+def _assign_side(
+    bounds: Bounds,
+    sides: dict[str, list[list[float]]],
+    tolerance: float,
+) -> str | None:
+    center = bounds.center
+    horizontal = bounds.width >= bounds.depth
+    candidates = ["south", "north"] if horizontal else ["east", "west"]
+    distances = {
+        name: _point_line_distance_xy(center, sides[name])
+        for name in candidates
+    }
+    side = min(distances, key=distances.get)
+    return side if distances[side] <= max(tolerance, min(bounds.width, bounds.depth)) else None
+
+
+def _wall_provenance(
+    candidates: list[dict[str, Any]],
+    line: list[list[float]],
+) -> str:
+    spans = []
+    for candidate in candidates:
+        bounds = _candidate_bounds(candidate)
+        spans.append(max(bounds.width, bounds.depth))
+    target = math.dist(line[0][:2], line[1][:2])
+    return "extended" if sum(spans) + 1e-9 < target else "normalized"
+
+
+def _is_partial_height_partition(candidate: dict[str, Any]) -> bool:
+    rule_status = str(candidate.get("rule_status", "")).lower()
+    evidence = candidate.get("evidence", {})
+    return (
+        "partial_height_partition" in rule_status
+        or (
+            isinstance(evidence, dict)
+            and evidence.get("partial_height_partition") is True
+        )
+    )
+
+
+def _partial_partition_review_items(
+    candidates: Iterable[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "action_id": f"review_partition_{_safe_id(candidate)}",
+            "item_kind": "partial_height_partition",
+            "reason": (
+                "Explicit partial-height partition preserved as evidence and "
+                "excluded from full-height shell promotion."
+            ),
+            "source_ids": _candidate_sources(candidate),
+            "confidence": float(candidate.get("confidence", 0.0)),
+            "provenance": "observed_partial_partition",
+            "host_key": None,
+            "approval": {"required": False, "state": "review_only"},
+        }
+        for candidate in candidates
+        if _is_partial_height_partition(candidate)
+    ]
+
+
+def _nearest_host(
+    bounds: Bounds,
+    wall_hosts: dict[str, dict[str, Any]],
+    maximum_distance: float,
+) -> str:
+    distances = {
+        key: _bounds_to_host_distance(
+            bounds,
+            action["parameters"]["geometry_for_revit"]["centerline"],
+        )
+        for key, action in wall_hosts.items()
+    }
+    ordered = sorted(distances.items(), key=lambda item: (item[1], item[0]))
+    host_key, distance = ordered[0]
+    if distance > maximum_distance:
+        raise TopologyValidationError(
+            "Opening observation is not close enough to a completed host wall."
+        )
+    if len(ordered) > 1 and abs(ordered[1][1] - distance) <= 1e-6:
+        raise TopologyValidationError(
+            "Opening observation has an ambiguous host wall."
+        )
+    return host_key
+
+
+def _bounds_to_host_distance(
+    bounds: Bounds,
+    line: list[list[float]],
+) -> float:
+    p0, p1 = line
+    horizontal = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
+    if horizontal:
+        coordinate = p0[1]
+        if bounds.minimum[1] <= coordinate <= bounds.maximum[1]:
+            return 0.0
+        return min(
+            abs(bounds.minimum[1] - coordinate),
+            abs(bounds.maximum[1] - coordinate),
+        )
+    coordinate = p0[0]
+    if bounds.minimum[0] <= coordinate <= bounds.maximum[0]:
+        return 0.0
+    return min(
+        abs(bounds.minimum[0] - coordinate),
+        abs(bounds.maximum[0] - coordinate),
+    )
+
+
+def _opening_rectangle(
+    bounds: Bounds,
+    *,
+    line: list[list[float]],
+    kind: str,
+    base: float,
+    top: float,
+    corner_clearance: float,
+) -> dict[str, Any]:
+    p0, p1 = line
+    horizontal = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
+    wall_start = min(p0[0], p1[0]) if horizontal else min(p0[1], p1[1])
+    wall_end = max(p0[0], p1[0]) if horizontal else max(p0[1], p1[1])
+    observed_center = bounds.center[0] if horizontal else bounds.center[1]
+    observed_width = (
+        max(bounds.width, bounds.depth)
+        if kind == "door"
+        else (bounds.width if horizontal else bounds.depth)
+    )
+    width = min(2.4, observed_width)
+    lower = max(wall_start + corner_clearance, observed_center - width / 2)
+    upper = min(wall_end - corner_clearance, observed_center + width / 2)
+    if upper <= lower:
+        raise TopologyValidationError("Opening cannot fit inside its host wall.")
+    width = upper - lower
+    sill = 0.0 if kind == "door" else max(0.3, bounds.minimum[2] - base)
+    height = min(
+        top - base - sill,
+        max(1.0, bounds.height),
+    )
+    if height <= 0:
+        raise TopologyValidationError("Opening height is invalid.")
+    if horizontal:
+        y = p0[1]
+        corners = [[lower, y, base + sill], [upper, y, base + sill + height]]
+    else:
+        x = p0[0]
+        corners = [[x, lower, base + sill], [x, upper, base + sill + height]]
+    return {
+        "kind": kind,
+        "center_parameter": (
+            ((lower + upper) / 2 - wall_start) / (wall_end - wall_start)
+        ),
+        "width_m": width,
+        "height_m": height,
+        "base_or_sill_m": sill,
+        "corner_points": corners,
+        "realization": "hosted_family_or_explicit_opening",
+    }
+
+
+def _validate_opening_observation(
+    bounds: Bounds,
+    *,
+    line: list[list[float]],
+    kind: str,
+) -> None:
+    p0, p1 = line
+    horizontal = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
+    observed_width = (
+        max(bounds.width, bounds.depth)
+        if kind == "door"
+        else (bounds.width if horizontal else bounds.depth)
+    )
+    minimum_width = 0.60 if kind == "door" else 0.35
+    minimum_height = 1.80 if kind == "door" else 0.35
+    if observed_width < minimum_width:
+        raise TopologyValidationError(
+            f"{kind.title()} observation is too narrow to support an opening."
+        )
+    if bounds.height < minimum_height:
+        raise TopologyValidationError(
+            f"{kind.title()} observation is too short to support an opening."
+        )
+
+
+def _opening_evidence_bounds(
+    candidate: dict[str, Any],
+    observed_bounds: Bounds,
+    kind: str,
+) -> Bounds:
+    evidence = candidate.get("evidence", {})
+    if kind == "door" and isinstance(evidence, dict):
+        host_gap = evidence.get("host_gap_bounds")
+        if isinstance(host_gap, dict):
+            minimum = _point(host_gap.get("min"), "door host-gap minimum")
+            maximum = _point(host_gap.get("max"), "door host-gap maximum")
+            if any(maximum[index] <= minimum[index] for index in range(2)):
+                raise TopologyValidationError(
+                    "Door host-gap bounds are degenerate."
+                )
+            return Bounds(minimum, maximum)
+    return observed_bounds
+
+
+def _validate_opening_overlaps(actions: list[dict[str, Any]], tolerance: float) -> None:
+    overlapping = _overlapping_opening_ids(actions, tolerance)
+    if overlapping:
+        ordered = sorted(overlapping)
+        raise TopologyValidationError(
+            f"Openings '{ordered[0]}' and '{ordered[1]}' overlap."
+        )
+
+
+def _overlapping_opening_ids(
+    actions: list[dict[str, Any]],
+    tolerance: float,
+) -> set[str]:
+    intervals: dict[str, list[tuple[float, float, str]]] = {}
+    for action in actions:
+        if action["action"] != "create_wall_opening":
+            continue
+        opening = action["parameters"]["opening"]
+        corners = opening["corner_points"]
+        first = corners[0]
+        second = corners[1]
+        horizontal = abs(second[0] - first[0]) >= abs(second[1] - first[1])
+        lower = min(first[0], second[0]) if horizontal else min(first[1], second[1])
+        upper = max(first[0], second[0]) if horizontal else max(first[1], second[1])
+        intervals.setdefault(action["parameters"]["host_key"], []).append(
+            (lower, upper, action["action_id"])
+        )
+    overlapping: set[str] = set()
+    for host_intervals in intervals.values():
+        ordered = sorted(host_intervals)
+        for first, second in zip(ordered, ordered[1:]):
+            if second[0] < first[1] - tolerance:
+                overlapping.update((first[2], second[2]))
+    return overlapping
+
+
+def _overlapping_opening_losers(
+    actions: list[dict[str, Any]],
+    tolerance: float,
+) -> dict[str, str]:
+    openings = [
+        action
+        for action in actions
+        if action.get("action") == "create_wall_opening"
+    ]
+    adjacency: dict[str, set[str]] = {
+        action["action_id"]: set() for action in openings
+    }
+    by_id = {action["action_id"]: action for action in openings}
+    intervals: dict[str, list[tuple[float, float, str]]] = {}
+    for action in openings:
+        first, second = action["parameters"]["opening"]["corner_points"]
+        horizontal = abs(first[0] - second[0]) >= abs(first[1] - second[1])
+        lower = min(first[0], second[0]) if horizontal else min(first[1], second[1])
+        upper = max(first[0], second[0]) if horizontal else max(first[1], second[1])
+        intervals.setdefault(action["parameters"]["host_key"], []).append(
+            (lower, upper, action["action_id"])
+        )
+    for host_intervals in intervals.values():
+        ordered = sorted(host_intervals)
+        for index, first in enumerate(ordered):
+            for second in ordered[index + 1 :]:
+                if second[0] >= first[1] - tolerance:
+                    break
+                adjacency[first[2]].add(second[2])
+                adjacency[second[2]].add(first[2])
+
+    losers: dict[str, str] = {}
+    visited: set[str] = set()
+    for action_id in sorted(adjacency):
+        if action_id in visited or not adjacency[action_id]:
+            continue
+        component: set[str] = set()
+        pending = [action_id]
+        while pending:
+            current = pending.pop()
+            if current in component:
+                continue
+            component.add(current)
+            pending.extend(adjacency[current] - component)
+        visited.update(component)
+        winner = min(
+            component,
+            key=lambda item_id: (
+                -float(by_id[item_id].get("confidence", 0.0)),
+                item_id,
+            ),
+        )
+        for loser in component - {winner}:
+            losers[loser] = winner
+    return losers
+
+
+def _footprint_payload(footprint: dict[str, float]) -> dict[str, Any]:
+    x0, y0 = footprint["min_x"], footprint["min_y"]
+    x1, y1 = footprint["max_x"], footprint["max_y"]
+    return {
+        "footprint_id": "room_footprint",
+        "kind": "orthogonal_four_sided",
+        "corners": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+        "sides": ["south", "east", "north", "west"],
+        "closure_gap_m": 0.0,
+        "orthogonality_error_deg": 0.0,
+        "status": "valid",
+    }
+
+
+def _validate_surface_orientation(
+    candidate: dict[str, Any],
+    tolerance_deg: float,
+    surface_name: str,
+) -> None:
+    evidence = candidate.get("evidence", {})
+    geometry = candidate.get("geometry_for_revit", {})
+    value = None
+    if isinstance(evidence, dict):
+        value = evidence.get("orientation_deg")
+    if value is None and isinstance(geometry, dict):
+        value = geometry.get("orientation_deg")
+    if value is None:
+        return
+    if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        raise TopologyValidationError(
+            f"Dominant {surface_name} orientation is invalid."
+        )
+    normalized = abs(float(value)) % 90.0
+    error = min(normalized, 90.0 - normalized)
+    if error > tolerance_deg:
+        raise TopologyValidationError(
+            f"Dominant {surface_name} is outside the orthogonality tolerance."
+        )
+
+
+def _validate_shell_topology(
+    wall_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> None:
+    by_host: dict[str, list[list[float]]] = {}
+    for action in wall_actions:
+        host_key = action["parameters"].get("host_key")
+        line = action["parameters"]["geometry_for_revit"].get("centerline")
+        if not isinstance(host_key, str) or not host_key:
+            raise TopologyValidationError("Every shell wall needs a host key.")
+        if host_key in by_host:
+            raise TopologyValidationError(
+                f"Duplicate shell side '{host_key}'."
+            )
+        if (
+            not isinstance(line, list)
+            or len(line) != 2
+            or any(not isinstance(point, list) or len(point) != 3 for point in line)
+        ):
+            raise TopologyValidationError(
+                f"Shell side '{host_key}' has invalid centerline geometry."
+            )
+        length = math.dist(line[0][:2], line[1][:2])
+        if length < tolerances["minimum_wall_span_m"]:
+            raise TopologyValidationError(
+                f"Shell side '{host_key}' is shorter than the minimum wall span."
+            )
+        angle = abs(
+            math.degrees(
+                math.atan2(
+                    line[1][1] - line[0][1],
+                    line[1][0] - line[0][0],
+                )
+            )
+        ) % 90.0
+        axis_error = min(angle, 90.0 - angle)
+        if axis_error > tolerances["orthogonality_deg"]:
+            raise TopologyValidationError(
+                f"Shell side '{host_key}' is non-orthogonal."
+            )
+        by_host[host_key] = line
+
+    expected = ["wall:south", "wall:east", "wall:north", "wall:west"]
+    if set(by_host) != set(expected):
+        raise TopologyValidationError(
+            "Shell must contain exactly one south, east, north, and west side."
+        )
+    for current, following in zip(expected, expected[1:] + expected[:1]):
+        gap = math.dist(
+            by_host[current][1][:2],
+            by_host[following][0][:2],
+        )
+        if gap > tolerances["closure_m"]:
+            raise TopologyValidationError(
+                f"Shell corner gap between '{current}' and '{following}' "
+                f"exceeds closure tolerance."
+            )
+    if _segments_cross(
+        by_host["wall:south"],
+        by_host["wall:north"],
+    ) or _segments_cross(
+        by_host["wall:east"],
+        by_host["wall:west"],
+    ):
+        raise TopologyValidationError("Non-adjacent shell sides cross.")
+
+
+def _segments_cross(
+    first: list[list[float]],
+    second: list[list[float]],
+) -> bool:
+    def orientation(a: list[float], b: list[float], c: list[float]) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (
+            b[1] - a[1]
+        ) * (c[0] - a[0])
+
+    o1 = orientation(first[0], first[1], second[0])
+    o2 = orientation(first[0], first[1], second[1])
+    o3 = orientation(second[0], second[1], first[0])
+    o4 = orientation(second[0], second[1], first[1])
+    return o1 * o2 < 0 and o3 * o4 < 0
+
+
+def _select_dominant(
+    candidates: list[dict[str, Any]],
+    *,
+    ambiguity_tolerance: float | None = None,
+    surface_name: str = "surface",
+) -> dict[str, Any]:
+    ordered = sorted(
+        candidates,
+        key=lambda item: (
+            _candidate_bounds(item).width * _candidate_bounds(item).depth,
+            float(item.get("confidence", 0.0)),
+        ),
+        reverse=True,
+    )
+    selected = ordered[0]
+    if len(ordered) > 1 and ambiguity_tolerance is not None:
+        selected_bounds = _candidate_bounds(selected)
+        second_bounds = _candidate_bounds(ordered[1])
+        selected_area = selected_bounds.width * selected_bounds.depth
+        second_area = second_bounds.width * second_bounds.depth
+        elevation_gap = abs(
+            _candidate_elevation(selected, selected_bounds.minimum[2])
+            - _candidate_elevation(ordered[1], second_bounds.minimum[2])
+        )
+        if (
+            second_area >= selected_area * 0.9
+            and (
+                elevation_gap > ambiguity_tolerance
+                or _bounds_iou_xy(selected_bounds, second_bounds) < 0.8
+            )
+        ):
+            raise TopologyValidationError(
+                f"Competing dominant {surface_name} candidates are ambiguous."
+            )
+    return selected
+
+
+def _bounds_iou_xy(first: Bounds, second: Bounds) -> float:
+    overlap_x = max(
+        0.0,
+        min(first.maximum[0], second.maximum[0])
+        - max(first.minimum[0], second.minimum[0]),
+    )
+    overlap_y = max(
+        0.0,
+        min(first.maximum[1], second.maximum[1])
+        - max(first.minimum[1], second.minimum[1]),
+    )
+    intersection = overlap_x * overlap_y
+    first_area = first.width * first.depth
+    second_area = second.width * second.depth
+    union = first_area + second_area - intersection
+    return intersection / union if union > 0 else 0.0
+
+
+def _candidates_by_category(
+    candidates: Iterable[dict[str, Any]],
+    category: str,
+) -> list[dict[str, Any]]:
+    return [
+        candidate
+        for candidate in candidates
+        if str(candidate.get("category", "")).lower() == category.lower()
+    ]
+
+
+def _candidate_sources(candidate: dict[str, Any]) -> list[str]:
+    raw = candidate.get("source_ids")
+    if isinstance(raw, list):
+        return [str(item) for item in raw if str(item).strip()]
+    identifier = candidate.get("id")
+    return [str(identifier)] if identifier else []
+
+
+def _candidate_bounds(candidate: dict[str, Any]) -> Bounds:
+    evidence = candidate.get("evidence", {})
+    raw = evidence.get("source_bounds") if isinstance(evidence, dict) else None
+    geometry = candidate.get("geometry_for_revit", {})
+    if not isinstance(raw, dict) and isinstance(geometry, dict):
+        raw = geometry.get("profile_bounds")
+    if not isinstance(raw, dict) and isinstance(geometry, dict):
+        raw = geometry.get("bounds")
+    if not isinstance(raw, dict):
+        raw = _bounds_from_centerline(geometry)
+    if not isinstance(raw, dict):
+        raise TopologyValidationError(
+            f"Candidate '{_safe_id(candidate)}' has no usable bounds."
+        )
+    minimum = _point(raw.get("min"), "minimum")
+    maximum = _point(raw.get("max"), "maximum")
+    if any(maximum[index] <= minimum[index] for index in range(2)):
+        raise TopologyValidationError(
+            f"Candidate '{_safe_id(candidate)}' has degenerate XY bounds."
+        )
+    return Bounds(minimum, maximum)
+
+
+def _bounds_from_centerline(geometry: Any) -> dict[str, list[float]] | None:
+    if not isinstance(geometry, dict):
+        return None
+    centerline = geometry.get("centerline")
+    if not isinstance(centerline, list) or len(centerline) != 2:
+        return None
+    p0 = _point(centerline[0], "centerline")
+    p1 = _point(centerline[1], "centerline")
+    thickness = float(geometry.get("thickness_m", 0.2))
+    height = float(geometry.get("height_m", 1.0))
+    return {
+        "min": [
+            min(p0[0], p1[0]) - thickness / 2,
+            min(p0[1], p1[1]) - thickness / 2,
+            min(p0[2], p1[2]),
+        ],
+        "max": [
+            max(p0[0], p1[0]) + thickness / 2,
+            max(p0[1], p1[1]) + thickness / 2,
+            min(p0[2], p1[2]) + height,
+        ],
+    }
+
+
+def _point(value: Any, name: str) -> tuple[float, float, float]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 3
+        or any(
+            not isinstance(item, (int, float))
+            or isinstance(item, bool)
+            or not math.isfinite(float(item))
+            for item in value
+        )
+    ):
+        raise TopologyValidationError(f"Invalid {name} XYZ point.")
+    return tuple(float(item) for item in value)
+
+
+def _candidate_elevation(candidate: dict[str, Any], fallback: float) -> float:
+    geometry = candidate.get("geometry_for_revit", {})
+    value = geometry.get("elevation_m") if isinstance(geometry, dict) else None
+    return float(value) if isinstance(value, (int, float)) else fallback
+
+
+def _candidate_revit(candidate: dict[str, Any]) -> dict[str, Any]:
+    value = candidate.get("revit", {})
+    return value if isinstance(value, dict) else {}
+
+
+def _resolve_level_elevation(
+    review_handoff: dict[str, Any],
+    project_context: dict[str, Any] | None,
+    level_name: str,
+) -> float:
+    for context in (project_context, review_handoff.get("project_context")):
+        if not isinstance(context, dict):
+            continue
+        levels = context.get("levels", [])
+        if not isinstance(levels, list):
+            continue
+        for level in levels:
+            if (
+                isinstance(level, dict)
+                and str(level.get("name", "")).lower() == level_name.lower()
+                and isinstance(level.get("elevation_m"), (int, float))
+            ):
+                return float(level["elevation_m"])
+    return 0.0
+
+
+def _candidate_observed_geometry(candidate: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "candidate_id": _safe_id(candidate),
+        "source_ids": _candidate_sources(candidate),
+        "bounds": {
+            "min": list(_candidate_bounds(candidate).minimum),
+            "max": list(_candidate_bounds(candidate).maximum),
+        },
+        "geometry_for_revit": candidate.get("geometry_for_revit", {}),
+    }
+
+
+def _wall_thickness(candidates: list[dict[str, Any]]) -> float:
+    values = []
+    for candidate in candidates:
+        geometry = candidate.get("geometry_for_revit", {})
+        value = geometry.get("thickness_m") if isinstance(geometry, dict) else None
+        if isinstance(value, (int, float)) and value > 0:
+            values.append(float(value))
+    return min(values) if values else 0.2
+
+
+def _first_target_type(
+    candidates: list[dict[str, Any]],
+    fallback: str,
+) -> str:
+    for candidate in candidates:
+        value = _candidate_revit(candidate).get("target_type")
+        if isinstance(value, str) and value.strip():
+            return value
+    return fallback
+
+
+def _safe_id(candidate: dict[str, Any]) -> str:
+    value = str(candidate.get("id") or _candidate_sources(candidate)[0])
+    return "".join(character if character.isalnum() else "_" for character in value)
+
+
+def _point_line_distance_xy(
+    point: tuple[float, float, float],
+    line: list[list[float]],
+) -> float:
+    x, y = point[0], point[1]
+    x0, y0 = line[0][0], line[0][1]
+    x1, y1 = line[1][0], line[1][1]
+    dx, dy = x1 - x0, y1 - y0
+    length_squared = dx * dx + dy * dy
+    if length_squared == 0:
+        return math.hypot(x - x0, y - y0)
+    parameter = max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / length_squared))
+    return math.hypot(x - (x0 + parameter * dx), y - (y0 + parameter * dy))
+
+
+def _read_bytes(path: Path, label: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError as exc:
+        raise TopologyValidationError(f"{label} not found: {path}") from exc
+
+
+def _load_object(data: bytes, path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise TopologyValidationError(f"Invalid JSON in {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise TopologyValidationError(f"JSON root must be an object: {path}")
+    return value
+
+
+def _room_id(path: str) -> str:
+    name = Path(path).name
+    suffix = "_ai_revit_action_plan.json"
+    return name[: -len(suffix)] if name.endswith(suffix) else Path(name).stem
+
+
+def _default_output(action_plan_path: Path) -> Path:
+    suffix = "_ai_revit_action_plan.json"
+    if action_plan_path.name.endswith(suffix):
+        return action_plan_path.with_name(
+            action_plan_path.name[: -len(suffix)]
+            + "_normalized_room_shell_plan.json"
+        )
+    return action_plan_path.with_name(
+        action_plan_path.stem + "_normalized_room_shell_plan.json"
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--action-plan", required=True, type=Path)
+    parser.add_argument("--review-handoff", required=True, type=Path)
+    parser.add_argument("--project-context", type=Path)
+    parser.add_argument("--output", type=Path)
+    for key in DEFAULT_TOLERANCES:
+        parser.add_argument("--" + key.replace("_", "-"), type=float)
+    args = parser.parse_args()
+    overrides = {
+        key: getattr(args, key)
+        for key in DEFAULT_TOLERANCES
+    }
+    try:
+        output = write_normalized_plan(
+            args.action_plan,
+            args.review_handoff,
+            output_path=args.output,
+            project_context_path=args.project_context,
+            overrides=overrides,
+        )
+    except TopologyValidationError as exc:
+        parser.error(str(exc))
+    print(output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -44,6 +44,59 @@ namespace ScanToBIMStudio.Tests
                 RevitTypeAliasPolicy.IsDefaultAlias(action, type));
         }
 
+        [Fact]
+        public void ValidateTopology_AcceptsDependentOpeningAndFamily()
+        {
+            IReadOnlyList<string> errors =
+                RevitTopologyReferenceValidator.Validate(
+                    RoomShellPlanFixture.CreatePlan());
+
+            Assert.Empty(errors);
+        }
+
+        [Fact]
+        public void ValidateTopology_RejectsMissingOpeningHost()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.Actions.Find(item => item.Action == "create_wall_opening")!
+                .Parameters.HostKey = "wall:missing";
+
+            IReadOnlyList<string> errors =
+                RevitTopologyReferenceValidator.Validate(plan);
+
+            Assert.Contains(errors, item => item.Contains("was not found"));
+        }
+
+        [Theory]
+        [InlineData("create_column")]
+        [InlineData("create_beam")]
+        public void ValidateAvailableReferences_RejectsMissingStructuralLevel(
+            string action)
+        {
+            var plan = new AiRevitActionPlan
+            {
+                Actions = new List<AiRevitAction>
+                {
+                    CreateAction(
+                        "structural_1",
+                        action,
+                        "Missing Level",
+                        "Generated Type")
+                }
+            };
+
+            IReadOnlyList<string> errors =
+                RevitExecutionReferenceValidator.Validate(
+                    plan,
+                    new[] { "Level 1" },
+                    new[] { "Basic Wall" },
+                    new[] { "Generic Floor" },
+                    new[] { "Generic Ceiling" });
+
+            Assert.Single(errors);
+            Assert.Contains("Missing Level", errors[0]);
+        }
+
         private static AiRevitAction CreateAction(
             string id,
             string action,
