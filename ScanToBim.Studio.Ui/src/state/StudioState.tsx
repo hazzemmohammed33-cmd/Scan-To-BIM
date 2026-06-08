@@ -31,6 +31,7 @@ interface StudioState {
   backendJobIdsByRoom: Record<string, string>
   backendStatus: 'checking' | 'connected' | 'offline'
   backendEndpoint: string
+  aiPlannerStatus: 'ready' | 'unavailable'
   activity: ActivityEntry[]
   checkBackendStatus: () => void
   addFolder: () => string
@@ -157,11 +158,13 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     readStoredState(storageKeys.backendJobIdsByRoom, {}),
   )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
+  const [aiPlannerStatus] = useState<'ready' | 'unavailable'>('unavailable')
   const [activity, setActivity] = useState<ActivityEntry[]>([
     createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
     createActivityEntry(2, `Pipeline API target: ${pipelineApiClient.endpoint}`, 'info'),
+    createActivityEntry(3, 'AI planner unavailable; deterministic fallback processing remains enabled', 'warning'),
   ])
-  const nextActivityId = useRef(3)
+  const nextActivityId = useRef(4)
   const activeProcessing = useRef(new Set<string>())
   const roomsRef = useRef<RoomScan[]>(rooms)
   const source = useMemo(() => new LocalDemoPointCloudSource(), [])
@@ -587,6 +590,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         backendJobIdsByRoom,
         backendStatus,
         backendEndpoint: pipelineApiClient.endpoint,
+        aiPlannerStatus,
         activity,
         checkBackendStatus,
         addFolder,

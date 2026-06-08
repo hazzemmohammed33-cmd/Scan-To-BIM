@@ -133,6 +133,29 @@ code. The existing 014 artifact schemas remain authoritative.
   geometry, source IDs, coordinates, or unsupported actions.
 - Send chat through WPF: rejected because chat is not a Revit API operation.
 
+## Decision 7A: AI planner failure uses deterministic fallback planning
+
+**Decision**: When Ollama or the local AI planner is unavailable, times out, or
+returns invalid action-plan data, the API invokes
+`execution/revit_action_plan_fallback.py` to produce the normal
+`*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json`, then
+continues topology normalization and execution-preview generation.
+
+**Rationale**: Local/offline operation requires a shippable degraded path. The
+fallback script is deterministic, preserves current 014 source identities and
+coordinate status, keeps strong wall/floor/ceiling candidates as creates, and
+routes ambiguous or unsupported candidates to review/ignore with explicit
+degraded metadata.
+
+**Alternatives considered**:
+
+- Block processing until Ollama is ready: rejected because it violates the
+  offline-safe degraded operation requirement.
+- Let the web UI fabricate a placeholder plan: rejected because browser state
+  must not become durable execution authority.
+- Revive old 010 handoff/planning logic: rejected because 014 artifacts and
+  executor behavior remain the source of truth.
+
 ## Decision 8: WPF supervises API and Ollama sidecar only
 
 **Decision**: On Studio startup, probe configured endpoints, reuse compatible

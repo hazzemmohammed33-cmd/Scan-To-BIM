@@ -59,3 +59,7 @@ States:
 Draw remains unavailable when the API cannot resolve and validate the reviewed
 artifact. AI degradation disables chat but does not invalidate an already
 validated deterministic reviewed plan.
+
+When the API is ready and AI is degraded, processing remains available through
+the deterministic fallback action-plan path. The web UI must show an
+AI-unavailable warning in the chat area before processing starts.

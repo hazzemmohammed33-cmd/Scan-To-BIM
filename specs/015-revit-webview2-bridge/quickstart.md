@@ -43,6 +43,7 @@ dotnet test `
 
 conda run -n scan2bim python -m pytest `
   .\tests\ml\test_ollama_revit_sidecar.py `
+  .\tests\ml\test_revit_action_plan_fallback.py `
   .\tests\ml\test_revit_action_plan_review.py `
   .\tests\ml\test_revit_execution_preview.py
 

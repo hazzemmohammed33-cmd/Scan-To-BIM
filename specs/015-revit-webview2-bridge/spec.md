@@ -15,6 +15,8 @@
 - Q: Which web-to-WPF host messages are supported in v1? → A: Only `draw_action_plan` crosses from WebView2 to WPF; chat and all non-Revit operations use the local API.
 - Q: What happens when the active Revit document changes after preview or review? → A: The document change invalidates Draw; the reviewed plan must be reloaded and revalidated for the newly active document.
 
+- Q: What should happen when the local AI/Ollama planner is unavailable during processing? â†’ A: The API must still allow fallback processing by generating a deterministic review-only action plan from the current review handoff; the UI must replace chat input with an AI-unavailable warning before processing starts.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Open the Integrated Studio in Revit (Priority: P1)
@@ -132,10 +134,13 @@ As a Revit user, I want clear recovery behavior when the local interface, pipeli
 - **FR-004B**: The embedded web interface MUST NOT launch local processes directly.
 - **FR-004C**: The Studio MUST report service states including starting, ready, degraded, failed, and stopped.
 - **FR-004D**: The native host MUST reuse compatible healthy local service instances and MUST prevent duplicate service launches for the same configured endpoint.
+- **FR-004E**: Before processing starts, if the local AI planner is unavailable, the Studio MUST show an AI-unavailable warning in place of the chat input while still allowing fallback processing.
 - **FR-005**: The Studio MUST allow the user to select or drag and drop a supported point-cloud file.
 - **FR-006**: The Studio MUST submit processing work to the current local PointCloudPipeline.Api rather than reimplementing pipeline behavior.
 - **FR-007**: The Studio MUST display job progress, current stage, completion, and failure state.
 - **FR-008**: The Studio MUST consume the current `*_ai_revit_review.json`, `*_ai_revit_action_plan.json`, `*_revit_execution_preview.json`, and `*_revit_execution_result.json` artifact chain.
+- **FR-008A**: If the AI planner is unavailable or returns an invalid plan, the API MUST generate a deterministic fallback `*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json` instead of blocking processing.
+- **FR-008B**: The fallback action plan MUST preserve strong deterministic create candidates, downgrade ambiguous model-only decisions to `review`, preserve source IDs and coordinate status, require user confirmation, and carry metadata identifying the fallback reason.
 - **FR-009**: The preview MUST show user-facing counts for walls, floors, ceilings, doors, windows, columns, beams, duplicated or generated family types, fallback openings, pending approvals, review-only items, and coordinate status.
 - **FR-010**: The main review screen MUST show only actionable review items.
 - **FR-011**: Every visible review row MUST provide a working approval or rejection control.
@@ -169,6 +174,7 @@ As a Revit user, I want clear recovery behavior when the local interface, pipeli
 - **FR-031**: The web UI MUST provide a chat interface for high-level user instructions about the current action plan.
 - **FR-032**: Chat messages MUST be sent to the local API with current job and action-plan context and MUST NOT be sent to WPF.
 - **FR-033**: The local API MUST route chat requests to the current local AI sidecar and retain ownership of job context and updated artifact paths.
+- **FR-033A**: When the AI sidecar is unavailable, the web UI MUST disable chat input and show the fallback-processing warning; it MUST NOT route chat requests to WPF.
 - **FR-034**: The AI sidecar MUST return bounded action-plan decisions or patches rather than arbitrary code, geometry execution, or Revit commands.
 - **FR-035**: Chat patch validation MUST reject unsupported operations, unknown source IDs, unknown action IDs, arbitrary file paths, shell commands, and direct Revit execution requests.
 - **FR-036**: Allowed chat patches MAY approve or reject actions, adjust supported wall thickness, allow supported fallback openings, force review, ignore actions, choose supported family matching policy, request supported type duplication/resizing, or persist current approvals into a reviewed plan.
@@ -194,6 +200,7 @@ As a Revit user, I want clear recovery behavior when the local interface, pipeli
 
 - **SC-001**: A user can open the integrated Studio from the Revit ribbon and see the packaged local interface within 5 seconds under normal workstation conditions.
 - **SC-001A**: When required services are initially stopped, the Studio either reaches a ready state or presents a specific startup failure within 30 seconds under normal workstation conditions.
+- **SC-001B**: When the AI planner is unavailable but the pipeline API is ready, processing can still reach a deterministic fallback preview and the chat input is replaced by a clear warning before the user starts processing.
 - **SC-002**: A user can select a supported point cloud, start processing, and reach either a completed preview or a clear failure state without leaving the Studio.
 - **SC-003**: 100% of visible main-review rows are actionable and provide a working decision control.
 - **SC-004**: 100% of Revit document modifications initiated from the Studio pass through the approved native execution callback; no modeless UI callback modifies the document directly.

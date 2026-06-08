@@ -190,7 +190,8 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-  const { activity, backendStatus, backendEndpoint, checkBackendStatus, pipelineJobs } = useStudioState()
+  const { activity, backendStatus, backendEndpoint, aiPlannerStatus, checkBackendStatus, pipelineJobs } =
+    useStudioState()
   const [leftWidth, setLeftWidth] = useState(() => getStoredPanelWidth('studio.leftPanelWidth', 'left'))
   const [rightWidth, setRightWidth] = useState(() => getStoredPanelWidth('studio.rightPanelWidth', 'right'))
   const [leftCollapsed, setLeftCollapsed] = useState(false)
@@ -323,8 +324,14 @@ export function StudioShell({
                   <span>Review / failed jobs</span>
                   <strong>{failedJobCount}</strong>
                 </div>
+                <div className={`backend-status-row ${aiPlannerStatus === 'ready' ? 'success' : 'warning'}`}>
+                  {aiPlannerStatus === 'ready' ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                  <span>AI planner</span>
+                  <strong>{aiPlannerStatus === 'ready' ? 'READY' : 'FALLBACK'}</strong>
+                </div>
                 <p className="backend-status-note">
-                  The UI can preview local XYZ data without the API, but processing requires the Pipeline API.
+                  The UI can preview local XYZ data without the API. If AI is unavailable, processing can still use
+                  deterministic review-only fallback artifacts.
                 </p>
               </section>
             )}

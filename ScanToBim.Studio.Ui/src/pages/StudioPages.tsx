@@ -18,6 +18,7 @@ import { PointCloudViewer } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
 import { xyzPreviewLimit } from '../pointcloud/xyzParser.ts'
+import { useStudioState } from '../state/StudioState.tsx'
 import {
   roomLabel,
   useBridgeViewModel,
@@ -214,6 +215,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
 export function ImportPage() {
   const { folders, folderId, setFolderId, fileName, acceptFile, dropFile, previewRawScan, previewDisabled } =
     useImportViewModel()
+  const { aiPlannerStatus } = useStudioState()
 
   return (
     <StudioShell
@@ -245,6 +247,17 @@ export function ImportPage() {
             Local XYZ / TXT preview starts immediately. Backend upload occurs when processing starts and the API
             is reachable.
           </p>
+          {aiPlannerStatus !== 'ready' && (
+            <section className="ai-unavailable-warning" aria-label="AI planner unavailable">
+              <TriangleAlert size={15} />
+              <div>
+                <strong>AI planner unavailable</strong>
+                <span>
+                  Chat input is disabled for now. Processing can continue with deterministic review-only fallback.
+                </span>
+              </div>
+            </section>
+          )}
         </div>
       }
     >
@@ -291,6 +304,7 @@ export function ImportPage() {
 export function ProcessingPage() {
   const { roomId, room, cloud, loading, progress, stage, complete, completeDisabled } =
     useProcessingViewModel()
+  const { aiPlannerStatus } = useStudioState()
 
   return (
     <StudioShell
@@ -321,6 +335,12 @@ export function ProcessingPage() {
               <RotateCcw size={13} /> Classification and artifact packaging
             </li>
           </ul>
+          {aiPlannerStatus !== 'ready' && (
+            <section className="ai-unavailable-warning compact" aria-label="AI fallback processing">
+              <TriangleAlert size={14} />
+              <span>AI chat unavailable; deterministic fallback processing remains enabled.</span>
+            </section>
+          )}
           <button className="primary-action" type="button" onClick={complete} disabled={completeDisabled}>
             Open Segmented Preview
           </button>

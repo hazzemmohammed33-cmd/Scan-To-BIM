@@ -181,9 +181,16 @@ JSON without Revit metadata, geometry, or projection payloads. The sidecar
 hydrates those fields from the compact handoff, preserves strong
 wall/floor/ceiling candidates as create actions, and rejects unknown or
 duplicate source IDs. If Ollama is unreachable or returns empty, truncated, or
-invalid decision JSON, the request fails visibly and no trusted action plan is
-saved. The integrated pipeline keeps `*_ai_revit_review.json` as the
-deterministic shippable fallback.
+invalid decision JSON, the API must not block processing: it invokes
+`execution/revit_action_plan_fallback.py` to write a deterministic
+`*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json`.
+That fallback plan preserves strong deterministic wall/floor/ceiling create
+candidates, routes ambiguous or unsupported candidates to review/ignore,
+preserves source IDs and coordinate status, requires user confirmation, and
+records `planning_model: "deterministic_fallback"` plus the degraded reason.
+The Studio UI must surface the AI-unavailable state before processing by
+replacing chat input with a warning while keeping fallback processing
+available; chat requests remain API/sidecar-only and never route to WPF.
 For repeatable local handoff runs, `POST /ai/plan-file` accepts an
 `input_path` pointing at `*_ai_revit_review.json` and writes
 `*_ai_revit_action_plan.json` beside it when `output_path` is omitted.

@@ -69,5 +69,8 @@ namespace PointCloudPipeline.Api.Jobs
 
         public string JobsRootDirectory { get; init; } = string.Empty;
         public int MaxConcurrentJobs { get; init; } = 1;
+        public string PythonExecutable { get; init; } = "python";
+        public string ScriptsRootDirectory { get; init; } = string.Empty;
+        public string ProjectContextPath { get; init; } = string.Empty;
     }
 }

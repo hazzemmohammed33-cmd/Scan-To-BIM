@@ -74,6 +74,26 @@ References an immutable reviewed copy of the current executable 014 plan.
 The reviewed file preserves the source `schema_version` and `artifact_type`.
 Only approval states and explicitly allowed bounded properties may change.
 
+## FallbackActionPlan
+
+Represents the degraded `*_ai_revit_action_plan.json` produced when AI planning
+is unavailable or invalid.
+
+| Field | Type | Rules |
+|---|---|---|
+| `schema_version` | string | Matches current action-plan contract |
+| `artifact_type` | string | Always `ai_revit_action_plan` |
+| `planning_model` | string | Always `deterministic_fallback` |
+| `planning_degraded_reason` | string | Concise stable reason |
+| `source_review_path` | absolute path | Exact current review handoff input |
+| `actions` | array | Strong wall/floor/ceiling may create; ambiguous or unsupported items review/ignore |
+| `coordinate_status` | object | Preserved from review handoff |
+| `needs_user_confirmation` | boolean | Always `true` |
+
+This is a normal action-plan artifact for downstream topology and preview
+generation, but it is marked degraded and never grants direct Draw eligibility
+without the same review, confirmation, and Revit preflight gates.
+
 ## ReviewDecision
 
 | Field | Type | Rules |

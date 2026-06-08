@@ -14,8 +14,25 @@ Before review is available, API job orchestration publishes:
 ```
 
 The API invokes the current local sidecar and deterministic 014 scripts for
-these transitions. It does not reproduce planning, topology, or preview logic
-inside endpoint handlers.
+these transitions. If AI planning is unavailable or invalid, the API invokes the
+deterministic fallback planner and still writes `*_ai_revit_action_plan.json`.
+It does not reproduce planning, topology, or preview logic inside endpoint
+handlers.
+
+## Deterministic Fallback Plan
+
+Fallback plan rules:
+
+- Input is the exact current `*_ai_revit_review.json`.
+- Output is the normal `*_ai_revit_action_plan.json` with
+  `artifact_type: "ai_revit_action_plan"`.
+- Strong deterministic wall/floor/ceiling candidates MAY become create actions.
+- Door/window/column/beam and ambiguous candidates become `review`.
+- Unknown or unsupported candidates become `ignore`.
+- Source IDs, coordinate status, confidence, and concise reasons are preserved.
+- The plan includes `planning_model: "deterministic_fallback"` and
+  `planning_degraded_reason`.
+- The plan always requires user confirmation.
 
 ## Persist Review Decisions
 

@@ -1177,6 +1177,40 @@ input[type='range'] {
   line-height: 17px;
 }
 
+.ai-unavailable-warning {
+  margin-top: 12px;
+  padding: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--warning);
+  background: rgba(255, 182, 146, 0.08);
+  border: 1px solid rgba(255, 182, 146, 0.34);
+  border-radius: 14px;
+}
+
+.ai-unavailable-warning strong,
+.ai-unavailable-warning span {
+  display: block;
+}
+
+.ai-unavailable-warning strong {
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ai-unavailable-warning span {
+  color: var(--text-muted);
+  line-height: 17px;
+}
+
+.ai-unavailable-warning.compact {
+  margin: 12px 0;
+  align-items: center;
+}
+
 .inspector-empty {
   padding: 18px 16px;
   color: var(--outline);

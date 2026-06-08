@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using PointCloudEngine.Pipeline;
+
+namespace PointCloudPipeline.Api.Jobs
+{
+    public sealed class RevitArtifactPreparationService
+    {
+        private readonly ApiJobOptions _options;
+        private readonly ILogger<RevitArtifactPreparationService> _logger;
+
+        public RevitArtifactPreparationService(
+            ApiJobOptions options,
+            ILogger<RevitArtifactPreparationService> logger)
+        {
+            _options = options;
+            _logger = logger;
+        }
+
+        public async Task PrepareAsync(PipelineContext context, CancellationToken cancellationToken)
+        {
+            string reviewPath = context.ResolveArtifactPath("ai_revit_review.json");
+            if (!File.Exists(reviewPath))
+            {
+                return;
+            }
+
+            string actionPlanPath = context.ResolveArtifactPath("ai_revit_action_plan.json");
+            if (!File.Exists(actionPlanPath))
+            {
+                await RunPythonScriptAsync(
+                    "execution/revit_action_plan_fallback.py",
+                    new[]
+                    {
+                        "--input", reviewPath,
+                        "--output", actionPlanPath,
+                        "--reason", "ai_planner_unavailable"
+                    },
+                    cancellationToken);
+            }
+
+            string normalizedPlanPath = context.ResolveArtifactPath("normalized_room_shell_plan.json");
+            var topologyArgs = new List<string>
+            {
+                "--action-plan", actionPlanPath,
+                "--review-handoff", reviewPath,
+                "--output", normalizedPlanPath
+            };
+
+            if (!string.IsNullOrWhiteSpace(_options.ProjectContextPath))
+            {
+                topologyArgs.Add("--project-context");
+                topologyArgs.Add(Path.GetFullPath(_options.ProjectContextPath));
+            }
+
+            await RunPythonScriptAsync(
+                "execution/room_shell_topology.py",
+                topologyArgs,
+                cancellationToken);
+
+            await RunPythonScriptAsync(
+                "execution/revit_execution_preview.py",
+                new[]
+                {
+                    "--action-plan", normalizedPlanPath,
+                    "--output", context.ResolveArtifactPath("revit_execution_preview.json")
+                },
+                cancellationToken);
+        }
+
+        private async Task RunPythonScriptAsync(
+            string relativeScriptPath,
+            IEnumerable<string> arguments,
+            CancellationToken cancellationToken)
+        {
+            string scriptPath = ResolveScriptPath(relativeScriptPath);
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = string.IsNullOrWhiteSpace(_options.PythonExecutable)
+                    ? "python"
+                    : _options.PythonExecutable,
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+
+            startInfo.ArgumentList.Add(scriptPath);
+            foreach (string argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = new Process { StartInfo = startInfo };
+            if (!process.Start())
+            {
+                throw new InvalidOperationException($"Failed to start Python process for {relativeScriptPath}.");
+            }
+
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    $"{relativeScriptPath} failed with exit code {process.ExitCode}. {stderr}".Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(stdout))
+            {
+                _logger.LogInformation("{Script} wrote {Output}", relativeScriptPath, stdout.Trim());
+            }
+        }
+
+        private string ResolveScriptPath(string relativeScriptPath)
+        {
+            string root = string.IsNullOrWhiteSpace(_options.ScriptsRootDirectory)
+                ? FindRepositoryRoot()
+                : Path.GetFullPath(_options.ScriptsRootDirectory);
+            string scriptPath = Path.GetFullPath(Path.Combine(root, relativeScriptPath));
+
+            if (!File.Exists(scriptPath))
+            {
+                throw new FileNotFoundException($"Required Revit artifact script was not found: {scriptPath}", scriptPath);
+            }
+
+            return scriptPath;
+        }
+
+        private static string FindRepositoryRoot()
+        {
+            var candidates = new[]
+            {
+                Directory.GetCurrentDirectory(),
+                AppContext.BaseDirectory
+            };
+
+            foreach (string candidate in candidates)
+            {
+                var directory = new DirectoryInfo(candidate);
+                while (directory is not null)
+                {
+                    string scriptPath = Path.Combine(
+                        directory.FullName,
+                        "execution",
+                        "revit_action_plan_fallback.py");
+                    if (File.Exists(scriptPath))
+                    {
+                        return directory.FullName;
+                    }
+
+                    directory = directory.Parent;
+                }
+            }
+
+            throw new DirectoryNotFoundException(
+                "Could not locate repository root. Configure ApiJobs:ScriptsRootDirectory.");
+        }
+    }
+}

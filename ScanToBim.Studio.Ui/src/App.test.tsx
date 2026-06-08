@@ -54,4 +54,15 @@ describe('Studio navigation and mock actions', () => {
     expect(screen.getByText('Ready for local preview')).toBeInTheDocument()
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
   })
+
+  it('shows AI-unavailable fallback warning before processing while keeping import usable', async () => {
+    mockHealthFetch()
+    window.history.pushState({}, '', '/import')
+    render(<App />)
+
+    expect(await screen.findByLabelText('AI planner unavailable')).toBeInTheDocument()
+    expect(screen.getByText('AI planner unavailable')).toBeInTheDocument()
+    expect(screen.getByText(/deterministic review-only fallback/i)).toBeInTheDocument()
+    expect(screen.getByLabelText('Browse XYZ / TXT')).toBeInTheDocument()
+  })
 })

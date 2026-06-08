@@ -10,17 +10,20 @@ namespace PointCloudPipeline.Api.Jobs
         private readonly IJobRepository _repository;
         private readonly ApiJobOptions _options;
         private readonly ILogger<PipelineJobProcessor> _logger;
+        private readonly ILogger<RevitArtifactPreparationService> _revitArtifactLogger;
         private readonly SemaphoreSlim _concurrencyGate;
 
         public PipelineJobProcessor(
             IJobQueue queue,
             IJobRepository repository,
             IOptions<ApiJobOptions> options,
-            ILogger<PipelineJobProcessor> logger)
+            ILogger<PipelineJobProcessor> logger,
+            ILogger<RevitArtifactPreparationService> revitArtifactLogger)
         {
             _queue = queue;
             _repository = repository;
             _logger = logger;
+            _revitArtifactLogger = revitArtifactLogger;
             _options = options.Value;
             _concurrencyGate = new SemaphoreSlim(Math.Max(1, _options.MaxConcurrentJobs), Math.Max(1, _options.MaxConcurrentJobs));
         }
@@ -95,6 +98,9 @@ namespace PointCloudPipeline.Api.Jobs
                 ApiRandLaSidecarManager.EnsureSidecarAvailable(context);
                 executor.Execute(context);
 
+                var revitArtifacts = new RevitArtifactPreparationService(_options, _revitArtifactLogger);
+                await revitArtifacts.PrepareAsync(context, cancellationToken);
+
                 PopulateArtifacts(job, context);
 
                 job.Status = JobStatus.Succeeded;
@@ -134,6 +140,7 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("bim_handoff.json", "bim_handoff.json");
             AddArtifactIfExists("ai_revit_review.json", "ai_revit_review.json");
             AddArtifactIfExists("ai_revit_action_plan.json", "ai_revit_action_plan.json");
+            AddArtifactIfExists("normalized_room_shell_plan.json", "normalized_room_shell_plan.json");
             AddArtifactIfExists("revit_execution_preview.json", "revit_execution_preview.json");
             AddArtifactIfExists("revit_execution_result.json", "revit_execution_result.json");
             AddArtifactIfExists("building.ifc", "building.ifc");
