@@ -39,7 +39,8 @@ function ViewInspector({
   mode: ViewerMode
   cloud: XyzPointCloud | null
 }) {
-  const { artifacts, integrationSummary, preflightDiagnostic } = useInspectorViewModel(room?.id ?? 'hallway-1')
+  const { artifacts, integrationSummary, preflightDiagnostic, revitPreview } =
+    useInspectorViewModel(room?.id ?? 'hallway-1')
 
   return (
     <div className="inspector">
@@ -119,6 +120,21 @@ function ViewInspector({
               <dt>DOC Gate</dt>
               <dd>{preflightDiagnostic.docP10AboveThreshold === null ? '--' : preflightDiagnostic.docP10AboveThreshold ? 'PASS' : 'FAIL'}</dd>
             </div>
+          </dl>
+        </>
+      )}
+      {revitPreview && (
+        <>
+          <p className="panel-label section-gap">REVIT EXECUTION PREVIEW</p>
+          <dl className="property-list">
+            <div><dt>Walls / Floors / Ceilings</dt><dd>{revitPreview.walls} / {revitPreview.floors} / {revitPreview.ceilings}</dd></div>
+            <div><dt>Doors / Windows</dt><dd>{revitPreview.doors} / {revitPreview.windows}</dd></div>
+            <div><dt>Columns / Beams</dt><dd>{revitPreview.columns} / {revitPreview.beams}</dd></div>
+            <div><dt>Family Types</dt><dd>{revitPreview.duplicatedFamilyTypes}</dd></div>
+            <div><dt>Fallback Openings</dt><dd>{revitPreview.fallbackOpenings}</dd></div>
+            <div><dt>Pending Approvals</dt><dd>{revitPreview.pendingApprovals}</dd></div>
+            <div><dt>Review Only</dt><dd>{revitPreview.reviewOnly}</dd></div>
+            <div><dt>Coordinates</dt><dd>{revitPreview.coordinateStatus}</dd></div>
           </dl>
         </>
       )}

@@ -19,6 +19,7 @@ dotnet run --project ScanToBim.Studio.Desktop\ScanToBim.Studio.Desktop.csproj
 ```
 
 The project builds the React UI first, copies the Vite `dist` folder into the desktop output as `StudioUi`, and loads `StudioUi/index.html` through WebView2.
+The title bar help button opens `StudioUi/help/index.html` in the default browser.
 
 To run the built executable manually:
 
@@ -35,6 +36,7 @@ In Visual Studio, set `ScanToBim.Studio.Desktop` as the startup project and run 
 - `ViewModels/MainWindowViewModel.cs`: desktop shell state and window commands.
 - `Services/StudioUiLocator.cs`: locates the packaged UI build.
 - `Services/WpfWindowController.cs`: minimize, maximize/restore, and close behavior.
+- `StudioUi/help/index.html`: packaged user manual opened from the title bar help button.
 - The React UI keeps screen-level ViewModels under `ScanToBim.Studio.Ui/src/viewModels`.
 
 Backend integration remains behind the UI provider boundary. The current integration connects

@@ -107,6 +107,12 @@ for refresh/API-restart recovery and demo-style persisted rooms; it maps known
 Studio artifact kinds to files under `IntegratedMode/`. The classified color
 index is derived from the integrated run's
 `segment_classifications.csv` `label,palette_r,palette_g,palette_b` columns.
+The same read-only scan-storage route exposes the current Revit handoff chain
+when those files exist beside the integrated run:
+`ai_revit_review.json`, `ai_revit_action_plan.json`,
+`revit_execution_preview.json`, and `revit_execution_result.json`. The Studio
+inspector may summarize the execution preview, but it does not generate,
+rewrite, approve, or execute an action plan.
 Studio upload jobs send explicit integrated-mode intent instead of relying on
 API-only defaults: `ClassificationMode=integration`,
 `RunSegmentClassification=true`, `WriteFeatureCsv=true`,
@@ -154,8 +160,9 @@ IFC export is now published by the backend, not mocked in the Studio export
 screen. After a room finishes backend processing, the UI stores the backend job
 id and downloads `building.ifc` through
 `/v1/jobs/{id}/artifacts/building.ifc/content`. The WPF shell still hosts the
-React Studio surface; the Revit Bridge screen remains a visual mock and is not a
-deployable Revit add-in.
+React Studio surface. Native creation is intentionally not implemented in the
+WebView UI; users execute validated plans through the separate Revit add-in
+ribbon commands described below.
 
 The backend also publishes `ai_revit_review.json` for local AI/Revit add-in
 handoff. This artifact is intentionally different from `bim_handoff.json`: it is
@@ -256,7 +263,10 @@ plans retain the count-only preview. Normalized plans open a modal WPF table
 showing only actionable inferred walls and openings with provenance, evidence,
 host, confidence, and an independent approve/reject decision. Non-actionable
 diagnostics are omitted from the main table and may be shown in collapsed
-details. Rejecting a
+details. The review header summarizes walls, floors, ceilings, doors, windows,
+columns, beams, generated/reused family types, approved fallback openings,
+pending approvals, review-only items, and coordinate status from the current
+action-plan contract. Rejecting a
 required closure wall blocks the room; rejecting an optional opening does not.
 The final confirmation reports concise category, approval, generated-type,
 fallback, consolidation, deferral, and coordinate counts without rendering a
@@ -523,6 +533,9 @@ When classification runs, the pipeline writes:
 - `*_preflight.json`
 - `*_bim_handoff.json`
 - `*_ai_revit_review.json`
+- `*_ai_revit_action_plan.json`
+- `*_revit_execution_preview.json`
+- `*_revit_execution_result.json`
 - `*_building.ifc`
 
 The IFC artifact is a v1 geometric handoff. It exports structural segments that

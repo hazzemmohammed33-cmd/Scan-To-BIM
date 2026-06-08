@@ -20,6 +20,22 @@ async function loadStaticAsset(path: string, name: string) {
   return parseXyzPreview(await response.text(), { name })
 }
 
+function withSegmentMetadata(classified: XyzPointCloud, segmented: XyzPointCloud | null) {
+  if (
+    !segmented?.segmentIds ||
+    !segmented.segments?.length ||
+    segmented.renderedCount !== classified.renderedCount
+  ) {
+    return classified
+  }
+
+  return {
+    ...classified,
+    segmentIds: segmented.segmentIds,
+    segments: segmented.segments,
+  }
+}
+
 function rawUploadStorageKey(roomId: string) {
   return `${rawUploadStoragePrefix}${roomId}`
 }
@@ -48,6 +64,15 @@ async function normalizeJobUpload(file: File) {
   }
 
   return new File([await file.text()], file.name.replace(/\.txt$/i, '.xyz'), { type: 'text/plain' })
+}
+
+function sourceFileName(sourceName: string, roomId: string) {
+  const name = sourceName.split(/[\\/]/).filter(Boolean).pop()
+  if (name?.match(/\.(xyz|txt)$/i)) {
+    return name
+  }
+
+  return `${roomId}.xyz`
 }
 
 export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
@@ -101,6 +126,16 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
       return normalizeJobUpload(uploaded)
     }
 
+    const rawLoader = this.rawLoaders.get(roomId)
+    if (rawLoader) {
+      try {
+        const raw = await rawLoader()
+        return normalizeJobUpload(new File([raw.text], sourceFileName(raw.sourceName, roomId), { type: 'text/plain' }))
+      } catch {
+        // Demo rooms can be processed before they have backend scan-storage input.
+      }
+    }
+
     const response = await fetch('/demo/room.xyz')
     if (!response.ok) {
       throw new Error('Could not load demo room.xyz for backend processing')
@@ -125,8 +160,12 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
 
     const rawLoader = this.rawLoaders.get(roomId)
     if (rawLoader) {
-      const raw = await rawLoader()
-      return parseXyzPreview(raw.text, { name: raw.sourceName })
+      try {
+        const raw = await rawLoader()
+        return parseXyzPreview(raw.text, { name: raw.sourceName })
+      } catch {
+        // Backend scan storage is optional for local/demo rooms.
+      }
     }
 
     return loadStaticAsset('/demo/room.xyz', `${roomId}/room.xyz`)
@@ -148,7 +187,18 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
   async loadClassified(roomId: string): Promise<XyzPointCloud | null> {
     const artifact = this.artifactLoaders.get(roomId)?.classified
     if (artifact) {
-      return parseXyzPreview(await artifact(), { name: `${roomId}/semantic_candidates.xyz` })
+      const classified = await parseXyzPreview(await artifact(), { name: `${roomId}/semantic_candidates.xyz` })
+      const segmentedLoader = this.artifactLoaders.get(roomId)?.segmented
+      if (!segmentedLoader) {
+        return classified
+      }
+
+      try {
+        const segmented = await parseXyzPreview(await segmentedLoader(), { name: `${roomId}/segmented_xyz` })
+        return withSegmentMetadata(classified, segmented)
+      } catch {
+        return classified
+      }
     }
 
     if (this.hasRawUpload(roomId)) {

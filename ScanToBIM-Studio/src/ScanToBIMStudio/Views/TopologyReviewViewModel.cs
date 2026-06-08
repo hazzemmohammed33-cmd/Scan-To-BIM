@@ -47,6 +47,7 @@ namespace ScanToBIMStudio.Views
         public TopologyReviewViewModel(AiRevitActionPlan plan)
         {
             Plan = plan;
+            Preview = new RevitPlanPreviewService().Build(plan);
             var decisionActions = plan.Actions
                 .Where(item => item.Parameters.Approval.Required)
                 .ToList();
@@ -77,10 +78,22 @@ namespace ScanToBIMStudio.Views
         }
 
         public AiRevitActionPlan Plan { get; }
+        public RevitPlanPreview Preview { get; }
         public ObservableCollection<TopologyReviewRow> Items { get; }
         public IReadOnlyList<string> Diagnostics { get; }
         public IReadOnlyList<string> ApprovalChoices { get; } =
             new[] { "pending", "approved", "rejected" };
+        public string CoordinateStatus => Preview.CoordinateStatus;
+        public string ElementSummary =>
+            $"{Preview.WallCount} walls  |  {Preview.FloorCount} floors  |  " +
+            $"{Preview.CeilingCount} ceilings  |  {Preview.DoorCount} doors  |  " +
+            $"{Preview.WindowCount} windows  |  {Preview.ColumnCount} columns  |  " +
+            $"{Preview.BeamCount} beams";
+        public string ReviewSummary =>
+            $"{Preview.GeneratedTypeCount} generated/reused types  |  " +
+            $"{Preview.FallbackOpeningCount} fallback openings  |  " +
+            $"{Preview.PendingApprovalCount} pending approvals  |  " +
+            $"{Preview.ReviewOnlyCount} review-only";
 
         public bool CanConfirm =>
             Items

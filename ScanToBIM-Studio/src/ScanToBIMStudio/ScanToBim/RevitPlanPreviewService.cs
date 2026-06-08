@@ -19,6 +19,7 @@
         public int DeferredCount { get; set; }
         public int FallbackOpeningCount { get; set; }
         public int PendingApprovalCount { get; set; }
+        public int ReviewOnlyCount { get; set; }
         public int InferredCount { get; set; }
         public int ExtendedCount { get; set; }
         public bool RoomBlocked { get; set; }
@@ -30,26 +31,14 @@
         {
             return
                 $"{messageToUser}\n\n" +
-                $"Ready to create:\n" +
-                $"- Walls: {WallCount}\n" +
-                $"- Floors: {FloorCount}\n" +
-                $"- Ceilings: {CeilingCount}\n" +
-                $"- Doors: {DoorCount}\n" +
-                $"- Windows: {WindowCount}\n" +
-                $"- Columns: {ColumnCount}\n" +
-                $"- Beams: {BeamCount}\n" +
-                $"- Matched hosted families: {HostedFamilyCount}\n" +
-                $"- Generated/reused types: {GeneratedTypeCount}\n" +
-                $"- Approved fallback openings: {FallbackOpeningCount}\n" +
-                $"- Consolidations: {ConsolidationCount}\n" +
-                $"- Deferred optional items: {DeferredCount}\n" +
-                $"- Pending approvals: {PendingApprovalCount}\n" +
-                $"- Review groups: {ReviewCount}\n" +
-                $"- Ignored actions: {IgnoreCount}\n" +
-                $"- Rejected actions: {RejectedCount}\n" +
-                $"- Coordinates: {CoordinateStatus}\n\n" +
-                $"- Room blocked: {(RoomBlocked ? "yes" : "no")}\n\n" +
-                "This preview is read-only.";
+                $"Create: {WallCount} walls, {FloorCount} floors, " +
+                $"{CeilingCount} ceilings, {DoorCount} doors, " +
+                $"{WindowCount} windows, {ColumnCount} columns, " +
+                $"{BeamCount} beams.\n" +
+                $"Family types: {GeneratedTypeCount}; fallback openings: " +
+                $"{FallbackOpeningCount}; pending approvals: " +
+                $"{PendingApprovalCount}; review-only: {ReviewOnlyCount}.\n" +
+                $"Coordinates: {CoordinateStatus}.";
         }
     }
 
@@ -125,6 +114,13 @@
                     plan.Diagnostics.Count +
                     plan.ReviewItems.Count(
                         item => !item.Approval.Required),
+                ReviewOnlyCount = plan.Diagnostics.Count +
+                    plan.ReviewItems.Count(item => !item.Approval.Required) +
+                    plan.Actions.Count(item =>
+                        string.Equals(
+                            item.Parameters.ExecutionState,
+                            "review_required",
+                            StringComparison.OrdinalIgnoreCase)),
                 IgnoreCount = plan.Actions.Count(item => item.Action == "ignore"),
                 CoordinateStatus = FormatCoordinateStatus(plan.CoordinateStatus)
             };

@@ -79,6 +79,47 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="HelpTitleBarButtonStyle"
+               BasedOn="{StaticResource TitleBarButtonStyle}"
+               TargetType="{x:Type Button}">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Foreground" Value="#76D6D5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Grid Background="{TemplateBinding Background}">
+                            <Border x:Name="HelpCircle"
+                                    Width="20"
+                                    Height="20"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    BorderBrush="#4EBDBC"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Background="#111A1A">
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HelpCircle" Property="Background" Value="#173030" />
+                                <Setter TargetName="HelpCircle" Property="BorderBrush" Value="#76D6D5" />
+                                <Setter Property="Foreground" Value="#E8FFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HelpCircle" Property="Background" Value="#214242" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="HelpCircle" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border Background="#0A0F0F"
@@ -121,6 +162,12 @@
                 <StackPanel Grid.Column="3"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"
                             Orientation="Horizontal">
+                    <Button Command="{Binding OpenHelpCommand}"
+                            AutomationProperties.Name="Open online help"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Content="?"
+                            Style="{StaticResource HelpTitleBarButtonStyle}"
+                            ToolTip="Open online help" />
                     <Button Command="{Binding MinimizeWindowCommand}"
                             CommandParameter="{Binding RelativeSource={RelativeSource AncestorType=Window}}"
                             AutomationProperties.Name="Minimize window"

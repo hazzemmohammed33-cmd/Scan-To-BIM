@@ -22,6 +22,10 @@ export type ArtifactKind =
   | 'model_semantic_labels.xyz'
   | 'preflight_json'
   | 'bim_handoff.json'
+  | 'ai_revit_review.json'
+  | 'ai_revit_action_plan.json'
+  | 'revit_execution_preview.json'
+  | 'revit_execution_result.json'
   | 'building.ifc'
 
 export interface StudioProject {
@@ -105,10 +109,22 @@ export interface XyzPointCloud {
   name: string
   positions: Float32Array
   colors: Float32Array
+  segmentIds?: Uint32Array
+  segments?: XyzSegmentSummary[]
   originalCount: number
   renderedCount: number
   invalidLineCount: number
   hasRgb: boolean
+  bounds: {
+    min: [number, number, number]
+    max: [number, number, number]
+  }
+}
+
+export interface XyzSegmentSummary {
+  segmentIndex: number
+  renderedCount: number
+  color?: [number, number, number]
   bounds: {
     min: [number, number, number]
     max: [number, number, number]

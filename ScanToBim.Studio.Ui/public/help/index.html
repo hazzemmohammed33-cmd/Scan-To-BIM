@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scan-to-BIM Studio | User Manual</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #071010;
+        --panel: #0f1919;
+        --panel-soft: #142121;
+        --line: #314242;
+        --line-soft: #223232;
+        --text: #e7f4f3;
+        --muted: #9fb3b2;
+        --primary: #6ed6d5;
+        --primary-deep: #0d8f8e;
+        --warning: #ffb28c;
+        --success: #7ee3a0;
+        --code: #d8ffff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at 16% 0%, rgba(110, 214, 213, 0.16), transparent 34rem),
+          linear-gradient(180deg, #091313 0%, var(--bg) 42%, #050909 100%);
+        color: var(--text);
+        font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+        line-height: 1.72;
+      }
+
+      a {
+        color: var(--primary);
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: 280px minmax(0, 1fr);
+        min-height: 100vh;
+      }
+
+      aside {
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        padding: 28px 22px;
+        border-right: 1px solid var(--line);
+        background: rgba(9, 17, 17, 0.92);
+        overflow-y: auto;
+      }
+
+      .brand {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .brand strong {
+        color: var(--primary);
+        font-size: 18px;
+        letter-spacing: 0;
+      }
+
+      .brand span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      nav {
+        display: grid;
+        gap: 8px;
+        margin-top: 22px;
+      }
+
+      nav a {
+        display: block;
+        padding: 9px 11px;
+        border: 1px solid transparent;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 13px;
+      }
+
+      nav a:hover,
+      nav a:focus {
+        border-color: var(--line);
+        background: var(--panel-soft);
+        color: var(--text);
+        outline: none;
+      }
+
+      main {
+        padding: 44px min(5vw, 72px) 64px;
+      }
+
+      .hero {
+        max-width: 980px;
+        padding-bottom: 28px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .eyebrow {
+        margin: 0 0 8px;
+        color: var(--primary);
+        font-size: 12px;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        line-height: 1.25;
+      }
+
+      h1 {
+        font-size: clamp(32px, 5vw, 56px);
+      }
+
+      h2 {
+        margin-top: 48px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--line-soft);
+        font-size: 26px;
+      }
+
+      h3 {
+        margin-bottom: 8px;
+        color: var(--code);
+        font-size: 18px;
+      }
+
+      p {
+        margin: 10px 0 0;
+        color: var(--muted);
+      }
+
+      .hero p {
+        max-width: 820px;
+        font-size: 17px;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        margin-top: 18px;
+      }
+
+      .card,
+      .step,
+      .note {
+        border: 1px solid var(--line);
+        background: rgba(15, 25, 25, 0.88);
+      }
+
+      .card {
+        padding: 18px;
+      }
+
+      .card p,
+      .step p {
+        font-size: 14px;
+      }
+
+      .step-list {
+        display: grid;
+        gap: 12px;
+        margin-top: 18px;
+      }
+
+      .step {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr);
+        gap: 14px;
+        padding: 16px;
+      }
+
+      .step-number {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--primary-deep);
+        color: var(--primary);
+        font-weight: 700;
+      }
+
+      .label {
+        display: inline-block;
+        padding: 1px 6px;
+        border: 1px solid var(--line);
+        background: #081212;
+        color: var(--code);
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 0.92em;
+        white-space: nowrap;
+      }
+
+      .status {
+        display: inline-block;
+        margin-left: 6px;
+        color: var(--success);
+      }
+
+      ul {
+        margin: 12px 0 0;
+        padding: 0 0 0 22px;
+        color: var(--muted);
+      }
+
+      li {
+        margin: 7px 0;
+      }
+
+      .note {
+        margin-top: 18px;
+        padding: 15px 18px;
+        border-color: rgba(255, 178, 140, 0.5);
+      }
+
+      .note strong {
+        color: var(--warning);
+      }
+
+      .workflow {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 20px;
+      }
+
+      .workflow div {
+        min-height: 78px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      .workflow strong {
+        display: block;
+        color: var(--primary);
+        font-size: 13px;
+      }
+
+      .workflow span {
+        display: block;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      footer {
+        margin-top: 58px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      @media (max-width: 980px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+
+        aside {
+          position: static;
+          height: auto;
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+
+        nav {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .grid,
+        .workflow {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <aside>
+        <div class="brand">
+          <strong>SCAN-TO-BIM STUDIO</strong>
+          <span>User Manual / Online Help</span>
+        </div>
+        <nav aria-label="Help sections">
+          <a href="#overview">Overview</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#import">Import Scan</a>
+          <a href="#workspace">Workspace</a>
+          <a href="#review">Review BIM</a>
+          <a href="#mapping">Mapping</a>
+          <a href="#export">Export</a>
+          <a href="#viewer">3D Preview</a>
+          <a href="#backend">Backend</a>
+          <a href="#tips">Best Practices</a>
+        </nav>
+      </aside>
+
+      <main>
+        <section class="hero" id="overview">
+          <p class="eyebrow">Scan-to-BIM Studio Help</p>
+          <h1>Application User Manual</h1>
+          <p>
+            This manual explains how to use <span class="label">Scan-to-BIM Studio</span>
+            from point-cloud import, through classification review and correction, to BIM handoff
+            outputs such as <span class="label">IFC</span>.
+          </p>
+        </section>
+
+        <section id="workflow">
+          <h2>Core Workflow</h2>
+          <div class="workflow">
+            <div><strong>1. Import</strong><span>Add an XYZ/TXT point-cloud source.</span></div>
+            <div><strong>2. Workspace</strong><span>Preview scans and organize them into folders.</span></div>
+            <div><strong>3. Process</strong><span>Run the backend scan-to-BIM pipeline.</span></div>
+            <div><strong>4. Review</strong><span>Correct uncertain or manually selected elements.</span></div>
+            <div><strong>5. Mapping</strong><span>Map semantic classes to BIM/IFC categories.</span></div>
+            <div><strong>6. Export</strong><span>Download BIM handoff files and IFC output.</span></div>
+          </div>
+        </section>
+
+        <section id="import">
+          <h2>Import Scan</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>Purpose</h3>
+              <p>
+                Use this screen to add a local point-cloud file in <span class="label">.xyz</span>
+                or <span class="label">.txt</span> format. The app shows a local preview before
+                backend processing starts.
+              </p>
+            </article>
+            <article class="card">
+              <h3>What Happens After Import?</h3>
+              <p>
+                Studio assigns the scan a stable storage identity using area and room names,
+                then asks the backend to persist the source file without starting a processing job.
+              </p>
+            </article>
+          </div>
+          <div class="note">
+            <strong>Important:</strong>
+            Importing a scan does not mean it has been classified. Use
+            <span class="label">Process Point Cloud</span> when you are ready to run the pipeline.
+          </div>
+        </section>
+
+        <section id="workspace">
+          <h2>Workspace</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>Purpose</h3>
+              <p>
+                The workspace shows raw, segmented, or classified previews depending on the scan state.
+                It also lets you return to the latest state of any imported or processed scan.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Rooms / Scans</h3>
+              <p>
+                The left panel groups scans inside folders. You can create folders, rename them,
+                delete empty folders, and move scans with drag and drop.
+              </p>
+            </article>
+          </div>
+          <ul>
+            <li><span class="label">Processed</span> means preview artifacts are available.</li>
+            <li><span class="label">Processing</span> means a backend job is still running.</li>
+            <li><span class="label">Review</span> means the scan needs user decisions or diagnostics.</li>
+          </ul>
+        </section>
+
+        <section id="review">
+          <h2>Review BIM</h2>
+          <div class="step-list">
+            <div class="step">
+              <span class="step-number">1</span>
+              <div>
+                <h3>Review Candidate Rows</h3>
+                <p>
+                  The table lists elements that need a decision, such as
+                  <span class="label">Column</span>, <span class="label">Door</span>,
+                  <span class="label">Window</span>, or manually selected segments.
+                </p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-number">2</span>
+              <div>
+                <h3>Select From the 3D Preview</h3>
+                <p>
+                  If a visible segment has the wrong color or class, click it directly in the 3D preview.
+                  Studio adds it to the review table as a selected row. Choose the correct class from
+                  <span class="label">Classify as...</span>.
+                </p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-number">3</span>
+              <div>
+                <h3>Resolve</h3>
+                <p>
+                  Pressing <span class="label">Resolve</span> sends the decision to the backend,
+                  updates <span class="label">segment_classifications.csv</span>, and regenerates
+                  <span class="label">semantic_candidates.xyz</span> so the preview color changes.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="note">
+            <strong>Note:</strong>
+            <span class="label">Wall</span> is shown in red. The internal
+            <span class="label">FinishSurface</span> vocabulary is displayed as Wall in the UI.
+          </div>
+        </section>
+
+        <section id="mapping">
+          <h2>Mapping</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>What It Shows</h3>
+              <p>
+                <span class="label">Element Classification Mapping</span> is not a list of every
+                detected segment. It is a preset that maps each class label to a Revit category
+                and an IFC entity.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Review Required</h3>
+              <p>
+                A <span class="label">ReviewRequired</span> status means this class still has
+                unresolved rows in the active scan. Use <span class="label">Review</span> to open
+                Review BIM filtered to that class.
+              </p>
+            </article>
+          </div>
+          <p>
+            After all rows for a class are resolved, Mapping reloads the latest classification CSV.
+            If no unresolved rows remain, the row becomes <span class="label">Final</span> and the
+            Review action is hidden.
+          </p>
+        </section>
+
+        <section id="export">
+          <h2>Export</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>Prepare BIM Handoff</h3>
+              <p>
+                Use Export to prepare and download handoff artifacts. The main outputs are
+                <span class="label">building.ifc</span> and <span class="label">bim_handoff.json</span>.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Export Readiness</h3>
+              <p>
+                This panel shows coordinate validation and remaining review issues. Fewer issues
+                means the model is closer to being ready for delivery.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section id="viewer">
+          <h2>3D Preview Controls</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>RAW / SEGMENTED / CLASSIFIED</h3>
+              <p>
+                <span class="label">RAW</span> shows source points,
+                <span class="label">SEGMENTED</span> shows segmentation groups, and
+                <span class="label">CLASSIFIED</span> shows final or candidate class colors.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Color Index</h3>
+              <p>
+                The Color Index appears in classified mode and explains each color. For example,
+                <span class="label">Wall</span> is red, <span class="label">Floor</span> is green,
+                and <span class="label">Ceiling</span> is blue.
+              </p>
+            </article>
+            <article class="card">
+              <h3>View Cube</h3>
+              <p>
+                Use the cube to switch between front, top, right, and home views, or drag it to
+                adjust the camera orientation.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Preview Size</h3>
+              <p>
+                In Review BIM, drag the divider between the 3D preview and the review table to
+                adjust preview height.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section id="backend">
+          <h2>Backend Status</h2>
+          <p>
+            The status chip in the application header shows the API connection. When it says
+            <span class="label">Backend Connected</span>, processing and real review resolves can run.
+            If the backend is offline, local previews may still work, but API-dependent actions will fail.
+          </p>
+          <ul>
+            <li>Processing uses the job API at <span class="label">http://localhost:5055</span>.</li>
+            <li>Review Resolve uses the classification override endpoints.</li>
+            <li>IFC export depends on artifacts published by the backend job.</li>
+          </ul>
+        </section>
+
+        <section id="tips">
+          <h2>Best Practices</h2>
+          <ul>
+            <li>Start by checking the raw preview before processing.</li>
+            <li>After processing, inspect the classified preview together with the Color Index.</li>
+            <li>If a segment has the wrong color, click it in 3D, classify it, and press Resolve.</li>
+            <li>Return to Mapping after review to confirm resolved classes no longer show Review actions.</li>
+            <li>Do not rely on the IFC output until important Review BIM items have been resolved.</li>
+          </ul>
+        </section>
+
+        <footer>
+          Scan-to-BIM Studio Help. This page is packaged with the local desktop build and opens in the default browser.
+        </footer>
+      </main>
+    </div>
+  </body>
+</html>

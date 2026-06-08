@@ -8,5 +8,7 @@ public interface IWindowController
 
     void ToggleMaximize(Window window);
 
+    void OpenExternal(Uri uri);
+
     void Close(Window window);
 }

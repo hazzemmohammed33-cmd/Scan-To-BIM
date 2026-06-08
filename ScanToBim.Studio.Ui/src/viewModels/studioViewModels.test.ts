@@ -3,6 +3,7 @@ import {
   parseClassificationColorLegend,
   parseIntegrationEvidenceSummary,
   parsePreflightDiagnostic,
+  parseRevitExecutionPreviewSummary,
 } from './studioViewModels.ts'
 
 describe('parseClassificationColorLegend', () => {
@@ -69,6 +70,55 @@ describe('parsePreflightDiagnostic', () => {
       docP10Min: null,
       docP10AboveThreshold: true,
       thresholdProfile: null,
+    })
+  })
+})
+
+describe('parseRevitExecutionPreviewSummary', () => {
+  it('summarizes current normalized Revit execution preview counts', () => {
+    const summary = parseRevitExecutionPreviewSummary(JSON.stringify({
+      artifact_type: 'revit_execution_preview',
+      counts: {
+        would_create_wall: 4,
+        would_create_floor: 1,
+        would_create_ceiling: 1,
+        would_create_opening: 2,
+        would_create_column: 3,
+        would_create_beam: 2,
+        pending_or_rejected_approval: 1,
+      },
+      projected_actions: [
+        {
+          action: 'create_wall_opening',
+          parameters: {
+            opening: { kind: 'door' },
+            family_match: { generated_type_name: 'Door 0.9 x 2.1' },
+          },
+        },
+        {
+          action: 'create_wall_opening',
+          parameters: { opening: { kind: 'window' } },
+        },
+      ],
+      review_actions: [{}],
+      deferred_actions: [{}, {}],
+      rejections: [{}],
+      coordinate_status: { status: 'configured' },
+    }))
+
+    expect(summary).toEqual({
+      walls: 4,
+      floors: 1,
+      ceilings: 1,
+      doors: 1,
+      windows: 1,
+      columns: 3,
+      beams: 2,
+      duplicatedFamilyTypes: 1,
+      fallbackOpenings: 2,
+      pendingApprovals: 1,
+      reviewOnly: 4,
+      coordinateStatus: 'configured',
     })
   })
 })

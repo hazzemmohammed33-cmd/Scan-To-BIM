@@ -1,4 +1,4 @@
-import { Canvas, extend, type ThreeElement, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, extend, type ThreeElement, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
 import { ChevronDown, ChevronUp, Eye, EyeOff, Focus, Minus, Palette, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import * as THREE from 'three'
@@ -18,6 +18,8 @@ interface PointCloudViewerProps {
   mode: ViewerMode
   loading?: boolean
   colorLegend?: ColorLegendEntry[]
+  focusSegmentIndex?: number | null
+  onSegmentSelect?: (segmentIndex: number) => void
 }
 
 const homeOrientation = { yaw: 42, pitch: 24 }
@@ -70,12 +72,16 @@ function Scene({
   visible,
   resetToken,
   viewDirection,
+  focusSegmentIndex,
+  onSegmentSelect,
 }: {
   cloud: XyzPointCloud
   pointSize: number
   visible: boolean
   resetToken: number
   viewDirection: [number, number, number]
+  focusSegmentIndex?: number | null
+  onSegmentSelect?: (segmentIndex: number) => void
 }) {
   const { camera, gl, invalidate, size } = useThree()
   const controls = useRef<OrbitControls | null>(null)
@@ -84,8 +90,9 @@ function Scene({
     resetToken: number
     width: number
     height: number
+    focusSegmentIndex: number | null
   } | null>(null)
-  const geometry = useMemo(() => {
+  const geometryState = useMemo(() => {
     const output = new THREE.BufferGeometry()
     const center = new THREE.Vector3(
       (cloud.bounds.min[0] + cloud.bounds.max[0]) / 2,
@@ -101,21 +108,69 @@ function Scene({
     output.setAttribute('position', new THREE.BufferAttribute(centered, 3))
     output.setAttribute('color', new THREE.BufferAttribute(createLinearColorBuffer(cloud.colors), 3))
     output.computeBoundingSphere()
-    return output
+    return { geometry: output, center }
   }, [cloud])
+  const geometry = geometryState.geometry
 
   useEffect(() => () => geometry.dispose(), [geometry])
+
+  const highlightGeometry = useMemo(() => {
+    if (focusSegmentIndex === null || focusSegmentIndex === undefined || !cloud.segmentIds) {
+      return null
+    }
+
+    const positions = geometry.getAttribute('position') as THREE.BufferAttribute
+    const highlighted: number[] = []
+    for (let index = 0; index < cloud.segmentIds.length; index += 1) {
+      if (cloud.segmentIds[index] !== focusSegmentIndex) {
+        continue
+      }
+
+      highlighted.push(positions.getX(index), positions.getY(index), positions.getZ(index))
+    }
+
+    if (!highlighted.length) {
+      return null
+    }
+
+    const output = new THREE.BufferGeometry()
+    output.setAttribute('position', new THREE.BufferAttribute(new Float32Array(highlighted), 3))
+    output.computeBoundingSphere()
+    return output
+  }, [cloud.segmentIds, focusSegmentIndex, geometry])
+
+  useEffect(() => () => highlightGeometry?.dispose(), [highlightGeometry])
 
   // Three.js cameras and OrbitControls are mutable objects outside React state.
   /* eslint-disable react-hooks/immutability */
   useEffect(() => {
-    const radius = Math.max(geometry.boundingSphere?.radius ?? 1, 1)
+    const focusSegment = focusSegmentIndex === null || focusSegmentIndex === undefined
+      ? undefined
+      : cloud.segments?.find((segment) => segment.segmentIndex === focusSegmentIndex)
+    const focusCenter = focusSegment
+      ? new THREE.Vector3(
+          (focusSegment.bounds.min[0] + focusSegment.bounds.max[0]) / 2,
+          (focusSegment.bounds.min[1] + focusSegment.bounds.max[1]) / 2,
+          (focusSegment.bounds.min[2] + focusSegment.bounds.max[2]) / 2,
+        ).sub(geometryState.center)
+      : null
+    const focusSize = focusSegment
+      ? new THREE.Vector3(
+          Math.max(focusSegment.bounds.max[0] - focusSegment.bounds.min[0], 0.12),
+          Math.max(focusSegment.bounds.max[1] - focusSegment.bounds.min[1], 0.12),
+          Math.max(focusSegment.bounds.max[2] - focusSegment.bounds.min[2], 0.12),
+        )
+      : null
+    const radius = Math.max(
+      focusSize ? focusSize.length() * 0.5 : geometry.boundingSphere?.radius ?? 1,
+      focusSegment ? 0.35 : 1,
+    )
     const perspectiveCamera = camera as THREE.PerspectiveCamera
     const verticalFov = THREE.MathUtils.degToRad(perspectiveCamera.fov)
     const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * perspectiveCamera.aspect)
     const framingMargin = perspectiveCamera.aspect < 1 ? 0.92 : 0.86
     const fitDistance = (radius / Math.sin(Math.min(verticalFov, horizontalFov) / 2)) * framingMargin
-    const target = geometry.boundingSphere?.center ?? new THREE.Vector3(0, 0, 0)
+    const target = focusCenter ?? geometry.boundingSphere?.center ?? new THREE.Vector3(0, 0, 0)
     const cameraDirection = new THREE.Vector3(...viewDirection).normalize()
     const previousFit = fitState.current
     const shouldFit =
@@ -123,7 +178,8 @@ function Scene({
       previousFit.geometry !== geometry ||
       previousFit.resetToken !== resetToken ||
       previousFit.width !== size.width ||
-      previousFit.height !== size.height
+      previousFit.height !== size.height ||
+      previousFit.focusSegmentIndex !== (focusSegmentIndex ?? null)
     const currentTarget = controls.current?.target ?? target
     const currentDistance = camera.position.distanceTo(currentTarget)
     const orbitDistance =
@@ -143,9 +199,10 @@ function Scene({
       resetToken,
       width: size.width,
       height: size.height,
+      focusSegmentIndex: focusSegmentIndex ?? null,
     }
     invalidate()
-  }, [camera, geometry, invalidate, resetToken, size.height, size.width, viewDirection])
+  }, [camera, cloud.segments, focusSegmentIndex, geometry, geometryState.center, invalidate, resetToken, size.height, size.width, viewDirection])
 
   useEffect(() => {
     const instance = controls.current
@@ -162,11 +219,25 @@ function Scene({
   })
   /* eslint-enable react-hooks/immutability */
 
+  const selectPointSegment = (event: ThreeEvent<globalThis.PointerEvent>) => {
+    if (!onSegmentSelect || event.index === undefined || !cloud.segmentIds) {
+      return
+    }
+
+    const segmentIndex = cloud.segmentIds[event.index]
+    if (segmentIndex === undefined) {
+      return
+    }
+
+    event.stopPropagation()
+    onSegmentSelect(Number(segmentIndex))
+  }
+
   return (
     <>
       <gridHelper args={[20, 20, '#263535', '#1c2828']} rotation={[Math.PI / 2, 0, 0]} />
       <axesHelper args={[1.2]} />
-      <points geometry={geometry} visible={visible}>
+      <points geometry={geometry} visible={visible} onClick={onSegmentSelect ? selectPointSegment : undefined}>
         <pointsMaterial
           vertexColors
           size={pointSize}
@@ -174,6 +245,17 @@ function Scene({
           toneMapped={false}
         />
       </points>
+      {highlightGeometry && (
+        <points geometry={highlightGeometry} visible={visible} renderOrder={2}>
+          <pointsMaterial
+            color="#ffffff"
+            size={Math.max(pointSize + 2, 4)}
+            sizeAttenuation={false}
+            toneMapped={false}
+            depthTest={false}
+          />
+        </points>
+      )}
       <orbitControls
         ref={controls}
         args={[camera, gl.domElement]}
@@ -310,7 +392,14 @@ function ViewGizmo({
   )
 }
 
-export function PointCloudViewer({ cloud, mode, loading = false, colorLegend = [] }: PointCloudViewerProps) {
+export function PointCloudViewer({
+  cloud,
+  mode,
+  loading = false,
+  colorLegend = [],
+  focusSegmentIndex = null,
+  onSegmentSelect,
+}: PointCloudViewerProps) {
   const [pointSize, setPointSize] = useState(2)
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
@@ -390,7 +479,7 @@ export function PointCloudViewer({ cloud, mode, loading = false, colorLegend = [
           </button>
         </div>
       </header>
-      <div className="viewer-stage">
+      <div className={onSegmentSelect ? 'viewer-stage selectable' : 'viewer-stage'}>
         {cloud && (
           <Canvas
             camera={{ fov: 42, position: [6, -6, 5], near: 0.01, far: 10000 }}
@@ -404,6 +493,8 @@ export function PointCloudViewer({ cloud, mode, loading = false, colorLegend = [
               visible={visible}
               resetToken={resetToken}
               viewDirection={viewDirection}
+              focusSegmentIndex={focusSegmentIndex}
+              onSegmentSelect={onSegmentSelect}
             />
           </Canvas>
         )}

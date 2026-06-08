@@ -19,6 +19,15 @@ public sealed class MainWindowViewModel : ViewModelBase
         ToggleWindowStateCommand = new RelayCommand(
             parameter => ExecuteWindowCommand(parameter, windowController.ToggleMaximize),
             IsWindowParameter);
+        OpenHelpCommand = new RelayCommand(
+            _ =>
+            {
+                if (HelpUri is Uri helpUri)
+                {
+                    windowController.OpenExternal(helpUri);
+                }
+            },
+            _ => HelpUri is not null);
         CloseWindowCommand = new RelayCommand(
             parameter => ExecuteWindowCommand(parameter, windowController.Close),
             IsWindowParameter);
@@ -27,6 +36,14 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             StudioRootPath = studioUiLocator.ResolveStudioRootPath();
             StudioUri = studioUiLocator.ResolveDesktopEntryUri();
+            try
+            {
+                HelpUri = studioUiLocator.ResolveHelpUri();
+            }
+            catch
+            {
+                HelpUri = null;
+            }
             ShellStatus = DesktopShellStatus.Ready;
             StatusText = "Desktop shell / local MVVM boundary";
         }
@@ -34,6 +51,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             StudioRootPath = string.Empty;
             StudioUri = new Uri("about:blank");
+            HelpUri = null;
             ShellStatus = DesktopShellStatus.MissingStudioBuild;
             StatusText = "Studio UI build missing";
         }
@@ -45,6 +63,8 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public Uri StudioUri { get; }
 
+    public Uri? HelpUri { get; }
+
     public string StudioRootPath { get; }
 
     public DesktopShellStatus ShellStatus { get; }
@@ -54,6 +74,8 @@ public sealed class MainWindowViewModel : ViewModelBase
     public ICommand MinimizeWindowCommand { get; }
 
     public ICommand ToggleWindowStateCommand { get; }
+
+    public ICommand OpenHelpCommand { get; }
 
     public ICommand CloseWindowCommand { get; }
 

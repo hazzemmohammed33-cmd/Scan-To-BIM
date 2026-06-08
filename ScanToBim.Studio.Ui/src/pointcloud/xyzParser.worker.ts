@@ -9,5 +9,9 @@ interface PreviewRequest {
 
 self.onmessage = (event: MessageEvent<PreviewRequest>) => {
   const cloud = parseXyzText(event.data.text, event.data.options)
-  self.postMessage(cloud, { transfer: [cloud.positions.buffer, cloud.colors.buffer] })
+  const transfer: Transferable[] = [cloud.positions.buffer, cloud.colors.buffer]
+  if (cloud.segmentIds) {
+    transfer.push(cloud.segmentIds.buffer)
+  }
+  self.postMessage(cloud, { transfer })
 }

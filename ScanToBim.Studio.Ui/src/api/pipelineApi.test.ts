@@ -11,6 +11,8 @@ describe('PipelineApiClient', () => {
     expect(toKnownArtifactKind('semantic_candidates.xyz')).toBe('semantic_candidates.xyz')
     expect(toKnownArtifactKind('segment_classifications.csv')).toBe('segment_classifications.csv')
     expect(toKnownArtifactKind('building.ifc')).toBe('building.ifc')
+    expect(toKnownArtifactKind('ai_revit_review.json')).toBe('ai_revit_review.json')
+    expect(toKnownArtifactKind('revit_execution_preview.json')).toBe('revit_execution_preview.json')
     expect(toKnownArtifactKind('unknown_artifact')).toBeNull()
   })
 

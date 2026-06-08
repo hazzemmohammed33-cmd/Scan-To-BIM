@@ -86,6 +86,10 @@ export function toKnownArtifactKind(kind: string): ArtifactKind | null {
     'model_semantic_labels.xyz',
     'preflight_json',
     'bim_handoff.json',
+    'ai_revit_review.json',
+    'ai_revit_action_plan.json',
+    'revit_execution_preview.json',
+    'revit_execution_result.json',
     'building.ifc',
   ]
   return knownKinds.find((entry) => entry === normalized) ?? null

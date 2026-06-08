@@ -4,10 +4,25 @@
         Title="ScanToBIM Studio - Review Room Topology"
         Height="560"
         Width="1050"
+        MinHeight="520"
+        MinWidth="900"
+        Background="#0A0F0F"
+        Foreground="#E5EEEE"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResize">
-    <Grid Margin="16">
+    <Window.Resources>
+        <SolidColorBrush x:Key="PanelBrush" Color="#111A1A" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#2D3A3A" />
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="Background" Value="#173A3A" />
+            <Setter Property="Foreground" Value="#E8FFFF" />
+            <Setter Property="BorderBrush" Value="#4EBDBC" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="18">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -15,18 +30,42 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock FontSize="18"
+        <TextBlock FontSize="20"
                    FontWeight="SemiBold"
                    Text="{Binding Plan.MessageToUser}"
                    TextWrapping="Wrap" />
-        <TextBlock Grid.Row="1"
-                   Margin="0,8,0,12"
+        <Border Grid.Row="1"
+                Margin="0,12,0,8"
+                Padding="12"
+                Background="{StaticResource PanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="1">
+            <StackPanel>
+                <TextBlock Text="{Binding ElementSummary}"
+                           FontWeight="SemiBold"
+                           Foreground="#76D6D5" />
+                <TextBlock Margin="0,5,0,0"
+                           Text="{Binding ReviewSummary}"
+                           Foreground="#B8C6C5" />
+                <TextBlock Margin="0,5,0,0"
+                           Text="{Binding CoordinateStatus, StringFormat=Coordinates: {0}}"
+                           Foreground="#879392" />
+            </StackPanel>
+        </Border>
+        <TextBlock Grid.Row="2"
+                   Margin="0,0,0,12"
                    Text="{Binding StatusText}"
-                   Foreground="#B45309"
+                   Foreground="#F3C969"
                    TextWrapping="Wrap" />
 
-        <DataGrid Grid.Row="2"
+        <DataGrid Grid.Row="3"
                   ItemsSource="{Binding Items}"
+                  Background="#111A1A"
+                  Foreground="#E5EEEE"
+                  BorderBrush="{StaticResource BorderBrush}"
+                  RowBackground="#111A1A"
+                  AlternatingRowBackground="#152020"
+                  GridLinesVisibility="Horizontal"
                   AutoGenerateColumns="False"
                   CanUserAddRows="False"
                   IsReadOnly="False"
@@ -53,10 +92,10 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <StackPanel Grid.Row="3" Margin="0,12,0,8">
+        <StackPanel Grid.Row="4" Margin="0,12,0,8">
             <TextBlock
                 Text="Observed geometry remains unchanged in the artifact. Approval applies only to the proposed executable geometry."
-                Foreground="#4B5563"
+                Foreground="#9AA9A8"
                 TextWrapping="Wrap" />
             <Expander Header="Diagnostic details"
                       Margin="0,8,0,0"
@@ -68,14 +107,14 @@
                             <TextBlock Text="{Binding}"
                                        TextWrapping="Wrap"
                                        Margin="0,2,0,2"
-                                       Foreground="#667085" />
+                                       Foreground="#879392" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Expander>
         </StackPanel>
 
-        <StackPanel Grid.Row="4"
+        <StackPanel Grid.Row="5"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right">
             <Button Content="Cancel"

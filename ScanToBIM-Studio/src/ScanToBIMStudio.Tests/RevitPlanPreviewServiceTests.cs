@@ -19,7 +19,7 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal(1, preview.IgnoreCount);
             Assert.Contains("local demo placement allowed", preview.CoordinateStatus);
             Assert.Single(preview.Warnings);
-            Assert.Contains("read-only", preview.ToDisplayText("Ready."));
+            Assert.Contains("Create: 3 walls", preview.ToDisplayText("Ready."));
         }
 
         [Fact]
@@ -42,8 +42,8 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal(1, preview.ColumnCount);
             Assert.Equal(1, preview.BeamCount);
             Assert.Equal(1, preview.ConsolidationCount);
-            Assert.Contains("Columns: 1", text);
-            Assert.Contains("Beams: 1", text);
+            Assert.Contains("1 columns", text);
+            Assert.Contains("1 beams", text);
             Assert.DoesNotContain("Warnings:", text);
             Assert.DoesNotContain("Family sizing decisions:", text);
         }

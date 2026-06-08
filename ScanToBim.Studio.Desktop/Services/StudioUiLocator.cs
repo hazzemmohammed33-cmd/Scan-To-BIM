@@ -33,4 +33,17 @@ public sealed class StudioUiLocator
     {
         return new Uri($"https://{VirtualHostName}/index.html?desktop=1#/workspace");
     }
+
+    public Uri ResolveHelpUri()
+    {
+        string helpPath = Path.Combine(ResolveStudioRootPath(), "help", "index.html");
+        if (File.Exists(helpPath))
+        {
+            return new Uri(helpPath);
+        }
+
+        throw new FileNotFoundException(
+            "ScanToBim.Studio.Ui/dist/help/index.html was not found. Run npm run build in ScanToBim.Studio.Ui first.",
+            helpPath);
+    }
 }

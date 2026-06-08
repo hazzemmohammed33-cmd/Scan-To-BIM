@@ -3,6 +3,16 @@ import type { XyzPointCloud } from '../domain/models.ts'
 const DEFAULT_PREVIEW_LIMIT = 250_000
 const DEFAULT_COLOR: [number, number, number] = [0.28, 0.8, 0.78]
 
+interface MutableSegmentSummary {
+  segmentIndex: number
+  renderedCount: number
+  color?: [number, number, number]
+  bounds: {
+    min: [number, number, number]
+    max: [number, number, number]
+  }
+}
+
 interface ParsedLine {
   position: [number, number, number]
   color: [number, number, number] | null
@@ -68,14 +78,23 @@ export function parseXyzText(text: string, options: XyzParseOptions = {}): XyzPo
   const samplingStep = Math.max(1, Math.ceil(originalCount / maxPoints))
   const positions: number[] = []
   const colors: number[] = []
+  const segmentIds: number[] = []
+  const segments = new Map<number, MutableSegmentSummary>()
   const min: [number, number, number] = [Infinity, Infinity, Infinity]
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
   let validIndex = 0
+  let currentSegmentIndex = -1
+  let previousRgbKey = ''
 
   for (const line of lines) {
     const row = parseLine(line)
     if (row === 'skip' || row === 'invalid') {
       continue
+    }
+    const rgbKey = row.color ? row.color.join(':') : ''
+    if (hasRgb && rgbKey && rgbKey !== previousRgbKey) {
+      currentSegmentIndex += 1
+      previousRgbKey = rgbKey
     }
     const takePoint = validIndex % samplingStep === 0 && positions.length / 3 < maxPoints
     validIndex += 1
@@ -85,6 +104,30 @@ export function parseXyzText(text: string, options: XyzParseOptions = {}): XyzPo
 
     positions.push(...row.position)
     colors.push(...(row.color ?? fallbackColor))
+    if (hasRgb && currentSegmentIndex >= 0) {
+      segmentIds.push(currentSegmentIndex)
+      const segment = segments.get(currentSegmentIndex) ?? {
+        segmentIndex: currentSegmentIndex,
+        renderedCount: 0,
+        color: row.color
+          ? [
+              Math.round(row.color[0] * 255),
+              Math.round(row.color[1] * 255),
+              Math.round(row.color[2] * 255),
+            ]
+          : undefined,
+        bounds: {
+          min: [Infinity, Infinity, Infinity],
+          max: [-Infinity, -Infinity, -Infinity],
+        },
+      }
+      segment.renderedCount += 1
+      row.position.forEach((coordinate, axis) => {
+        segment.bounds.min[axis] = Math.min(segment.bounds.min[axis], coordinate)
+        segment.bounds.max[axis] = Math.max(segment.bounds.max[axis], coordinate)
+      })
+      segments.set(currentSegmentIndex, segment)
+    }
     row.position.forEach((coordinate, axis) => {
       min[axis] = Math.min(min[axis], coordinate)
       max[axis] = Math.max(max[axis], coordinate)
@@ -101,6 +144,14 @@ export function parseXyzText(text: string, options: XyzParseOptions = {}): XyzPo
     name: options.name ?? 'preview.xyz',
     positions: new Float32Array(positions),
     colors: new Float32Array(colors),
+    segmentIds: segmentIds.length ? new Uint32Array(segmentIds) : undefined,
+    segments: [...segments.values()].map((segment) => ({
+      ...segment,
+      bounds: {
+        min: [...segment.bounds.min] as [number, number, number],
+        max: [...segment.bounds.max] as [number, number, number],
+      },
+    })),
     originalCount,
     renderedCount,
     invalidLineCount,

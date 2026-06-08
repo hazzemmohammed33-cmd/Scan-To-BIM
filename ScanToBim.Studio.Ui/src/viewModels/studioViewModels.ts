@@ -157,6 +157,21 @@ export interface PreflightDiagnostic {
   thresholdProfile: string | null
 }
 
+export interface RevitExecutionPreviewSummary {
+  walls: number
+  floors: number
+  ceilings: number
+  doors: number
+  windows: number
+  columns: number
+  beams: number
+  duplicatedFamilyTypes: number
+  fallbackOpenings: number
+  pendingApprovals: number
+  reviewOnly: number
+  coordinateStatus: string
+}
+
 function increment(counts: Record<string, number>, key: string | undefined) {
   const normalized = key?.trim()
   if (!normalized) {
@@ -283,6 +298,59 @@ export function parsePreflightDiagnostic(json: string): PreflightDiagnostic {
   }
 }
 
+export function parseRevitExecutionPreviewSummary(json: string): RevitExecutionPreviewSummary {
+  const parsed = JSON.parse(json) as Record<string, unknown>
+  const counts = readNestedRecord(parsed.counts)
+  const coordinate = readNestedRecord(parsed.coordinate_status)
+  const number = (name: string) => readNumber(counts[name]) ?? 0
+  const projected = Array.isArray(parsed.projected_actions)
+    ? parsed.projected_actions.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === 'object' && !Array.isArray(item),
+      )
+    : []
+  const reviewActions = Array.isArray(parsed.review_actions) ? parsed.review_actions.length : 0
+  const deferredActions = Array.isArray(parsed.deferred_actions) ? parsed.deferred_actions.length : 0
+  const rejections = Array.isArray(parsed.rejections) ? parsed.rejections.length : 0
+  const duplicatedFamilyTypes = projected.filter((action) => {
+    const parameters = readNestedRecord(action.parameters)
+    const familyMatch = readNestedRecord(parameters.family_match)
+    return typeof familyMatch.generated_type_name === 'string' &&
+      familyMatch.generated_type_name.trim().length > 0
+  }).length
+  const openingKinds = projected.reduce<{ doors: number; windows: number }>(
+    (result, action) => {
+      const parameters = readNestedRecord(action.parameters)
+      const opening = readNestedRecord(parameters.opening)
+      const kind = typeof opening.kind === 'string' ? opening.kind.toLowerCase() : ''
+      if (kind === 'door') result.doors += 1
+      if (kind === 'window') result.windows += 1
+      return result
+    },
+    { doors: 0, windows: 0 },
+  )
+
+  return {
+    walls: number('would_create_wall'),
+    floors: number('would_create_floor'),
+    ceilings: number('would_create_ceiling'),
+    doors: openingKinds.doors,
+    windows: openingKinds.windows,
+    columns: number('would_create_column'),
+    beams: number('would_create_beam'),
+    duplicatedFamilyTypes,
+    fallbackOpenings: number('would_create_opening'),
+    pendingApprovals: number('pending_or_rejected_approval'),
+    reviewOnly: reviewActions + deferredActions + rejections,
+    coordinateStatus:
+      typeof coordinate.status === 'string'
+        ? coordinate.status
+        : typeof coordinate.source === 'string'
+          ? coordinate.source
+          : 'unspecified',
+  }
+}
+
 export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
   const { source, revision } = useStudioState()
   const [cloud, setCloud] = useState<XyzPointCloud | null>(null)
@@ -385,6 +453,7 @@ export function useInspectorViewModel(roomId: string) {
   const [fallbackArtifacts, setFallbackArtifacts] = useState<PipelineArtifact[]>([])
   const [integrationSummary, setIntegrationSummary] = useState<IntegrationEvidenceSummary | null>(null)
   const [preflightDiagnostic, setPreflightDiagnostic] = useState<PreflightDiagnostic | null>(null)
+  const [revitPreview, setRevitPreview] = useState<RevitExecutionPreviewSummary | null>(null)
   const room = rooms.find((entry) => entry.id === roomId)
   const folder = folders.find((entry) => entry.id === room?.folderId)
   const areaName = folder?.name.trim() || room?.floor || 'Area'
@@ -479,10 +548,31 @@ export function useInspectorViewModel(roomId: string) {
     }
   }, [areaName, artifactRevision, preflightArtifact, preflightJobId, roomName])
 
+  useEffect(() => {
+    let cancelled = false
+    void pipelineApiClient
+      .getScanArtifactText(areaName, roomName, 'revit_execution_preview.json')
+      .then((json) => {
+        if (!cancelled) {
+          setRevitPreview(parseRevitExecutionPreviewSummary(json))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRevitPreview(null)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [areaName, artifactRevision, roomName])
+
   return {
     artifacts: backendArtifacts?.length ? backendArtifacts : suppressFallback ? [] : fallbackArtifacts,
     integrationSummary,
     preflightDiagnostic,
+    revitPreview,
   }
 }
 
