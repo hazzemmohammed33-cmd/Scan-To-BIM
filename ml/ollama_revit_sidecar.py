@@ -41,9 +41,9 @@ ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 # Model configuration with VRAM thresholds (in MiB)
 # Primary model first, then fallback options in order
 MODEL_PRIORITY = [
-    ("gemma4-26b-a4b-it-qat", 16000),  # Primary: 26B model, ~16GB VRAM needed
-    ("gemma4-12b-it-qat", 10000),       # Fallback: 12B model, ~10GB VRAM needed
-    ("qwen3-8b", 9000),                  # Original: 8B model, ~9GB VRAM needed
+    ("gemma4:26b-a4b-it-qat", 16000),  # Primary: 26B model, ~17GB VRAM needed
+    ("gemma4:12b-it-qat", 10000),       # Fallback: 12B model, ~11GB VRAM needed
+    ("qwen3:8b", 9000),                  # Original: 8B model, ~10GB VRAM needed
 ]
 
 MODEL_ENV_VAR = "OLLAMA_REVIT_MODEL"

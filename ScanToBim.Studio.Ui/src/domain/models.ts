@@ -234,7 +234,7 @@ export interface XyzSegmentSummary {
 }
 
 export interface PointCloudPreviewSource {
-  loadRaw(roomId: string): Promise<XyzPointCloud>
+  loadRaw(roomId: string): Promise<XyzPointCloud | null>
   loadSegmented(roomId: string): Promise<XyzPointCloud | null>
   loadClassified(roomId: string): Promise<XyzPointCloud | null>
 }

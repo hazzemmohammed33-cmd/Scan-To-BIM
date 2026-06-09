@@ -15,7 +15,7 @@ import { studioDataProvider } from '../services/studioServices.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 
 export function roomLabel(room: RoomScan | undefined) {
-  return room?.name ?? 'hallway_1'
+  return room?.name ?? 'No room loaded'
 }
 
 export function validXyzFile(file: File | undefined): file is File {
@@ -420,6 +420,9 @@ export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  // Return empty state if no roomId
+  const effectiveRoomId = roomId || '__uninitialized__'
+
   useEffect(() => {
     let cancelled = false
     // A source or route change begins a new asynchronous local-asset read.
@@ -428,10 +431,10 @@ export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
     setError('')
     const request =
       mode === 'raw'
-        ? source.loadRaw(roomId)
+        ? source.loadRaw(effectiveRoomId)
         : mode === 'segmented'
-          ? source.loadSegmented(roomId)
-          : source.loadClassified(roomId)
+          ? source.loadSegmented(effectiveRoomId)
+          : source.loadClassified(effectiveRoomId)
 
     void request
       .then((value) => {
@@ -454,9 +457,9 @@ export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
     return () => {
       cancelled = true
     }
-  }, [mode, revision, roomId, source])
+  }, [effectiveRoomId, mode, revision, source])
 
-  return { cloud, loading, error }
+return { cloud, loading, error }
 }
 
 function useClassificationCsv(roomId: string, enabled: boolean) {
@@ -648,18 +651,25 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
   const params = useParams()
   const navigate = useNavigate()
   const { folders, rooms, uploadRaw, addActivity } = useStudioState()
-  const roomId = params.roomId ?? rooms[0]?.id ?? 'hallway-1'
+  const roomId = params.roomId ?? rooms[0]?.id ?? ''
   const room = rooms.find((entry) => entry.id === roomId)
   const folder = folders.find((entry) => entry.id === room?.folderId)
   const pointCloud = usePointCloudViewModel(roomId, mode)
   const colorLegend = useClassificationColorLegend(roomId, mode)
+
+  // Redirect to import if no rooms exist
+  useEffect(() => {
+    if (!roomId && !workspace) {
+      navigate('/import', { replace: true })
+    }
+  }, [navigate, roomId, workspace])
 
   const acceptUpload = (file: File | undefined) => {
     if (!validXyzFile(file)) {
       addActivity('Only .xyz or .txt files can be previewed locally in v1', 'warning')
       return
     }
-    const nextRoomId = uploadRaw(roomId, file, room?.folderId)
+    const nextRoomId = uploadRaw(roomId ?? '__new__', file, room?.folderId)
     navigate(`/viewer/raw/${nextRoomId}`)
   }
 
@@ -669,11 +679,13 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
   }
 
   const startProcess = () => {
-    navigate(`/processing/${roomId}`)
+    if (roomId) {
+      navigate(`/processing/${roomId}`)
+    }
   }
 
   return {
-    roomId,
+    roomId: roomId ?? '',
     room,
     workspace,
     mode,
@@ -770,17 +782,26 @@ export function useProcessingViewModel() {
 
 export function useReviewViewModel() {
   const { rooms, artifactsByRoom, reviewedPlansByRoom, saveReviewDecisions, addActivity } = useStudioState()
+  const navigate = useNavigate()
+  const hasRooms = rooms.length > 0
   const roomId =
     rooms.find((room) => room.status === 'review')?.id ??
     rooms.find((room) =>
       artifactsByRoom[room.id]?.some((artifact) => artifact.kind === 'semantic_candidates.xyz'),
     )?.id ??
     rooms.find((room) => room.status === 'processed')?.id ??
-    rooms[0]?.id ??
-    'hallway-1'
+    rooms[0]?.id
+
+  // Redirect to import if no rooms exist
+  useEffect(() => {
+    if (!hasRooms) {
+      navigate('/import', { replace: true })
+    }
+  }, [hasRooms, navigate])
+
   const room = rooms.find((entry) => entry.id === roomId)
-  const pointCloud = usePointCloudViewModel(roomId, 'classified')
-  const classificationCsv = useClassificationCsv(roomId, true)
+  const pointCloud = usePointCloudViewModel(roomId ?? '', 'classified')
+  const classificationCsv = useClassificationCsv(roomId ?? '', true)
   const colorLegend = classificationCsv ? parseClassificationColorLegend(classificationCsv) : []
   const reviewItems = classificationCsv
     ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold)

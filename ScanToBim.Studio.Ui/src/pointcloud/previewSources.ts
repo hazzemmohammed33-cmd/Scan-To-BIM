@@ -12,14 +12,6 @@ interface StoredRawUpload {
 
 const rawUploadStoragePrefix = 'scan-to-bim.raw-upload.'
 
-async function loadStaticAsset(path: string, name: string) {
-  const response = await fetch(path)
-  if (!response.ok) {
-    throw new Error(`Could not load local demo asset: ${name}`)
-  }
-  return parseXyzPreview(await response.text(), { name })
-}
-
 function withSegmentMetadata(classified: XyzPointCloud, segmented: XyzPointCloud | null) {
   if (
     !segmented?.segmentIds ||
@@ -112,7 +104,7 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
     this.rawLoaders.set(roomId, loader)
   }
 
-  async createRawJobFile(roomId: string) {
+async createRawJobFile(roomId: string) {
     const uploaded = this.getRawUpload(roomId)
     if (uploaded) {
       return uploaded
@@ -128,13 +120,7 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
       }
     }
 
-    const response = await fetch('/demo/room.xyz')
-    if (!response.ok) {
-      throw new Error('Could not load demo room.xyz for backend processing')
-    }
-
-    const blob = await response.blob()
-    return new File([blob], `${roomId}.xyz`, { type: 'text/plain' })
+    throw new Error(`No input available for room ${roomId}; upload a point cloud first`)
   }
 
   attachArtifactLoader(roomId: string, mode: ArtifactPreviewMode, loader: ArtifactPreviewLoader) {
@@ -160,7 +146,8 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
       }
     }
 
-    return loadStaticAsset('/demo/room.xyz', `${roomId}/room.xyz`)
+    // No demo fallback - return null to indicate no data available
+    return null
   }
 
   async loadSegmented(roomId: string): Promise<XyzPointCloud | null> {
@@ -173,7 +160,8 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
       throw new Error('Processed segmented XYZ is not available for this uploaded room yet')
     }
 
-    return loadStaticAsset('/demo/room_segmented.xyz', `${roomId}/room_segmented.xyz`)
+    // No demo fallback - return null
+    return null
   }
 
   async loadClassified(roomId: string): Promise<XyzPointCloud | null> {
@@ -197,6 +185,7 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
       throw new Error('Processed classified XYZ is not available for this uploaded room yet')
     }
 
-    return loadStaticAsset('/demo/semantic_candidates.xyz', `${roomId}/semantic_candidates.xyz`)
+    // No demo fallback - return null
+    return null
   }
 }
