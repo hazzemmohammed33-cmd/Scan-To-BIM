@@ -83,13 +83,21 @@ function estimateProgress(status: string, attempt: number) {
   return status === 'succeeded' ? 100 : 0
 }
 
-function explainBackendFailure(message: string) {
-  if (message.includes('Scan-quality preflight failed')) {
-    return `${message}. The scan did not pass a preflight gate; inspect *_preflight.json in the output folder for pd_pts_per_m3_p10, doc_p10, and threshold details.`
-  }
+function explainBackendFailure(message: string, failureCode: string | undefined) {
+   if (message.includes('Scan-quality preflight failed')) {
+     return `${message}. The scan did not pass a preflight gate; inspect *_preflight.json in the output folder for pd_pts_per_m3_p10, doc_p10, and threshold details.`
+   }
 
-  return message
-}
+   if (failureCode === 'topology_generation_failed') {
+     return `${message}. Room shell topology generation failed; inspect *_ai_revit_action_plan.json and *_ai_revit_review.json for floor/ceiling candidates.`
+   }
+
+   if (failureCode === 'preview_generation_failed') {
+     return `${message}. Execution preview generation failed; check geometry validity in *_normalized_room_shell_plan.json.`
+   }
+
+   return message
+ }
 
 function createActivityEntry(id: number, message: string, level: ActivityEntry['level']): ActivityEntry {
   return {
@@ -512,56 +520,61 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     })
     addActivity(`Submitting ${roomId} to backend pipeline`, 'info')
 
-    void (async () => {
-      let jobSubmitted = false
-      try {
-        const file = await source.createRawJobFile(roomId)
-        const room = roomsRef.current.find((entry) => entry.id === roomId)
-        const folder = folders.find((entry) => entry.id === room?.folderId)
-        const inputFormat = file.name.toLowerCase().endsWith('.txt') ? 'txt' : 'auto'
-        const created = await pipelineApiClient.createUploadJob(file, {
-          runSegmentClassification: true,
-          writeFeatureCsv: true,
-          force: true,
-          inputFormat,
-          classificationMode: 'integration',
-          exportMode: 'revit',
-          projectContextPath: 'config/project_context.json',
-          segmentPlaneBoundary: true,
-          segmentPlaneOffsetThreshold: 0.05,
-          scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
-          randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
-          randLaMinCoverage: 0.5,
-          randLaMinVote: 0.55,
-          randLaMinConfidence: 0.6,
-          areaName: folder?.name.trim() || room?.floor || 'Area',
-          roomName: room?.name ?? roomId,
-        })
-        jobSubmitted = true
-        setBackendStatus('connected')
-        setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
-        addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
-        addActivity(`Output folder: ${created.outputDirectory}`, 'info')
+void (async () => {
+       let jobSubmitted = false
+       let finalStatusFailureCode: string | undefined
+       try {
+         const file = await source.createRawJobFile(roomId)
+         const room = roomsRef.current.find((entry) => entry.id === roomId)
+         const folder = folders.find((entry) => entry.id === room?.folderId)
+         const inputFormat = file.name.toLowerCase().endsWith('.txt') ? 'txt' : 'auto'
+         const created = await pipelineApiClient.createUploadJob(file, {
+           runSegmentClassification: true,
+           writeFeatureCsv: true,
+           force: true,
+           inputFormat,
+           classificationMode: 'integration',
+           exportMode: 'revit',
+           projectContextPath: 'config/project_context.json',
+           segmentPlaneBoundary: true,
+           segmentPlaneOffsetThreshold: 0.05,
+           scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
+           randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
+           randLaMinCoverage: 0.5,
+           randLaMinVote: 0.55,
+           randLaMinConfidence: 0.6,
+           areaName: folder?.name.trim() || room?.floor || 'Area',
+           roomName: room?.name ?? roomId,
+         })
+         jobSubmitted = true
+         setBackendStatus('connected')
+         setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
+         addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
+         addActivity(`Output folder: ${created.outputDirectory}`, 'info')
 
-        let finalStatus = await pipelineApiClient.getJob(created.id)
-        for (let attempt = 0; attempt < 120; attempt += 1) {
-          updatePipelineJob(roomId, {
-            status: mapBackendStatus(finalStatus.status),
-            stage: finalStatus.status === 'queued' ? 'Queued' : 'Pipeline execution',
-            progress: estimateProgress(finalStatus.status, attempt),
-          })
+         let finalStatus = await pipelineApiClient.getJob(created.id)
+         for (let attempt = 0; attempt < 120; attempt += 1) {
+           updatePipelineJob(roomId, {
+             status: mapBackendStatus(finalStatus.status),
+             stage: finalStatus.status === 'queued' ? 'Queued' : 'Pipeline execution',
+             progress: estimateProgress(finalStatus.status, attempt),
+           })
 
-          if (finalStatus.status === 'succeeded' || finalStatus.status === 'failed') {
-            break
-          }
+           if (finalStatus.status === 'succeeded' || finalStatus.status === 'failed') {
+             break
+           }
 
-          await wait(1000)
-          finalStatus = await pipelineApiClient.getJob(created.id)
-        }
+           await wait(1000)
+           finalStatus = await pipelineApiClient.getJob(created.id)
+         }
 
-        if (finalStatus.status !== 'succeeded') {
-          throw new Error(finalStatus.errorMessage ?? 'Backend job did not complete successfully')
-        }
+         if (finalStatus.status !== 'succeeded') {
+           finalStatusFailureCode = finalStatus.failureCode
+           throw new Error(
+             finalStatus.errorMessage ??
+             (finalStatusFailureCode ? `${finalStatusFailureCode}` : 'Backend job did not complete successfully')
+           )
+         }
 
         const artifactRecords = await pipelineApiClient.getArtifacts(created.id)
         const artifacts: PipelineArtifact[] = []
@@ -616,12 +629,12 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
           stage: 'Backend processing failed',
           progress: 0,
         })
-        addActivity(
-          jobSubmitted
-            ? `Backend job failed: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error')}`
-            : `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error')}`,
-          'warning',
-        )
+addActivity(
+           jobSubmitted
+             ? `Backend job failed: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`
+             : `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`,
+           'warning',
+         )
       } finally {
         activeProcessing.current.delete(roomId)
       }

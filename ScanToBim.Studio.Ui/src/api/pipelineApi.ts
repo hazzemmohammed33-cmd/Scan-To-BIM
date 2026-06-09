@@ -13,17 +13,19 @@ export interface PipelineApiJobCreated {
 }
 
 export interface PipelineApiJobStatusResponse {
-  id: string
-  status: PipelineApiJobStatus
-  createdBy: string
-  inputFilePath: string
-  outputDirectory: string
-  createdAtUtc: string
-  startedAtUtc: string | null
-  completedAtUtc: string | null
-  errorMessage: string | null
-  artifactCount: number
-}
+   id: string
+   status: PipelineApiJobStatus
+   stage?: string
+   failureCode?: string
+   createdBy: string
+   inputFilePath: string
+   outputDirectory: string
+   createdAtUtc: string
+   startedAtUtc: string | null
+   completedAtUtc: string | null
+   errorMessage: string | null
+   artifactCount: number
+ }
 
 export interface PipelineApiArtifactRecord {
   kind: string

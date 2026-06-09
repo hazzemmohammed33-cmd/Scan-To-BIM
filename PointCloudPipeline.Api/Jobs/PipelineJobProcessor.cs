@@ -94,26 +94,51 @@ namespace PointCloudPipeline.Api.Jobs
                     new BimExportStage()
                 });
 
+                job.Stage = JobStage.Pipeline;
+                await _repository.UpdateAsync(job, cancellationToken);
                 var executor = new PipelineExecutor(stages);
                 ApiRandLaSidecarManager.EnsureSidecarAvailable(context);
                 executor.Execute(context);
 
                 var revitArtifacts = new RevitArtifactPreparationService(_options, _revitArtifactLogger);
+                job.Stage = JobStage.RevitReview;
+                await _repository.UpdateAsync(job, cancellationToken);
                 await revitArtifacts.PrepareAsync(context, cancellationToken);
 
                 PopulateArtifacts(job, context);
 
                 job.Status = JobStatus.Succeeded;
+                job.Stage = JobStage.Succeeded;
                 job.CompletedAtUtc = DateTimeOffset.UtcNow;
                 await _repository.UpdateAsync(job, cancellationToken);
             }
             catch (Exception ex)
             {
                 job.Status = JobStatus.Failed;
+                job.FailureCode = _determineFailureCode(job, ex);
                 job.ErrorMessage = ex.Message;
+                job.Stage = JobStage.Failed;
                 job.CompletedAtUtc = DateTimeOffset.UtcNow;
                 await _repository.UpdateAsync(job, cancellationToken);
             }
+        }
+
+        private static string? _determineFailureCode(JobRecord job, Exception ex)
+        {
+            string message = ex.Message.ToLowerInvariant();
+            if (message.Contains("pipeline"))
+            {
+                return JobFailureCode.PipelineFailed;
+            }
+            if (message.Contains("topology"))
+            {
+                return JobFailureCode.TopologyGenerationFailed;
+            }
+            if (message.Contains("preview"))
+            {
+                return JobFailureCode.PreviewGenerationFailed;
+            }
+            return null;
         }
 
         private static void PopulateArtifacts(JobRecord job, PipelineContext context)

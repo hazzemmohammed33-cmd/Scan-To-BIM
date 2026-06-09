@@ -21,6 +21,7 @@ namespace PointCloudPipeline.Api.Jobs
             string reviewPath = context.ResolveArtifactPath("ai_revit_review.json");
             if (!File.Exists(reviewPath))
             {
+                _logger.LogWarning("No review handoff found at {Path}", reviewPath);
                 return;
             }
 
@@ -52,10 +53,19 @@ namespace PointCloudPipeline.Api.Jobs
                 topologyArgs.Add(ResolveRepositoryRelativePath(_options.ProjectContextPath));
             }
 
-            await RunPythonScriptAsync(
-                "execution/room_shell_topology.py",
-                topologyArgs,
-                cancellationToken);
+            try
+            {
+                await RunPythonScriptAsync(
+                    "execution/room_shell_topology.py",
+                    topologyArgs,
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex.Message.Contains("floor") || ex.Message.Contains("ceiling") || ex.Message.Contains("topology"))
+            {
+                _logger.LogError(ex, "Topology generation failed for job at {OutputDirectory}", context.Config.OutputDirectory);
+                throw new InvalidOperationException(
+                    $"Topology generation failed: {ex.Message}. One floor and one ceiling candidate are required; check *_ai_revit_review.json for candidates.", ex);
+            }
 
             await RunPythonScriptAsync(
                 "execution/revit_execution_preview.py",
