@@ -113,6 +113,14 @@ when those files exist beside the integrated run:
 `revit_execution_preview.json`, and `revit_execution_result.json`. The Studio
 inspector may summarize the execution preview, but it does not generate,
 rewrite, approve, or execute an action plan.
+When normalized room-shell preview preparation encounters missing project
+coordinates with local demo placement disabled, `revit_execution_preview.json`
+is still written. Executable normalized actions are reported as
+`local_placement_forbidden` rejections so the Studio can display the completed
+processing outputs and explain that Revit drawing is blocked until a project
+transform is configured. This preview behavior does not relax the Revit
+execution gate; the command bridge and executor must still consume only a
+validated action plan with an allowed coordinate status.
 Studio upload jobs send explicit integrated-mode intent instead of relying on
 API-only defaults: `ClassificationMode=integration`,
 `RunSegmentClassification=true`, `WriteFeatureCsv=true`, `Force=true`,

@@ -174,7 +174,14 @@ def _build_normalized_preview(
     rejected: list[dict[str, Any]] = []
     deferred: list[dict[str, Any]] = []
     coordinate_status = action_plan.get("coordinate_status", {})
-    matrix = _coordinate_matrix(coordinate_status)
+    coordinate_rejection: str | None = None
+    try:
+        matrix = _coordinate_matrix(coordinate_status)
+    except PreviewValidationError as exc:
+        if str(exc) != "local_placement_forbidden":
+            raise
+        coordinate_rejection = str(exc)
+        matrix = _identity_matrix()
     ready_family_openings = {
         action.get("parameters", {}).get("opening_action_id")
         for action in actions
@@ -198,6 +205,9 @@ def _build_normalized_preview(
             if action.get("parameters", {}).get("execution_state") != "ready":
                 deferred.append(_preserved_action(action))
                 continue
+            if coordinate_rejection is not None:
+                rejected.append(_rejection(action_id, coordinate_rejection))
+                continue
             projected.append(_normalized_projected_action(action))
             continue
         if action_name == "create_wall_opening":
@@ -213,6 +223,9 @@ def _build_normalized_preview(
             ):
                 deferred.append(_preserved_action(action))
                 continue
+        if coordinate_rejection is not None:
+            rejected.append(_rejection(action_id, coordinate_rejection))
+            continue
         try:
             if action_name in CREATE_ACTIONS:
                 geometry = _project_normalized_create_action(action, matrix)

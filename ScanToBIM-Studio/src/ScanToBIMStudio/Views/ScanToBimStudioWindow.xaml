@@ -51,7 +51,7 @@
                         Margin="0,22,0,0"
                         Padding="18,9"
                         Width="220"
-                        Content="Close and reopen Studio"
+                        Content="Reload Studio UI"
                         Visibility="Collapsed"
                         Click="RetryButton_Click" />
             </StackPanel>

@@ -26,6 +26,7 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal("packaged", resolution.SourceMode);
             Assert.Equal(Path.Combine(packagedDir, "index.html"), resolution.SelectedPath);
             Assert.Equal(packagedDir, resolution.PackagedRootPath);
+            Assert.Equal("https://scan-to-bim-studio.local/index.html?desktop=1#/workspace", resolution.SourceUri.ToString());
             Assert.Contains(Path.Combine(packagedDir, "index.html"), resolution.CheckedPaths);
         }
 
@@ -49,6 +50,7 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal("packaged", resolution.SourceMode);
             Assert.Equal(Path.Combine(packagedDir, "index.html"), resolution.SelectedPath);
             Assert.Equal(packagedDir, resolution.PackagedRootPath);
+            Assert.Equal("https://scan-to-bim-studio.local/index.html?desktop=1#/workspace", resolution.SourceUri.ToString());
             Assert.Equal(2, resolution.CheckedPaths.Count);
         }
 

@@ -401,8 +401,12 @@ def test_normalized_preview_blocks_missing_non_demo_transform():
         "allow_local_placement_for_demo": False,
     }
 
-    with pytest.raises(
-        preview.PreviewValidationError,
-        match="local_placement_forbidden",
-    ):
-        preview.build_preview(plan, source_action_plan="normalized.json")
+    result = preview.build_preview(plan, source_action_plan="normalized.json")
+
+    assert result["projected_actions"] == []
+    assert result["counts"]["rejected"] > 0
+    assert {
+        item["code"]
+        for item in result["rejections"]
+    } == {"local_placement_forbidden"}
+    assert result["coordinate_status"]["status"] == "missing"

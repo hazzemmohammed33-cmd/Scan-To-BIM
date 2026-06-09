@@ -169,9 +169,8 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   const [activity, setActivity] = useState<ActivityEntry[]>([
     createActivityEntry(1, 'Local XYZ / TXT preview source ready', 'success'),
     createActivityEntry(2, `Pipeline API target: ${pipelineApiClient.endpoint}`, 'info'),
-    createActivityEntry(3, 'AI planner unavailable; deterministic fallback processing remains enabled', 'warning'),
   ])
-  const nextActivityId = useRef(4)
+  const nextActivityId = useRef(3)
   const activeProcessing = useRef(new Set<string>())
   const roomsRef = useRef<RoomScan[]>(rooms)
   const source = useMemo(() => new LocalDemoPointCloudSource(), [])
@@ -278,22 +277,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
 
       if (pipelineApi) {
         setBackendStatus(pipelineApi.state === 'ready' ? 'connected' : 'offline')
-        addActivity(
-          pipelineApi.state === 'ready'
-            ? `Native host connected Pipeline API at ${pipelineApi.endpoint}`
-            : `Native host reports Pipeline API ${pipelineApi.state}: ${pipelineApi.detail}`,
-          pipelineApi.state === 'ready' ? 'success' : 'warning',
-        )
       }
 
       if (ollamaSidecar) {
         setAiPlannerStatus(ollamaSidecar.state === 'ready' ? 'ready' : 'unavailable')
-        addActivity(
-          ollamaSidecar.state === 'ready'
-            ? 'Native host reports local AI sidecar ready'
-            : 'AI sidecar unavailable; deterministic fallback processing remains enabled',
-          ollamaSidecar.state === 'ready' ? 'success' : 'warning',
-        )
       }
     }
 

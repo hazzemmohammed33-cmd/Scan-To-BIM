@@ -27,6 +27,7 @@ namespace ScanToBIMStudio.Views
         private string _webViewRuntimeVersion = string.Empty;
         private string _currentStartupStage = string.Empty;
         private bool _bootstrapNavigationPending;
+        private bool _initialNavigationReloaded;
         private UiSourceResolution? _uiSourceResolution;
 
         public ScanToBimStudioWindow()
@@ -226,6 +227,7 @@ namespace ScanToBIMStudio.Views
                         _locator.VirtualHostName,
                         _uiSourceResolution.PackagedRootPath,
                         CoreWebView2HostResourceAccessKind.DenyCors);
+                    TraceStartup("Mapped packaged UI root to virtual host: " + _locator.VirtualHostName);
                 }
 
                 await SetStartupStageAsync("Navigating to Studio UI...");
@@ -233,6 +235,25 @@ namespace ScanToBIMStudio.Views
                 return;
             }
 
+            if (!_initialNavigationReloaded)
+            {
+                _initialNavigationReloaded = true;
+                TraceStartup("Initial Studio UI navigation completed; checking for blank first paint.");
+                await Task.Delay(1200);
+                bool blank = await IsDocumentAppearsBlankAsync();
+                TraceStartup("Initial Studio UI blank check: " + blank);
+                if (blank)
+                {
+                    TraceStartup("Performing one-time startup reload.");
+                    StudioWebView.CoreWebView2.Reload();
+                    return;
+                }
+
+                TraceStartup("Startup reload not needed; Studio UI already painted.");
+                return;
+            }
+
+            TraceStartup("Startup reload completed.");
             await SetStartupStageAsync("Loaded");
             RecoveryPanel.Visibility = Visibility.Collapsed;
             await PublishServiceStateAsync();
@@ -241,6 +262,38 @@ namespace ScanToBIMStudio.Views
         private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             TraceStartup("WebView2 message: " + args.WebMessageAsJson);
+        }
+
+        private async Task<bool> IsDocumentAppearsBlankAsync()
+        {
+            if (StudioWebView.CoreWebView2 == null)
+            {
+                return true;
+            }
+
+            try
+            {
+                string script =
+                    "(function(){const body=document.body;const root=document.getElementById('root');return {text:body?body.innerText.trim():'',rootChildren:root?root.children.length:0,bodyChildren:body?body.children.length:0};})()";
+                string response = await StudioWebView.CoreWebView2.ExecuteScriptAsync(script);
+                using JsonDocument document = JsonDocument.Parse(response);
+                JsonElement root = document.RootElement;
+                string text = root.TryGetProperty("text", out JsonElement textElement)
+                    ? textElement.GetString() ?? string.Empty
+                    : string.Empty;
+                int rootChildren = root.TryGetProperty("rootChildren", out JsonElement rootChildrenElement)
+                    ? rootChildrenElement.GetInt32()
+                    : 0;
+                int bodyChildren = root.TryGetProperty("bodyChildren", out JsonElement bodyChildrenElement)
+                    ? bodyChildrenElement.GetInt32()
+                    : 0;
+                return string.IsNullOrWhiteSpace(text) && rootChildren == 0 && bodyChildren <= 1;
+            }
+            catch (Exception ex)
+            {
+                TraceStartup("Blank-page probe failed: " + ex.Message);
+                return true;
+            }
         }
 
         private bool IsAllowedNavigation(string uriText)
@@ -449,7 +502,14 @@ namespace ScanToBIMStudio.Views
 
         private void RetryButton_Click(object sender, RoutedEventArgs e)
         {
-            Close();
+            if (StudioWebView.CoreWebView2 != null)
+            {
+                StudioWebView.CoreWebView2.Reload();
+            }
+            else
+            {
+                Close();
+            }
         }
     }
 }

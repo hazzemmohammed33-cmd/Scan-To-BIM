@@ -144,7 +144,7 @@ namespace ScanToBIMStudio.Services
                 ?? throw new FileNotFoundException("Unable to resolve packaged Studio UI root.", indexPath);
             return new UiSourceResolution(
                 "packaged",
-                new Uri($"https://scan-to-bim-studio.local/{Path.GetFileName(indexPath)}?revit=1#/workspace"),
+                new Uri($"https://scan-to-bim-studio.local/{Path.GetFileName(indexPath)}?desktop=1#/workspace"),
                 indexPath,
                 root,
                 checkedPaths);

@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useStudioState } from '../state/StudioState.tsx'
 
@@ -50,9 +50,35 @@ const panelLimits = {
   right: { defaultWidth: 306, min: 220, max: 460, collapsed: 44 },
 }
 
+const minimumMainWidth = 360
+const panelResizeGap = 16
+
 function clampPanelWidth(value: number, side: 'left' | 'right') {
   const { min, max } = panelLimits[side]
   return Math.min(Math.max(value, min), max)
+}
+
+function getResponsivePanelMax(viewportWidth: number, side: 'left' | 'right') {
+  const ratio = side === 'left' ? 0.28 : 0.24
+  return Math.min(panelLimits[side].max, Math.max(panelLimits[side].min, Math.floor(viewportWidth * ratio)))
+}
+
+function clampPanelsToViewport(leftWidth: number, rightWidth: number, viewportWidth: number) {
+  let nextLeft = Math.min(Math.max(leftWidth, panelLimits.left.min), getResponsivePanelMax(viewportWidth, 'left'))
+  let nextRight = Math.min(Math.max(rightWidth, panelLimits.right.min), getResponsivePanelMax(viewportWidth, 'right'))
+  const totalSideWidth = nextLeft + nextRight
+  const availableSideWidth = Math.max(
+    panelLimits.left.min + panelLimits.right.min,
+    viewportWidth - minimumMainWidth - panelResizeGap,
+  )
+
+  if (totalSideWidth > availableSideWidth) {
+    const scale = availableSideWidth / totalSideWidth
+    nextLeft = Math.max(panelLimits.left.min, Math.floor(nextLeft * scale))
+    nextRight = Math.max(panelLimits.right.min, Math.floor(nextRight * scale))
+  }
+
+  return { leftWidth: nextLeft, rightWidth: nextRight }
 }
 
 function getStoredPanelWidth(key: string, side: 'left' | 'right') {
@@ -215,6 +241,35 @@ export function StudioShell({
       }) as CSSProperties,
     [leftCollapsed, leftWidth, rightCollapsed, rightWidth],
   )
+
+  const syncPanelsToViewport = useCallback(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    const viewportWidth = window.innerWidth
+    const next = clampPanelsToViewport(leftWidth, rightWidth, viewportWidth)
+
+    if (next.leftWidth !== leftWidth) {
+      setLeftCollapsed(false)
+      setLeftWidth(next.leftWidth)
+      window.localStorage.setItem('studio.leftPanelWidth', String(next.leftWidth))
+    }
+
+    if (next.rightWidth !== rightWidth) {
+      setRightCollapsed(false)
+      setRightWidth(next.rightWidth)
+      window.localStorage.setItem('studio.rightPanelWidth', String(next.rightWidth))
+    }
+  }, [leftWidth, rightWidth])
+
+  useEffect(() => {
+    const handleResize = () => syncPanelsToViewport()
+    handleResize()
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [syncPanelsToViewport])
+
   const backendIcon =
     backendStatus === 'connected' ? (
       <CheckCircle2 size={14} />
