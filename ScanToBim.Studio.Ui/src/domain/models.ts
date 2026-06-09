@@ -200,8 +200,8 @@ export interface BridgePackage {
 export interface StudioDataProvider {
   getProject(): Promise<StudioProject>
   getRooms(): Promise<RoomScan[]>
-  getPipelineState(roomId: string): Promise<PipelineJob>
-  getArtifacts(roomId: string): Promise<PipelineArtifact[]>
+  getPipelineState(): Promise<PipelineJob>
+  getArtifacts(): Promise<PipelineArtifact[]>
   getMappings(): Promise<RevitMapping[]>
   getExportReadiness(): Promise<ExportReadiness>
   getBridgePackage(): Promise<BridgePackage>

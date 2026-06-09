@@ -541,8 +541,8 @@ export function useInspectorViewModel(roomId: string) {
       return
     }
 
-    void studioDataProvider.getArtifacts(roomId).then(setFallbackArtifacts)
-  }, [artifactRevision, backendArtifacts, roomId, suppressFallback])
+    void studioDataProvider.getArtifacts().then(setFallbackArtifacts)
+  }, [artifactRevision, backendArtifacts, suppressFallback])
 
   useEffect(() => {
     let cancelled = false

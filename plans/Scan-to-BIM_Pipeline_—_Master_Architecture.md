@@ -198,16 +198,19 @@ instead of a raw list of every skipped segment.
 The optional local AI planning bridge is `ml/ollama_revit_sidecar.py`, served
 with `python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port
 8765`. It exposes `GET /health` and `POST /ai/plan-from-compact`, uses local
-Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`) with
-`OLLAMA_REVIT_MODEL` (default `qwen3:8b`), and returns only a validated action
-plan containing `schema_version`, `artifact_type`, `message_to_user`,
-`needs_user_confirmation`, and bounded actions. The model returns decision-only
-JSON without Revit metadata, geometry, or projection payloads. The sidecar
-hydrates those fields from the compact handoff, preserves strong
-wall/floor/ceiling candidates as create actions, and rejects unknown or
-duplicate source IDs. If Ollama is unreachable or returns empty, truncated, or
-invalid decision JSON, the API must not block processing: it invokes
-`execution/revit_action_plan_fallback.py` to write a deterministic
+Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`). Model selection
+is automatic based on VRAM availability: `gemma4-26b-a4b-it-qat` (primary,
+requires ~17GB VRAM), `gemma4-12b-it-qat` (fallback, requires ~11GB VRAM),
+or `qwen3-8b` (fallback, requires ~10GB VRAM). The `OLLAMA_REVIT_MODEL`
+environment variable can override automatic selection. The sidecar returns only
+a validated action plan containing `schema_version`, `artifact_type`,
+`message_to_user`, `needs_user_confirmation`, and bounded actions. The model
+returns decision-only JSON without Revit metadata, geometry, or projection
+payloads. The sidecar hydrates those fields from the compact handoff,
+preserves strong wall/floor/ceiling candidates as create actions, and rejects
+unknown or duplicate source IDs. If Ollama is unreachable or returns empty,
+truncated, or invalid decision JSON, the API must not block processing: it
+invokes `execution/revit_action_plan_fallback.py` to write a deterministic
 `*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json`.
 That fallback plan preserves strong deterministic wall/floor/ceiling create
 candidates, routes ambiguous or unsupported candidates to review/ignore,
