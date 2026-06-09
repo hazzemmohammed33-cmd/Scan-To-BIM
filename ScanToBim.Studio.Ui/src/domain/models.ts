@@ -141,6 +141,15 @@ export interface ColorLegendEntry {
   count: number
 }
 
+export interface ClassificationReviewItem {
+  segmentIndex: number
+  element: string
+  label: string
+  confidence: number | null
+  reason: string
+  reviewKind: 'review_required' | 'low_confidence'
+}
+
 export interface RevitMapping {
   label: ElementLabel
   revitCategory: string

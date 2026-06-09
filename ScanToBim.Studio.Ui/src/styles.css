@@ -836,6 +836,21 @@ input[type='range'] {
   cursor: crosshair;
 }
 
+.segment-select-tooltip {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  z-index: 5;
+  max-width: 260px;
+  padding: 7px 10px;
+  border: 1px solid rgba(118, 214, 213, 0.28);
+  background: rgba(9, 14, 14, 0.86);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
 .viewer-message {
   height: 100%;
   display: grid;
@@ -1580,6 +1595,13 @@ progress {
   white-space: nowrap;
 }
 
+.issue-table header small {
+  flex: none;
+  color: var(--outline);
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .issue-table header button {
   flex: none;
   height: 26px;
@@ -1717,6 +1739,38 @@ progress {
   margin: 0;
   padding: 16px;
   color: var(--text-muted);
+}
+
+.manual-classify-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 178px;
+  padding: 8px;
+  border: 1px solid rgba(118, 214, 213, 0.36);
+  background: rgba(14, 21, 21, 0.96);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+  transform: translate(8px, 8px);
+}
+
+.manual-classify-menu label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.manual-classify-menu select {
+  height: 30px;
+  border-color: var(--outline-dim);
+  background: var(--surface-low);
+  color: var(--text);
+}
+
+.manual-classify-menu button {
+  width: 100%;
+  margin-top: 7px;
+  color: var(--outline);
 }
 
 .mapping-table {

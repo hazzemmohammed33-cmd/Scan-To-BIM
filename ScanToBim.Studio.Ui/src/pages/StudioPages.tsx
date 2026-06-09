@@ -13,8 +13,9 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { PointCloudViewer } from '../components/PointCloudViewer.tsx'
+import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
 import { xyzPreviewLimit } from '../pointcloud/xyzParser.ts'
@@ -351,7 +352,36 @@ export function ProcessingPage() {
 }
 
 export function ReviewPage() {
-  const { roomId, room, cloud, loading, confirmSelected } = useReviewViewModel()
+  const {
+    roomId,
+    room,
+    cloud,
+    loading,
+    colorLegend,
+    reviewItems,
+    reviewThreshold,
+    confirmSelected,
+    recordManualClassification,
+  } = useReviewViewModel()
+  const [focusedSegmentIndex, setFocusedSegmentIndex] = useState<number | null>(null)
+  const [manualMenu, setManualMenu] = useState<SegmentSelection | null>(null)
+  const [manualLabels, setManualLabels] = useState<Record<number, string>>({})
+  const reviewLabelOptions = ['Wall', 'Floor', 'Ceiling', 'Column', 'Door', 'Window', 'HvacCandidate', 'ReviewRequired']
+
+  const openManualMenu = (selection: SegmentSelection) => {
+    setFocusedSegmentIndex(selection.segmentIndex)
+    setManualMenu(selection)
+  }
+
+  const classifySegment = (segmentIndex: number, label: string) => {
+    if (!label) {
+      return
+    }
+
+    setManualLabels((current) => ({ ...current, [segmentIndex]: label }))
+    setManualMenu(null)
+    recordManualClassification(segmentIndex, label)
+  }
 
   return (
     <StudioShell
@@ -370,21 +400,79 @@ export function ReviewPage() {
         </button>
       </header>
       <div className="review-layout">
-        <PointCloudViewer cloud={cloud} mode="classified" loading={loading} />
+        <div className="review-preview-panel">
+          <PointCloudViewer
+            cloud={cloud}
+            mode="classified"
+            loading={loading}
+            colorLegend={colorLegend}
+            focusSegmentIndex={focusedSegmentIndex}
+            onSegmentSelect={openManualMenu}
+          />
+          {manualMenu && (
+            <div
+              className="manual-classify-menu"
+              style={{ left: manualMenu.clientX, top: manualMenu.clientY }}
+            >
+              <label>
+                Segment {manualMenu.segmentIndex}
+                <select
+                  autoFocus
+                  defaultValue=""
+                  onChange={(event) => classifySegment(manualMenu.segmentIndex, event.target.value)}
+                >
+                  <option value="" disabled>Classify as...</option>
+                  {reviewLabelOptions.map((label) => (
+                    <option value={label} key={label}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" onClick={() => setManualMenu(null)}>Cancel</button>
+            </div>
+          )}
+        </div>
+        <div className="review-preview-resize-handle" aria-hidden="true"><span /></div>
         <section className="issue-table">
           <header>
-            <TriangleAlert size={14} /> REVIEW REQUIRED / 3 ITEMS
+            <span>
+              <TriangleAlert size={14} /> REVIEW REQUIRED / {reviewItems.length} ITEMS
+            </span>
+            <small>Low confidence threshold: {Math.round(reviewThreshold * 100)}%</small>
           </header>
-          {[
-            ['Column 08', '81%', 'Boundary ambiguity'],
-            ['Door Opening 03', '78%', 'Verify host wall'],
-            ['HVAC Candidate 02', '67%', 'Classification required'],
-          ].map(([element, confidence, issue]) => (
-            <div key={element}>
-              <strong>{element}</strong>
-              <span>{issue}</span>
-              <small>{confidence}</small>
-              <button type="button">Resolve</button>
+          <div className="review-batch-toolbar">
+            <span>0 selected</span>
+            <select defaultValue="">
+              <option value="" disabled>Batch classify as...</option>
+              {reviewLabelOptions.map((label) => (
+                <option value={label} key={label}>{label}</option>
+              ))}
+            </select>
+            <button type="button" disabled>Resolve Selected</button>
+            <button type="button" disabled>Undo Last</button>
+          </div>
+          {reviewItems.length === 0 && (
+            <p className="issue-empty">No review-required or low-confidence segments found for this scan.</p>
+          )}
+          {reviewItems.map((item) => (
+            <div
+              className={focusedSegmentIndex === item.segmentIndex ? 'issue-row focused' : 'issue-row'}
+              key={`${item.segmentIndex}-${item.reviewKind}`}
+              onClick={() => setFocusedSegmentIndex(item.segmentIndex)}
+            >
+              <input type="checkbox" aria-label={`Select segment ${item.segmentIndex}`} />
+              <strong>{manualLabels[item.segmentIndex] ?? item.element}</strong>
+              <span>{item.reason}</span>
+              <small>{item.confidence === null ? '--' : `${Math.round(item.confidence * 100)}%`}</small>
+              <select
+                value={manualLabels[item.segmentIndex] ?? ''}
+                onChange={(event) => classifySegment(item.segmentIndex, event.target.value)}
+              >
+                <option value="" disabled>Classify as...</option>
+                {reviewLabelOptions.map((label) => (
+                  <option value={label} key={label}>{label}</option>
+                ))}
+              </select>
+              <button type="button" disabled={!manualLabels[item.segmentIndex]}>Resolve</button>
             </div>
           ))}
         </section>

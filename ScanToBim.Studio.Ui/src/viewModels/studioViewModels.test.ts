@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseClassificationColorLegend,
+  parseClassificationReviewItems,
   parseIntegrationEvidenceSummary,
   parsePreflightDiagnostic,
   parseRevitExecutionPreviewSummary,
@@ -47,6 +48,31 @@ describe('parseIntegrationEvidenceSummary', () => {
     expect(summary.beamEvidence.acceptedModelPriority).toBe(1)
     expect(summary.beamEvidence.geometryOnlyReview).toBe(1)
     expect(summary.beamEvidence.belowThreshold).toBe(1)
+  })
+})
+
+describe('parseClassificationReviewItems', () => {
+  it('keeps only review-required and low-confidence classifications', () => {
+    const items = parseClassificationReviewItems([
+      'segment_index,label,source,confidence,decision_tier,fusion_outcome,promotion_status,residual_reason,method_ids,context_evidence,learned_evidence_status,learned_coverage_ratio,learned_winning_vote_ratio,learned_mean_confidence,learned_winning_raw_class_id,learned_winning_raw_class_name,learned_mapped_label,learned_top_competing_classes,geometry_plausibility_status,fallback_reason,randla_label_space,checkpoint_area,checkpoint_snapshot,evidence_summary,palette_r,palette_g,palette_b',
+      '0,Wall,randla,0.960000,learned,learned_wall_priority_override,final,,,,accepted,0.900000,0.810000,0.930000,3,wall,Wall,[],plausible,,s3dis13,,,accepted wall,230,50,45',
+      '1,ReviewRequired,fusion,0.910000,review,geometry_fallback,review_only,,,,unavailable,,,,,,,,unsupported,host ambiguous,s3dis13,,,review item,255,0,210',
+      '2,Door,randla,0.720000,learned,learned_door_priority_override,final,,,,accepted,0.900000,0.810000,0.720000,3,door,Door,[],plausible,,s3dis13,,,weak door,120,80,255',
+    ].join('\n'))
+
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({
+      segmentIndex: 1,
+      label: 'ReviewRequired',
+      reviewKind: 'review_required',
+      reason: 'host ambiguous',
+    })
+    expect(items[1]).toMatchObject({
+      segmentIndex: 2,
+      label: 'Door',
+      reviewKind: 'low_confidence',
+      reason: 'Low confidence below 85% threshold',
+    })
   })
 })
 

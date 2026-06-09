@@ -1,6 +1,7 @@
 import { useEffect, useState, type DragEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type {
+  ClassificationReviewItem,
   ColorLegendEntry,
   ExportReadiness,
   PipelineArtifact,
@@ -127,6 +128,72 @@ export function parseClassificationColorLegend(csv: string): ColorLegendEntry[] 
         (rightOrder === -1 ? preferredOrder.length : rightOrder)
     }
     return left.label.localeCompare(right.label)
+  })
+}
+
+export const classificationReviewConfidenceThreshold = 0.85
+
+function formatSegmentElement(label: string, segmentIndex: number) {
+  const cleanLabel = visualLegendLabel(label || 'Segment').replace(/([a-z])([A-Z])/g, '$1 $2')
+  return `${cleanLabel} ${String(segmentIndex).padStart(2, '0')}`
+}
+
+export function parseClassificationReviewItems(
+  csv: string,
+  threshold = classificationReviewConfidenceThreshold,
+): ClassificationReviewItem[] {
+  const lines = csv.split(/\r?\n/).filter((line) => line.trim())
+  const header = lines[0] ? parseCsvLine(lines[0]) : []
+  const index = (name: string) => header.indexOf(name)
+  const segmentIndex = index('segment_index')
+  const labelIndex = index('label')
+  const confidenceIndex = index('confidence')
+  const fusionIndex = index('fusion_outcome')
+  const promotionIndex = index('promotion_status')
+  const fallbackReasonIndex = index('fallback_reason')
+  const evidenceSummaryIndex = index('evidence_summary')
+  if (segmentIndex < 0 || labelIndex < 0) {
+    return []
+  }
+
+  return lines.slice(1).flatMap((line) => {
+    const values = parseCsvLine(line)
+    const rawSegmentIndex = Number(values[segmentIndex])
+    const rawLabel = values[labelIndex]?.trim()
+    if (!Number.isInteger(rawSegmentIndex) || !rawLabel) {
+      return []
+    }
+
+    const confidence = confidenceIndex >= 0 ? Number(values[confidenceIndex]) : Number.NaN
+    const normalizedConfidence = Number.isFinite(confidence) ? confidence : null
+    const fusionOutcome = fusionIndex >= 0 ? values[fusionIndex]?.trim() : ''
+    const promotionStatus = promotionIndex >= 0 ? values[promotionIndex]?.trim() : ''
+    const fallbackReason = fallbackReasonIndex >= 0 ? values[fallbackReasonIndex]?.trim() : ''
+    const evidenceSummary = evidenceSummaryIndex >= 0 ? values[evidenceSummaryIndex]?.trim() : ''
+    const isReviewRequired =
+      rawLabel === 'ReviewRequired' ||
+      promotionStatus === 'review_only' ||
+      fusionOutcome === 'review_required'
+    const isLowConfidence =
+      normalizedConfidence !== null &&
+      normalizedConfidence < threshold
+
+    if (!isReviewRequired && !isLowConfidence) {
+      return []
+    }
+
+    const reason = isReviewRequired
+      ? fallbackReason || evidenceSummary || fusionOutcome || 'Marked review required'
+      : `Low confidence below ${Math.round(threshold * 100)}% threshold`
+
+    return [{
+      segmentIndex: rawSegmentIndex,
+      element: formatSegmentElement(rawLabel, rawSegmentIndex),
+      label: rawLabel,
+      confidence: normalizedConfidence,
+      reason,
+      reviewKind: isReviewRequired ? 'review_required' as const : 'low_confidence' as const,
+    }]
   })
 }
 
@@ -396,9 +463,9 @@ export function usePointCloudViewModel(roomId: string, mode: ViewerMode) {
   return { cloud, loading, error }
 }
 
-function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
+function useClassificationCsv(roomId: string, enabled: boolean) {
   const { artifactsByRoom, artifactRevision, folders, rooms } = useStudioState()
-  const [legend, setLegend] = useState<ColorLegendEntry[]>([])
+  const [csv, setCsv] = useState('')
   const classificationArtifact = artifactsByRoom[roomId]?.find(
     (artifact) => artifact.kind === 'segment_classifications.csv',
   )
@@ -410,9 +477,9 @@ function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
 
   useEffect(() => {
     let cancelled = false
-    if (mode !== 'classified' || !classificationArtifact) {
+    if (!enabled || !classificationArtifact) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setLegend([])
+      setCsv('')
       return () => {
         cancelled = true
       }
@@ -430,21 +497,26 @@ function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
     void request
       .then((csv) => {
         if (!cancelled) {
-          setLegend(parseClassificationColorLegend(csv))
+          setCsv(csv)
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setLegend([])
+          setCsv('')
         }
       })
 
     return () => {
       cancelled = true
     }
-  }, [areaName, artifactRevision, classificationArtifact, jobId, mode, roomName])
+  }, [areaName, artifactRevision, classificationArtifact, enabled, jobId, roomName])
 
-  return legend
+  return csv
+}
+
+function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
+  const csv = useClassificationCsv(roomId, mode === 'classified')
+  return csv ? parseClassificationColorLegend(csv) : []
 }
 
 export function useInspectorViewModel(roomId: string) {
@@ -701,14 +773,38 @@ export function useProcessingViewModel() {
 }
 
 export function useReviewViewModel() {
-  const { rooms, addActivity } = useStudioState()
-  const roomId = rooms.find((room) => room.status === 'review')?.id ?? rooms[0]?.id ?? 'hallway-1'
+  const { rooms, artifactsByRoom, addActivity } = useStudioState()
+  const roomId =
+    rooms.find((room) => room.status === 'review')?.id ??
+    rooms.find((room) =>
+      artifactsByRoom[room.id]?.some((artifact) => artifact.kind === 'semantic_candidates.xyz'),
+    )?.id ??
+    rooms.find((room) => room.status === 'processed')?.id ??
+    rooms[0]?.id ??
+    'hallway-1'
   const room = rooms.find((entry) => entry.id === roomId)
   const pointCloud = usePointCloudViewModel(roomId, 'classified')
+  const classificationCsv = useClassificationCsv(roomId, true)
+  const colorLegend = classificationCsv ? parseClassificationColorLegend(classificationCsv) : []
+  const reviewItems = classificationCsv
+    ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold)
+    : []
 
   const confirmSelected = () => addActivity('Review decisions stored in demo state', 'success')
+  const recordManualClassification = (segmentIndex: number, label: string) => {
+    addActivity(`Segment ${segmentIndex} manually re-classified as ${label}`, 'success')
+  }
 
-  return { roomId, room, confirmSelected, ...pointCloud }
+  return {
+    roomId,
+    room,
+    colorLegend,
+    reviewItems,
+    reviewThreshold: classificationReviewConfidenceThreshold,
+    confirmSelected,
+    recordManualClassification,
+    ...pointCloud,
+  }
 }
 
 export function useMappingViewModel() {

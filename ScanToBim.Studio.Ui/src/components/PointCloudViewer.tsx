@@ -19,7 +19,13 @@ interface PointCloudViewerProps {
   loading?: boolean
   colorLegend?: ColorLegendEntry[]
   focusSegmentIndex?: number | null
-  onSegmentSelect?: (segmentIndex: number) => void
+  onSegmentSelect?: (selection: SegmentSelection) => void
+}
+
+export interface SegmentSelection {
+  segmentIndex: number
+  clientX: number
+  clientY: number
 }
 
 const homeOrientation = { yaw: 42, pitch: 24 }
@@ -81,7 +87,7 @@ function Scene({
   resetToken: number
   viewDirection: [number, number, number]
   focusSegmentIndex?: number | null
-  onSegmentSelect?: (segmentIndex: number) => void
+  onSegmentSelect?: (selection: SegmentSelection) => void
 }) {
   const { camera, gl, invalidate, size } = useThree()
   const controls = useRef<OrbitControls | null>(null)
@@ -230,7 +236,11 @@ function Scene({
     }
 
     event.stopPropagation()
-    onSegmentSelect(Number(segmentIndex))
+    onSegmentSelect({
+      segmentIndex: Number(segmentIndex),
+      clientX: event.nativeEvent.clientX,
+      clientY: event.nativeEvent.clientY,
+    })
   }
 
   return (
@@ -404,7 +414,7 @@ export function PointCloudViewer({
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
   const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
-  const [legendCollapsed, setLegendCollapsed] = useState(false)
+  const [legendCollapsed, setLegendCollapsed] = useState(true)
   const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
 
   const updateOrientation = (nextOrientation: GizmoOrientation) => {
@@ -480,6 +490,11 @@ export function PointCloudViewer({
         </div>
       </header>
       <div className={onSegmentSelect ? 'viewer-stage selectable' : 'viewer-stage'}>
+        {onSegmentSelect && (
+          <div className="segment-select-tooltip" role="note">
+            Click on this segment to manually re-classify
+          </div>
+        )}
         {cloud && (
           <Canvas
             camera={{ fov: 42, position: [6, -6, 5], near: 0.01, far: 10000 }}
