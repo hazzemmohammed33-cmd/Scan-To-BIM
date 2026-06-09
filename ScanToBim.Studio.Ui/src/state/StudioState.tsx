@@ -288,7 +288,16 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       const ollamaSidecar = services.find((service) => service.service === 'ollama_revit_sidecar')
 
       if (pipelineApi) {
+        if (pipelineApi.endpoint) {
+          pipelineApiClient.configureBaseUrl(pipelineApi.endpoint)
+        }
         setBackendStatus(pipelineApi.state === 'ready' ? 'connected' : 'offline')
+        addActivity(
+          pipelineApi.state === 'ready'
+            ? `Backend API connected at ${pipelineApiClient.endpoint}`
+            : `Backend API unavailable at ${pipelineApi.endpoint}: ${pipelineApi.detail}`,
+          pipelineApi.state === 'ready' ? 'success' : 'warning',
+        )
       }
 
       if (ollamaSidecar) {

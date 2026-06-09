@@ -73,7 +73,7 @@ namespace ScanToBIMStudio.Services
                 : StudioUi.DeveloperServerUrl.Trim();
 
             Services.PipelineApi.Normalize(
-                "http://127.0.0.1:5207",
+                "http://localhost:5055",
                 "/health/ready",
                 30);
             Services.OllamaRevitSidecar.Normalize(
@@ -100,7 +100,7 @@ namespace ScanToBIMStudio.Services
     {
         public LocalServiceSettings PipelineApi { get; set; } = new LocalServiceSettings
         {
-            Endpoint = "http://127.0.0.1:5207",
+            Endpoint = "http://localhost:5055",
             HealthPath = "/health/ready"
         };
 

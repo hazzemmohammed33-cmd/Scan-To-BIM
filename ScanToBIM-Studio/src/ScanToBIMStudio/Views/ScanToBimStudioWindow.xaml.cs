@@ -337,7 +337,7 @@ namespace ScanToBIMStudio.Views
                         new LocalServiceInstance
                         {
                             Service = "pipeline_api",
-                            Endpoint = _serviceSupervisor.PipelineApiHealthUri,
+                            Endpoint = new Uri(_settings.Services.PipelineApi.Endpoint),
                             State = StudioServiceState.Degraded,
                             Detail = "Native service probe failed: " + ex.Message
                         }

@@ -109,7 +109,7 @@ export function toKnownArtifactKind(kind: string): ArtifactKind | null {
 }
 
 export class PipelineApiClient {
-  private readonly baseUrl: string
+  private baseUrl: string
   private readonly apiKey: string
 
   constructor(baseUrl = configuredPipelineApiBaseUrl(), apiKey = configuredPipelineApiKey()) {
@@ -119,6 +119,18 @@ export class PipelineApiClient {
 
   get endpoint() {
     return this.baseUrl
+  }
+
+  configureBaseUrl(baseUrl: string) {
+    const normalized = trimTrailingSlash(baseUrl.trim())
+    if (normalized) {
+      this.baseUrl = normalized
+      try {
+        window.localStorage.setItem('VITE_SCAN_TO_BIM_API_BASE_URL', normalized)
+      } catch {
+        // Runtime host configuration is best-effort in restricted WebView profiles.
+      }
+    }
   }
 
   async healthReady(signal?: AbortSignal) {

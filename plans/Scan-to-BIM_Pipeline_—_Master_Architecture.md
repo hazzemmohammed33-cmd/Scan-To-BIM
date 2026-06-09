@@ -299,11 +299,16 @@ hosting the packaged React UI through WebView2. `StudioHostSettings.json`
 selects packaged versus developer UI origin, Pipeline API endpoint, Ollama
 sidecar endpoint, optional explicit service auto-start commands, service health
 timeouts, and jobs-root overrides; environment variables may override local
-developer endpoints without changing pipeline defaults. The WPF host probes and
-may start only configured local services, publishes service readiness to the web
-UI, blocks navigation outside the approved origin, and stops only processes it
-owns on shutdown. The web UI handles point-cloud upload/drop, progress, preview,
-review, AI-unavailable warning, fallback processing, and confirmation. It never
+developer endpoints without changing pipeline defaults. The packaged Revit
+Studio default Pipeline API endpoint is `http://localhost:5055`, matching the
+API launch profile used by local development notes. When the WPF host publishes
+service readiness, the web client must treat the published Pipeline API endpoint
+as the active upload/review endpoint instead of retaining a stale build-time
+default. The WPF host probes and may start only configured local services,
+publishes service readiness to the web UI, blocks navigation outside the
+approved origin, and stops only processes it owns on shutdown. The web UI
+handles point-cloud upload/drop, progress, preview, review, AI-unavailable
+warning, fallback processing, and confirmation. It never
 receives direct Revit document-modification authority: Draw is a controlled
 host message that WPF must route through `ExternalEvent`, revalidate against the
 current document and exact reviewed action-plan bytes, and execute only through
@@ -367,9 +372,18 @@ handoff, and writes the deterministic preview from that normalized artifact.
 The sidecar remains running between invocations. Its file-planning endpoint
 reuses an existing action plan when a SHA-256 identity of the model-relevant
 handoff view and configured Ollama model matches; `-Force` bypasses that cache.
+The entry point exposes the same segmentation-tuning knobs used by the runner
+for single-room experiments, including exact output-directory override, voxel
+size, normal K, segment K, segment angle, segment minimum size, curvature
+threshold, plane-boundary enablement, plane-offset threshold, and RandLA minimum
+winning-vote ratio.
 Strong wall/floor/ceiling candidates are resolved deterministically and omitted
 from the model prompt. Ollama reviews only the remaining ambiguous candidates,
 with a bounded output-token budget to prevent non-terminating JSON generation.
+If the local model returns empty, truncated, schema-invalid JSON, or references
+unknown candidate/source IDs, the sidecar falls back to a deterministic
+confirmation-safe plan: strong create candidates are preserved and ambiguous
+model-reviewed candidates are routed to review.
 It intentionally stops before native document modification because Revit
 creation requires interactive confirmation in the add-in.
 

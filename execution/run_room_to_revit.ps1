@@ -3,9 +3,19 @@ param(
     [string]$InputFile,
 
     [string]$OutputRoot = ".\.tmp\mode_runs",
+    [string]$OutputDirectory = "",
     [string]$RandLaEndpoint = "http://127.0.0.1:8002/predict_randla",
     [string]$OllamaModel = "qwen3:8b",
     [int]$AiSidecarPort = 8765,
+    [double]$VoxelSize = 0.02,
+    [int]$NormalK = 20,
+    [int]$SegmentK = 30,
+    [double]$SegmentAngle = 5.0,
+    [int]$SegmentMinSize = 50,
+    [double]$CurvatureThreshold = 0.05,
+    [bool]$SegmentPlaneBoundary = $true,
+    [double]$SegmentPlaneOffsetThreshold = 0.05,
+    [double]$RandLaMinVote = 0.55,
     [switch]$Force
 )
 
@@ -38,8 +48,14 @@ $resolvedInput = (Resolve-Path -LiteralPath $InputFile).Path
 $roomName = [IO.Path]::GetFileNameWithoutExtension($resolvedInput)
 $areaName = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $resolvedInput))
 $resolvedOutputRoot = [IO.Path]::GetFullPath($OutputRoot)
-$outputDirectory = Join-Path (Join-Path $resolvedOutputRoot $areaName) $roomName
-$outputDirectory = Join-Path $outputDirectory "integration run"
+$outputDirectory = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    Join-Path (Join-Path $resolvedOutputRoot $areaName) $roomName
+} else {
+    [IO.Path]::GetFullPath($OutputDirectory)
+}
+if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    $outputDirectory = Join-Path $outputDirectory "integration run"
+}
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
 
 $handoffPath = Join-Path $outputDirectory "${roomName}_ai_revit_review.json"
@@ -84,7 +100,7 @@ $pipelineArguments = @(
     "--project", ".\PipelineRunner\PipelineRunner.csproj",
     "--",
     $resolvedInput,
-    "0.02",
+    $VoxelSize.ToString([System.Globalization.CultureInfo]::InvariantCulture),
     "--input-format", "txt",
     "--output-dir", $outputDirectory,
     "--classification-mode", "integration",
@@ -94,8 +110,14 @@ $pipelineArguments = @(
     "--randla-checkpoint-area", $areaName,
     "--export-mode", "revit",
     "--project-context", ".\config\project_context.json",
-    "--segment-plane-boundary", "true",
-    "--segment-plane-offset-threshold", "0.05"
+    "--normal-k", $NormalK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--segment-k", $SegmentK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--segment-angle", $SegmentAngle.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--segment-min-size", $SegmentMinSize.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--curvature-threshold", $CurvatureThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--segment-plane-boundary", $SegmentPlaneBoundary.ToString().ToLowerInvariant(),
+    "--segment-plane-offset-threshold", $SegmentPlaneOffsetThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+    "--randla-min-vote", $RandLaMinVote.ToString([System.Globalization.CultureInfo]::InvariantCulture)
 )
 
 & dotnet @pipelineArguments

@@ -239,18 +239,27 @@ def test_model_cannot_promote_non_strong_candidate_to_create(monkeypatch):
         {"message": {"content": json.dumps({"unexpected": True})}},
     ],
 )
-def test_invalid_model_output_saves_no_action_plan(monkeypatch, tmp_path, response):
+def test_invalid_model_output_saves_fallback_review_plan(monkeypatch, tmp_path, response):
     _ready(monkeypatch)
     monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: response)
     input_path = tmp_path / "room_ai_revit_review.json"
     input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
     output_path = tmp_path / "room_ai_revit_action_plan.json"
 
-    with pytest.raises(HTTPException):
-        sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
+    result = sidecar.plan_file(sidecar.PlanFromFileRequest(input_path=str(input_path)))
 
     assert input_path.exists()
-    assert not output_path.exists()
+    assert output_path.exists()
+    assert result.cache_hit is False
+    saved = json.loads(output_path.read_text(encoding="utf-8"))
+    assert [action["action"] for action in saved["actions"]] == [
+        "create_wall",
+        "create_floor",
+        "create_ceiling",
+        "review",
+        "review",
+    ]
+    assert "invalid" in saved["actions"][3]["reason"] or "empty" in saved["actions"][3]["reason"]
 
 
 def test_unavailable_model_saves_no_action_plan(monkeypatch, tmp_path):
@@ -270,7 +279,7 @@ def test_unavailable_model_saves_no_action_plan(monkeypatch, tmp_path):
     assert not (tmp_path / "room_ai_revit_action_plan.json").exists()
 
 
-def test_unknown_source_id_is_rejected(monkeypatch):
+def test_unknown_source_id_uses_fallback_review_plan(monkeypatch):
     _ready(monkeypatch)
     response = _valid_model_response()
     payload = json.loads(response["message"]["content"])
@@ -278,8 +287,16 @@ def test_unknown_source_id_is_rejected(monkeypatch):
     response["message"]["content"] = json.dumps(payload)
     monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
 
-    with pytest.raises(HTTPException, match="unknown source_ids"):
-        sidecar.plan_from_compact(_compact_handoff())
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert [action.action for action in plan.actions] == [
+        "create_wall",
+        "create_floor",
+        "create_ceiling",
+        "review",
+        "review",
+    ]
+    assert plan.actions[3].reason.startswith("unknown_model_source")
 
 
 def test_plan_file_writes_default_path_and_artifact_metadata(monkeypatch, tmp_path):

@@ -62,8 +62,14 @@ describe('parseClassificationReviewItems', () => {
       '3,Clutter,geometry,0.540000,fallback,geometry_fallback,final,,,,unavailable,,,,,,,,unsupported,low structural value,s3dis13,,,clutter,120,120,120',
     ].join('\n'))
 
-    expect(items).toHaveLength(1)
+    expect(items).toHaveLength(2)
     expect(items[0]).toMatchObject({
+      segmentIndex: 1,
+      label: 'ReviewRequired',
+      reviewKind: 'review_required',
+      reason: 'host ambiguous',
+    })
+    expect(items[1]).toMatchObject({
       segmentIndex: 2,
       label: 'Door',
       reviewKind: 'low_confidence',

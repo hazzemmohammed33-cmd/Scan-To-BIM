@@ -178,7 +178,7 @@ export function parseClassificationReviewItems(
       rawLabel === 'ReviewRequired' ||
       promotionStatus === 'review_only' ||
       fusionOutcome === 'review_required'
-    if (normalizedConfidence === null || normalizedConfidence >= threshold) {
+    if (!isReviewRequired && (normalizedConfidence === null || normalizedConfidence >= threshold)) {
       return []
     }
 

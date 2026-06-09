@@ -240,16 +240,41 @@ def _request_ollama_decisions(compact_handoff: dict[str, Any]) -> AiDecisionPlan
 
     content = response.get("message", {}).get("content")
     if not isinstance(content, str) or not content.strip():
-        raise HTTPException(status_code=502, detail="Ollama returned an empty decision plan.")
+        return _fallback_decision_plan(compact_handoff, "empty_model_plan")
 
     try:
         decoded = json.loads(content)
         return AiDecisionPlan.model_validate(decoded)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Ollama returned an invalid decision plan: {_compact_error(exc)}",
-        ) from exc
+    except (json.JSONDecodeError, ValidationError):
+        return _fallback_decision_plan(compact_handoff, "invalid_model_plan")
+
+
+def _fallback_decision_plan(compact_handoff: dict[str, Any], reason: str) -> AiDecisionPlan:
+    actions: list[AiActionDecision] = []
+    for candidate in _model_handoff_view(compact_handoff).get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        source_ids = [
+            source_id
+            for source_id in candidate.get("source_ids", [])
+            if isinstance(source_id, str) and source_id.strip()
+        ]
+        if not source_ids:
+            continue
+        actions.append(
+            AiActionDecision(
+                action="review",
+                source_ids=source_ids,
+                confidence=_bounded_confidence(candidate.get("confidence")),
+                reason=f"{reason}: human review required",
+            )
+        )
+
+    return AiDecisionPlan(
+        message_to_user="Model decision output was invalid; routed ambiguous candidates to review.",
+        needs_user_confirmation=True,
+        actions=actions,
+    )
 
 
 def _ollama_plan_payload(compact_handoff: dict[str, Any]) -> dict[str, Any]:
@@ -331,7 +356,10 @@ def _hydrate_action_plan(
     ]
     candidate_by_source, candidate_id_sources = _candidate_lookup(candidates)
     normalized = _normalize_decisions(decisions.actions, candidate_id_sources)
-    _validate_decision_sources(normalized, set(candidate_by_source))
+    if _has_unknown_decision_sources(normalized, set(candidate_by_source)):
+        fallback = _fallback_decision_plan(compact_handoff, "unknown_model_source")
+        normalized = _normalize_decisions(fallback.actions, candidate_id_sources)
+        _validate_decision_sources(normalized, set(candidate_by_source))
     final_decisions = _preserve_strong_candidates(normalized, candidates)
     final_decisions = _resolve_source_conflicts(final_decisions)
 
@@ -576,6 +604,16 @@ def _validate_decision_sources(
                 status_code=502,
                 detail=f"Ollama decision referenced unknown source_ids: {unknown}",
             )
+
+
+def _has_unknown_decision_sources(
+    decisions: list[AiActionDecision],
+    known_source_ids: set[str],
+) -> bool:
+    return any(
+        bool(set(decision.source_ids) - known_source_ids)
+        for decision in decisions
+    )
 
 
 def _action_summary(actions: list[RevitAction]) -> str:

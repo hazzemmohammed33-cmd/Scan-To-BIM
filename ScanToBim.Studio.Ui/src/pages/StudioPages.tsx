@@ -10,10 +10,9 @@ import {
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { drawActionPlan } from '../bridge/revitHostBridge.ts'
-import { ColorIndexToggle } from '../components/ColorIndexToggle.tsx'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
-import type { RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type { RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
 import { xyzPreviewLimit } from '../pointcloud/xyzParser.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 import {
@@ -174,7 +173,6 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
           <h1>{viewModel.headingTitle}</h1>
         </div>
         <div className="heading-actions">
-          {mode === 'classified' && <ColorIndexToggle colorLegend={viewModel.colorLegend} />}
           {mode === 'raw' && (
             <label className="secondary-action">
               <Upload size={14} /> Load XYZ / TXT
@@ -199,7 +197,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
         onDragOver={(event) => event.preventDefault()}
         onDrop={mode === 'raw' ? dropFile : undefined}
       >
-        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} />
+        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} colorLegend={viewModel.colorLegend} />
         {mode === 'raw' && <span className="drop-hint">DROP LOCAL .XYZ / .TXT TO REPLACE RAW PREVIEW</span>}
         {error && <p className="inline-error">{error}</p>}
       </div>
@@ -361,6 +359,7 @@ export function ReviewPage() {
   const [focusedSegmentIndex, setFocusedSegmentIndex] = useState<number | null>(null)
   const [manualMenu, setManualMenu] = useState<SegmentSelection | null>(null)
   const [manualLabels, setManualLabels] = useState<Record<number, string>>({})
+  const [approvedSegments, setApprovedSegments] = useState<Set<number>>(new Set())
   const [confirmedSegments, setConfirmedSegments] = useState<Set<number>>(new Set())
   const [savingReview, setSavingReview] = useState(false)
   const [reviewSaveError, setReviewSaveError] = useState<string | null>(null)
@@ -372,7 +371,6 @@ export function ReviewPage() {
     'Door',
     'Window',
     'HvacCandidate',
-    'ReviewRequired',
     'Clutter',
   ]
 
@@ -387,12 +385,38 @@ export function ReviewPage() {
     }
 
     setManualLabels((current) => ({ ...current, [segmentIndex]: label }))
+    setApprovedSegments((current) => {
+      const next = new Set(current)
+      next.delete(segmentIndex)
+      return next
+    })
     setManualMenu(null)
     recordManualClassification(segmentIndex, label)
   }
-  const pendingResolvedSegments = Object.keys(manualLabels)
-    .map(Number)
-    .filter((segmentIndex) => !confirmedSegments.has(segmentIndex))
+  const toggleApproval = (segmentIndex: number, checked: boolean) => {
+    setApprovedSegments((current) => {
+      const next = new Set(current)
+      if (checked) {
+        next.add(segmentIndex)
+      } else {
+        next.delete(segmentIndex)
+      }
+      return next
+    })
+    if (checked) {
+      setManualLabels((current) => {
+        const next = { ...current }
+        delete next[segmentIndex]
+        return next
+      })
+    }
+  }
+  const pendingResolvedSegments = [
+    ...new Set([
+      ...Object.keys(manualLabels).map(Number),
+      ...approvedSegments,
+    ]),
+  ].filter((segmentIndex) => !confirmedSegments.has(segmentIndex))
   const visibleReviewItems = reviewItems.filter((item) => !confirmedSegments.has(item.segmentIndex))
   const confirmResolvedElements = async () => {
     if (!pendingResolvedSegments.length) {
@@ -402,10 +426,24 @@ export function ReviewPage() {
     setSavingReview(true)
     setReviewSaveError(null)
     try {
-      const decisions = pendingResolvedSegments.flatMap((segmentIndex) => {
+      const decisions = pendingResolvedSegments.flatMap<RevitReviewDecision>((segmentIndex) => {
         const item = reviewItems.find((entry) => entry.segmentIndex === segmentIndex)
         const newLabel = manualLabels[segmentIndex]
-        if (!item || !newLabel) {
+        if (!item) {
+          return []
+        }
+
+        if (!newLabel && approvedSegments.has(segmentIndex)) {
+          return [{
+            source_id: item.sourceId,
+            decision: 'approve' as const,
+            new_label: item.label,
+            confidence_override: 1,
+            reason: 'User confirmed the existing low-confidence classification in Review BIM UI',
+          }]
+        }
+
+        if (!newLabel) {
           return []
         }
 
@@ -420,6 +458,11 @@ export function ReviewPage() {
 
       await saveReviewDecisions(roomId, decisions)
       setConfirmedSegments((current) => new Set([...current, ...pendingResolvedSegments]))
+      setApprovedSegments((current) => {
+        const next = new Set(current)
+        pendingResolvedSegments.forEach((segmentIndex) => next.delete(segmentIndex))
+        return next
+      })
     } catch (error) {
       setReviewSaveError(error instanceof Error ? error.message : 'Could not save review decisions.')
     } finally {
@@ -452,7 +495,6 @@ export function ReviewPage() {
           <h1>Review BIM Candidates</h1>
         </div>
         <div className="heading-actions">
-          <ColorIndexToggle colorLegend={colorLegend} />
           <button
             className="secondary-action"
             type="button"
@@ -477,6 +519,7 @@ export function ReviewPage() {
             cloud={cloud}
             mode="classified"
             loading={loading}
+            colorLegend={colorLegend}
             focusSegmentIndex={focusedSegmentIndex}
             onSegmentSelect={openManualMenu}
           />
@@ -527,6 +570,17 @@ export function ReviewPage() {
               key={`${item.segmentIndex}-${item.reviewKind}`}
               onClick={() => setFocusedSegmentIndex(item.segmentIndex)}
             >
+              <span className="issue-approval-cell">
+                {item.reviewKind === 'review_required' || item.label === 'ReviewRequired' ? null : (
+                  <input
+                    type="checkbox"
+                    aria-label={`Confirm ${item.element}`}
+                    checked={approvedSegments.has(item.segmentIndex)}
+                    onChange={(event) => toggleApproval(item.segmentIndex, event.target.checked)}
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                )}
+              </span>
               <strong>{manualLabels[item.segmentIndex] ?? item.element}</strong>
               <span>{item.reason}</span>
               <small>{item.confidence === null ? '--' : `${Math.round(item.confidence * 100)}%`}</small>

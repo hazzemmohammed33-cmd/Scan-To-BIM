@@ -1,9 +1,10 @@
 import { Canvas, extend, type ThreeElement, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
-import { Eye, EyeOff, Focus, Minus, Plus } from 'lucide-react'
+import { Focus, Minus, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type { ColorLegendEntry, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import { ColorIndexToggle } from './ColorIndexToggle.tsx'
 
 extend({ OrbitControls })
 
@@ -17,6 +18,7 @@ interface PointCloudViewerProps {
   cloud: XyzPointCloud | null
   mode: ViewerMode
   loading?: boolean
+  colorLegend?: ColorLegendEntry[]
   focusSegmentIndex?: number | null
   onSegmentSelect?: (selection: SegmentSelection) => void
 }
@@ -405,11 +407,11 @@ export function PointCloudViewer({
   cloud,
   mode,
   loading = false,
+  colorLegend = [],
   focusSegmentIndex = null,
   onSegmentSelect,
 }: PointCloudViewerProps) {
   const [pointSize, setPointSize] = useState(2)
-  const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
   const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
   const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
@@ -427,6 +429,7 @@ export function PointCloudViewer({
           <span className={mode === 'classified' ? 'active' : ''}>CLASSIFIED</span>
         </div>
         <div className="viewer-actions">
+          {mode === 'classified' && <ColorIndexToggle colorLegend={colorLegend} />}
           <label title="Point size">
             <Minus size={13} />
             <input
@@ -440,9 +443,6 @@ export function PointCloudViewer({
             />
             <Plus size={13} />
           </label>
-          <button type="button" title="Toggle points layer" onClick={() => setVisible((value) => !value)}>
-            {visible ? <Eye size={15} /> : <EyeOff size={15} />}
-          </button>
           <button
             type="button"
             title="Reset view"
@@ -471,7 +471,7 @@ export function PointCloudViewer({
             <Scene
               cloud={cloud}
               pointSize={pointSize}
-              visible={visible}
+              visible
               resetToken={resetToken}
               viewDirection={viewDirection}
               focusSegmentIndex={focusSegmentIndex}
