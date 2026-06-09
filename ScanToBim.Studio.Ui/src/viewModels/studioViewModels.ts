@@ -150,7 +150,6 @@ export function parseClassificationReviewItems(
   const labelIndex = index('label')
   const confidenceIndex = index('confidence')
   const fusionIndex = index('fusion_outcome')
-  const promotionIndex = index('promotion_status')
   const fallbackReasonIndex = index('fallback_reason')
   const evidenceSummaryIndex = index('evidence_summary')
   if (segmentIndex < 0 || labelIndex < 0) {
@@ -171,13 +170,9 @@ export function parseClassificationReviewItems(
     const confidence = confidenceIndex >= 0 ? Number(values[confidenceIndex]) : Number.NaN
     const normalizedConfidence = Number.isFinite(confidence) ? confidence : null
     const fusionOutcome = fusionIndex >= 0 ? values[fusionIndex]?.trim() : ''
-    const promotionStatus = promotionIndex >= 0 ? values[promotionIndex]?.trim() : ''
     const fallbackReason = fallbackReasonIndex >= 0 ? values[fallbackReasonIndex]?.trim() : ''
     const evidenceSummary = evidenceSummaryIndex >= 0 ? values[evidenceSummaryIndex]?.trim() : ''
-    const isReviewRequired =
-      rawLabel === 'ReviewRequired' ||
-      promotionStatus === 'review_only' ||
-      fusionOutcome === 'review_required'
+    const isReviewRequired = rawLabel === 'ReviewRequired'
     if (!isReviewRequired && (normalizedConfidence === null || normalizedConfidence >= threshold)) {
       return []
     }

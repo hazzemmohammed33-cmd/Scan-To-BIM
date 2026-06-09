@@ -593,7 +593,6 @@ h2 {
   position: relative;
   min-height: 0;
   width: 100%;
-  max-width: 1000px;
   flex: 1;
   display: flex;
   overflow: hidden;
@@ -1395,7 +1394,6 @@ progress {
 .review-preview-panel {
   min-width: 0;
   width: 100%;
-  max-width: 1000px;
   min-height: 260px;
   height: min(var(--review-preview-height, 420px), calc(100dvh - 310px));
   display: flex;
@@ -1553,6 +1551,11 @@ progress {
   min-width: 18px;
   display: grid;
   place-items: center;
+  overflow: visible;
+}
+
+.issue-approval-cell input {
+  display: block;
 }
 
 .issue-row span,

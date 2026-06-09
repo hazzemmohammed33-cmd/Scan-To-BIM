@@ -77,8 +77,15 @@ Success:
 - Run current 014 validation and preview generation before atomically replacing
   reviewed outputs.
 - A failed write or preview leaves the previous reviewed plan untouched.
-- Main review rows come only from actionable `review_items`/approval-required
-  actions. Diagnostics are returned separately.
+- Main review rows come only from actionable review data. For integrated
+  classification review this means literal `ReviewRequired` labels plus
+  non-`Clutter` labels below the 85% confidence threshold.
+- High-confidence concrete labels are not review rows, even when legacy
+  promotion/fusion metadata contains `review_only`.
+- Non-`ReviewRequired` low-confidence rows expose an accept-current-label
+  checkbox and a concrete relabel dropdown; literal `ReviewRequired` rows
+  require manual classification and do not expose that checkbox.
+- Diagnostics are returned separately.
 
 ## Artifact Publication
 

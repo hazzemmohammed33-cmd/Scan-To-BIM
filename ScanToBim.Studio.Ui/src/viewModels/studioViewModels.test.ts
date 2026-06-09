@@ -60,6 +60,7 @@ describe('parseClassificationReviewItems', () => {
       '1,ReviewRequired,fusion,0.910000,review,geometry_fallback,review_only,,,,unavailable,,,,,,,,unsupported,host ambiguous,s3dis13,,,review item,255,0,210',
       '2,Door,randla,0.720000,learned,learned_door_priority_override,final,,,,accepted,0.900000,0.810000,0.720000,3,door,Door,[],plausible,,s3dis13,,,weak door,120,80,255',
       '3,Clutter,geometry,0.540000,fallback,geometry_fallback,final,,,,unavailable,,,,,,,,unsupported,low structural value,s3dis13,,,clutter,120,120,120',
+      '4,WallCandidate,fusion,0.970000,review,learned_wall_priority_override,review_only,,,,accepted,0.900000,0.810000,0.970000,3,wall,Wall,[],plausible,,s3dis13,,,legacy review metadata but confident,230,50,45',
     ].join('\n'))
 
     expect(items).toHaveLength(2)

@@ -49,8 +49,13 @@ As a Revit user, I want to select or drop a point cloud, start the current pipel
 1. **Given** a supported point-cloud file, **When** the user starts processing, **Then** the Studio submits it to the current local pipeline and shows the job state until completion or failure.
 2. **Given** a completed execution preview, **When** the preview screen opens, **Then** it shows walls, floors, ceilings, doors, windows, columns, beams, family-type duplication, fallback openings, pending approvals, review-only count, and coordinate status.
 3. **Given** actionable and diagnostic review data, **When** the review screen opens, **Then** only actionable items appear as review rows and diagnostics remain hidden or separately expandable.
-4. **Given** an actionable review item, **When** it is displayed, **Then** it has a working decision control and its decision is reflected in the validated plan used for confirmation.
-5. **Given** all required review decisions are complete, **When** the user proceeds to confirmation, **Then** those decisions are persisted into the reviewed action-plan artifact before Draw becomes available.
+4. **Given** integrated classification data, **When** the review screen builds its candidate list, **Then** it shows only literal `ReviewRequired` classifications and non-`Clutter` classifications below the 85% confidence threshold.
+5. **Given** a non-`ReviewRequired` low-confidence row, **When** it is displayed, **Then** it shows a checkbox allowing the user to accept the current classification without relabeling it.
+6. **Given** a literal `ReviewRequired` row, **When** it is displayed, **Then** it does not show the acceptance checkbox and requires explicit manual classification.
+7. **Given** an actionable review item, **When** it is displayed, **Then** it has a working decision control and its decision is reflected in the validated plan used for confirmation.
+8. **Given** the classification dropdown is visible, **When** the user opens it, **Then** it offers concrete target labels such as Wall, Floor, Ceiling, Column, Door, Window, HvacCandidate, and Clutter, but not `ReviewRequired`.
+9. **Given** the Studio is resized, **When** the review or classified viewer is visible, **Then** the point-cloud viewport fills the available panel width and does not impose a fixed maximum width cap.
+10. **Given** all required review decisions are complete, **When** the user proceeds to confirmation, **Then** those decisions are persisted into the reviewed action-plan artifact before Draw becomes available.
 
 ---
 
@@ -142,8 +147,12 @@ As a Revit user, I want clear recovery behavior when the local interface, pipeli
 - **FR-008A**: If the AI planner is unavailable or returns an invalid plan, the API MUST generate a deterministic fallback `*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json` instead of blocking processing.
 - **FR-008B**: The fallback action plan MUST preserve strong deterministic create candidates, downgrade ambiguous model-only decisions to `review`, preserve source IDs and coordinate status, require user confirmation, and carry metadata identifying the fallback reason.
 - **FR-009**: The preview MUST show user-facing counts for walls, floors, ceilings, doors, windows, columns, beams, duplicated or generated family types, fallback openings, pending approvals, review-only items, and coordinate status.
-- **FR-010**: The main review screen MUST show only actionable review items.
-- **FR-011**: Every visible review row MUST provide a working approval or rejection control.
+- **FR-010**: The main review screen MUST show only actionable review items: literal `ReviewRequired` classifications and non-`Clutter` classifications with confidence below 85%.
+- **FR-010A**: The main review screen MUST NOT show high-confidence non-`ReviewRequired` classifications, including rows carrying legacy `review_only` promotion or fusion metadata.
+- **FR-010B**: The point-cloud viewport MUST fill the available Studio panel width and MUST NOT impose a fixed maximum width cap.
+- **FR-011**: Every visible non-`ReviewRequired` low-confidence row MUST provide a working checkbox to accept the current classification and a concrete relabel dropdown.
+- **FR-011A**: Literal `ReviewRequired` rows MUST require manual classification and MUST NOT show the accept-current-label checkbox.
+- **FR-011B**: The review classification dropdown MUST NOT include `ReviewRequired` as a target label.
 - **FR-012**: Non-actionable diagnostics MUST be hidden by default or displayed in a separate optional diagnostics section.
 - **FR-013**: The confirmation screen MUST show concise user-facing counts and MUST NOT dump long warning collections into the primary confirmation view.
 - **FR-014**: The embedded web interface MUST NOT call Revit document-modification logic directly.

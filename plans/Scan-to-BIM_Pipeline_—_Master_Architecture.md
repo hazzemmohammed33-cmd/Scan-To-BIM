@@ -158,6 +158,15 @@ beam-specific distinctions such as `learned_beam_priority_override`,
 `geometry_structural_without_learned_support`, and `below_learned_threshold`.
 It must not infer whether a beam is model-supported from RGB colors in
 `semantic_candidates.xyz`; point colors show the final label only.
+The main Review BIM table shows only actionable classification rows: literal
+`ReviewRequired` labels and non-`Clutter` labels whose confidence is below the
+85% low-confidence threshold. High-confidence non-`ReviewRequired` rows are
+hidden even if legacy promotion or fusion metadata says `review_only`.
+Low-confidence concrete-label rows include an accept-current-label checkbox and
+a relabel dropdown. Literal `ReviewRequired` rows do not include that checkbox
+and require manual classification; `ReviewRequired` is not a relabel target.
+The classified viewport fills the available Studio panel width instead of using
+a fixed maximum width cap.
 
 Scan-quality preflight remains a hard gate for integrated UI jobs. The shared
 threshold profile in `config/scan_quality_thresholds.yaml` requires
