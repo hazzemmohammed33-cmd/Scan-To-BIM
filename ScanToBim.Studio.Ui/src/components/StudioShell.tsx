@@ -299,10 +299,9 @@ export function StudioShell({
           <span>{subtitle}</span>
         </div>
       </header>
-      <div className="studio-grid">
+<div className="studio-grid">
         <aside className={leftCollapsed ? 'left-panel panel-collapsed' : 'left-panel'}>
           <div className="panel-control-row">
-            <p className="panel-label">PROJECT PIPELINE</p>
             <button
               className="panel-toggle"
               type="button"
@@ -361,11 +360,10 @@ export function StudioShell({
             )}
           </div>
         </aside>
-      </div>
+</div>
       <section className="activity-drawer" aria-label="Activity log">
         <header>
           <span>ACTIVITY / ISSUES</span>
-          <small>LOCAL ARTIFACT WORKFLOW</small>
         </header>
         <div className="activity-items">
           {activity.map((entry) => (
@@ -405,10 +403,9 @@ export function StudioShell({
           </section>
         )}
       </section>
-<footer className="status-bar">
-         <span>XYZ VIEWER READY</span>
-         <span>{backendStatus === 'connected' ? `API: ${backendEndpoint}` : 'BACKEND FALLBACK MODE'}</span>
-       </footer>
+      <footer className="status-bar">
+        <span>{backendStatus === 'connected' ? `API: ${backendEndpoint}` : 'BACKEND FALLBACK MODE'}</span>
+      </footer>
     </div>
   )
 }

@@ -493,7 +493,6 @@ export function PointCloudViewer({
             ? `${cloud.renderedCount.toLocaleString()} / ${cloud.originalCount.toLocaleString()} points shown`
             : '-- points'}
         </span>
-        <span>{cloud?.hasRgb ? 'RGB SOURCE COLORS' : 'NEUTRAL PREVIEW COLOR'}</span>
       </footer>
     </section>
   )

@@ -3,6 +3,12 @@ Local Ollama bridge for AI-assisted Revit action planning.
 
 The model returns decisions only. This module validates those decisions, then
 hydrates trusted Revit parameters from the deterministic compact handoff.
+
+VRAM-based model selection:
+- Uses gemma4-26b-a4b-it-qat when VRAM >= 17GB (primary)
+- Falls back to gemma4-12b-it-qat when VRAM >= 11GB
+- Falls back to qwen3-8b when VRAM < 11GB or unavailable
+- OLLAMA_REVIT_MODEL env var overrides automatic selection
 """
 
 from __future__ import annotations
@@ -10,6 +16,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 from typing import Any, Literal
 import urllib.error
@@ -18,13 +25,30 @@ import urllib.request
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+# Optional imports for VRAM detection
+try:
+    import wmi
+except ImportError:
+    wmi = None  # type: ignore
+
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen3:8b"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_OUTPUT_TOKENS = 2048
 SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
+
+# Model configuration with VRAM thresholds (in MiB)
+# Primary model first, then fallback options in order
+MODEL_PRIORITY = [
+    ("gemma4-26b-a4b-it-qat", 16000),  # Primary: 26B model, ~16GB VRAM needed
+    ("gemma4-12b-it-qat", 10000),       # Fallback: 12B model, ~10GB VRAM needed
+    ("qwen3-8b", 9000),                  # Original: 8B model, ~9GB VRAM needed
+]
+
+MODEL_ENV_VAR = "OLLAMA_REVIT_MODEL"
+VRAM_THRESHOLD_ENV_VAR = "OLLAMA_REVIT_VRAM_THRESHOLD_MIB"
+VRAM_MARGIN_MIB = 1000  # Keep 1GB headroom for other processes
 ALLOWED_ACTIONS = {
     "create_wall",
     "create_floor",
@@ -131,19 +155,20 @@ def health() -> dict[str, Any]:
 @app.post("/ai/plan-from-compact", response_model=RevitActionPlan)
 def plan_from_compact(compact_handoff: dict[str, Any]) -> RevitActionPlan:
     _validate_compact_handoff(compact_handoff)
-    readiness = _planning_readiness()
+    selected_model = _ollama_model()
+    readiness = _planning_readiness(selected_model)
     if readiness["status"] != "ok":
         raise HTTPException(
             status_code=503,
             detail=f"AI Revit planning is not ready: {readiness['detail']}",
         )
 
-    decisions = _request_ollama_decisions(compact_handoff)
+    decisions = _request_ollama_decisions(compact_handoff, selected_model)
     return _hydrate_action_plan(
         decisions,
         compact_handoff,
         planning_input_identity=_planning_input_identity(compact_handoff),
-        planning_model=_ollama_model(),
+        planning_model=selected_model,
     )
 
 
@@ -156,13 +181,13 @@ def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
         if request.output_path
         else _default_action_plan_path(input_path)
     )
+    selected_model = _ollama_model()
     planning_input_identity = _planning_input_identity(compact_handoff)
-    planning_model = _ollama_model()
     if not request.force:
         cached = _read_cached_plan(
             output_path,
             planning_input_identity=planning_input_identity,
-            planning_model=planning_model,
+            planning_model=selected_model,
         )
         if cached is not None:
             return PlanFromFileResponse(
@@ -194,8 +219,69 @@ def plan_from_handoff(handoff: dict[str, Any]) -> RevitActionPlan:
     )
 
 
-def _planning_readiness() -> dict[str, Any]:
-    model = _ollama_model()
+# VRAM-based model selection functions
+
+def _vram_threshold_mib() -> int:
+    """Get the VRAM threshold from environment or use default."""
+    try:
+        threshold = int(os.environ.get(VRAM_THRESHOLD_ENV_VAR, "0"))
+        return max(0, threshold)
+    except (ValueError, TypeError):
+        return 0
+
+
+def _available_vram_mib() -> int:
+    """Detect available VRAM on the system using nvidia-smi or WMI."""
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            lines = result.stdout.strip().splitlines()
+            if lines:
+                return int(lines[0].strip())
+    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError, IndexError):
+        pass
+    try:
+        if wmi is not None:
+            c = wmi.WMI(namespace="root\\cimv2")
+            for adapter in c.Win32_VideoController():
+                if adapter.AdapterRAM and isinstance(adapter.AdapterRAM, int):
+                    return adapter.AdapterRAM // (1024 * 1024)
+    except Exception:
+        pass
+    return 0
+
+
+def _selected_model() -> str:
+    """Select the best available model based on VRAM and environment override."""
+    env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
+    if env_model:
+        return env_model
+
+    available_vram = _available_vram_mib()
+    threshold = _vram_threshold_mib()
+
+    for model_name, required_vram in MODEL_PRIORITY:
+        required = required_vram + VRAM_MARGIN_MIB
+        if available_vram >= required:
+            return model_name
+
+    # Fallback to last model in priority list
+    return MODEL_PRIORITY[-1][0]
+
+
+def _ollama_model() -> str:
+    """Public API for model selection."""
+    return _selected_model()
+
+
+def _planning_readiness(selected_model: str | None = None) -> dict[str, Any]:
+    """Check if the selected model is available and ready."""
+    model = selected_model if selected_model else _ollama_model()
     result: dict[str, Any] = {
         "status": "not_ready",
         "sidecar_live": True,
@@ -203,6 +289,7 @@ def _planning_readiness() -> dict[str, Any]:
         "configured_model": model,
         "model_available": False,
         "detail": "",
+        "selected_model": model,
     }
     try:
         version = _ollama_request("/api/version", {})
@@ -223,13 +310,19 @@ def _planning_readiness() -> dict[str, Any]:
         result["detail"] = f"Configured model '{model}' is not installed."
         return result
 
+    # Check VRAM info
+    available_vram = _available_vram_mib()
+    result["vram_available_mib"] = available_vram
+    result["vram_selected_mib"] = available_vram if available_vram > 0 else None
+
     result["status"] = "ok"
     result["detail"] = "Ollama and configured model are ready."
     return result
 
 
-def _request_ollama_decisions(compact_handoff: dict[str, Any]) -> AiDecisionPlan:
-    payload = _ollama_plan_payload(compact_handoff)
+def _request_ollama_decisions(compact_handoff: dict[str, Any], selected_model: str) -> AiDecisionPlan:
+    """Request decisions from Ollama using the selected model."""
+    payload = _ollama_plan_payload(compact_handoff, selected_model)
     try:
         response = _ollama_request("/api/chat", payload)
     except RuntimeError as exc:
@@ -277,7 +370,7 @@ def _fallback_decision_plan(compact_handoff: dict[str, Any], reason: str) -> AiD
     )
 
 
-def _ollama_plan_payload(compact_handoff: dict[str, Any]) -> dict[str, Any]:
+def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str) -> dict[str, Any]:
     prompt = (
         "/no_think\n"
         "Return only JSON matching the supplied decision schema. Decide actions "
@@ -289,7 +382,7 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any]) -> dict[str, Any]:
         "needs_user_confirmation must be true."
     )
     return {
-        "model": _ollama_model(),
+        "model": model,
         "stream": False,
         "think": False,
         "format": AiDecisionPlan.model_json_schema(),
@@ -668,10 +761,6 @@ def _bounded_confidence(value: Any) -> float:
         return min(1.0, max(0.0, float(value)))
     except (TypeError, ValueError):
         return 0.0
-
-
-def _ollama_model() -> str:
-    return os.environ.get("OLLAMA_REVIT_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
 def _ollama_base_url() -> str:

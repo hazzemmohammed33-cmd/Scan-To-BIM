@@ -13,7 +13,6 @@ import { drawActionPlan } from '../bridge/revitHostBridge.ts'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
-import { xyzPreviewLimit } from '../pointcloud/xyzParser.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 import {
   roomLabel,
@@ -33,7 +32,7 @@ function ViewInspector({
   mode: ViewerMode
   cloud: XyzPointCloud | null
 }) {
-  const { artifacts, integrationSummary, preflightDiagnostic, revitPreview } =
+  const { artifacts, integrationSummary, revitPreview } =
     useInspectorViewModel(room?.id ?? 'hallway-1')
 
   return (
@@ -56,10 +55,6 @@ function ViewInspector({
         <div>
           <dt>Rendered</dt>
           <dd>{cloud?.renderedCount.toLocaleString() ?? '--'}</dd>
-        </div>
-        <div>
-          <dt>Confidence</dt>
-          <dd>{room?.confidence ? `${Math.round(room.confidence * 100)}%` : '--'}</dd>
         </div>
       </dl>
       <p className="panel-label section-gap">ARTIFACTS</p>
@@ -94,29 +89,7 @@ function ViewInspector({
           </dl>
         </>
       )}
-      {preflightDiagnostic && (
-        <>
-          <p className="panel-label section-gap">PREFLIGHT</p>
-          <dl className="property-list">
-            <div>
-              <dt>Density P10</dt>
-              <dd>{preflightDiagnostic.pdPtsPerM3P10?.toLocaleString() ?? '--'}</dd>
-            </div>
-            <div>
-              <dt>Density Gate</dt>
-              <dd>{preflightDiagnostic.pdP10AboveThreshold === null ? '--' : preflightDiagnostic.pdP10AboveThreshold ? 'PASS' : 'FAIL'}</dd>
-            </div>
-            <div>
-              <dt>DOC P10</dt>
-              <dd>{preflightDiagnostic.docP10 ?? '--'}</dd>
-            </div>
-            <div>
-              <dt>DOC Gate</dt>
-              <dd>{preflightDiagnostic.docP10AboveThreshold === null ? '--' : preflightDiagnostic.docP10AboveThreshold ? 'PASS' : 'FAIL'}</dd>
-            </div>
-          </dl>
-        </>
-      )}
+      
       {revitPreview && (
         <>
           <p className="panel-label section-gap">REVIT EXECUTION PREVIEW</p>
@@ -132,10 +105,6 @@ function ViewInspector({
           </dl>
         </>
       )}
-      <p className="format-note">
-        Preview reads local XYZ only and displays up to {xyzPreviewLimit.toLocaleString()} points.
-        E57 and LAS/LAZ stay available after backend adapters are connected.
-      </p>
     </div>
   )
 }
@@ -227,11 +196,6 @@ export function ImportPage() {
               ))}
             </select>
           </label>
-          
-          <p className="format-note">
-            Local XYZ / TXT preview starts immediately. Backend upload occurs when processing starts and the API
-            is reachable.
-          </p>
           {aiPlannerStatus !== 'ready' && (
             <section className="ai-unavailable-warning" aria-label="AI planner unavailable">
               <TriangleAlert size={15} />
