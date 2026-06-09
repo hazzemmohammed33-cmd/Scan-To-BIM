@@ -680,11 +680,11 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
     ...pointCloud,
     title: workspace ? 'Multi-Room Workspace' : roomLabel(room),
     subtitle: workspace
-      ? `North Tower / Level 01${folder ? ` / ${folder.name}` : ''}`
+      ? `${folder ? `${folder.name} / ` : ''}${roomLabel(room)}`
       : `${mode.toUpperCase()} POINT CLOUD PREVIEW`,
     headingEyebrow: workspace ? 'PROJECT WORKSPACE' : 'POINT CLOUD VIEWER',
     headingTitle: workspace
-      ? `North Tower / Level 01${folder ? ` / ${folder.name}` : ''} / ${roomLabel(room)}`
+      ? `${folder ? `${folder.name} / ` : ''}${roomLabel(room)} / ${mode} preview`
       : `${folder ? `${folder.name} / ` : ''}${roomLabel(room)} / ${mode} preview`,
     colorLegend,
     acceptUpload,

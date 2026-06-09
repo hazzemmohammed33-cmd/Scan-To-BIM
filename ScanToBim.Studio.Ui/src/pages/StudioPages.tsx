@@ -227,15 +227,7 @@ export function ImportPage() {
               ))}
             </select>
           </label>
-          <label className="field">
-            Coordinate system
-            <select defaultValue="local">
-              <option value="local">Local survey origin</option>
-            </select>
-          </label>
-          <label className="checkbox">
-            <input defaultChecked type="checkbox" /> Preserve input coordinates
-          </label>
+          
           <p className="format-note">
             Local XYZ / TXT preview starts immediately. Backend upload occurs when processing starts and the API
             is reachable.

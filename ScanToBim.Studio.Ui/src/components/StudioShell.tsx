@@ -405,11 +405,10 @@ export function StudioShell({
           </section>
         )}
       </section>
-      <footer className="status-bar">
-        <span>XYZ VIEWER READY</span>
-        <span>{backendStatus === 'connected' ? `API: ${backendEndpoint}` : 'BACKEND FALLBACK MODE'}</span>
-        <span>COORDINATES: LOCAL SURVEY ORIGIN</span>
-      </footer>
+<footer className="status-bar">
+         <span>XYZ VIEWER READY</span>
+         <span>{backendStatus === 'connected' ? `API: ${backendEndpoint}` : 'BACKEND FALLBACK MODE'}</span>
+       </footer>
     </div>
   )
 }
