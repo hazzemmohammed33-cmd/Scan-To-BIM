@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using PointCloudPipeline.Api.Auth;
 using PointCloudPipeline.Api.Jobs;
+using PointCloudPipeline.Api.RevitReview;
 
 const string StudioCorsPolicy = "StudioCors";
 
@@ -74,6 +76,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.Configure<ApiJobOptions>(builder.Configuration.GetSection(ApiJobOptions.SectionName));
 builder.Services.AddSingleton<IJobRepository, InMemoryJobRepository>();
 builder.Services.AddSingleton<IJobQueue, InMemoryJobQueue>();
+builder.Services.AddSingleton<RevitReviewService>();
 builder.Services.AddHostedService<PipelineJobProcessor>();
 
 var app = builder.Build();
@@ -338,6 +341,62 @@ app.MapGet("/v1/jobs/{id}/artifacts", [Authorize] async (string id, IJobReposito
     return job is null ? Results.NotFound() : Results.Ok(job.Artifacts);
 });
 
+app.MapPost("/v1/jobs/{id}/review/confirm", [Authorize] async (
+    string id,
+    [FromBody] RevitReviewRequest request,
+    IJobRepository repository,
+    RevitReviewService reviewService,
+    CancellationToken cancellationToken) =>
+{
+    JobRecord? job = await repository.GetAsync(id, cancellationToken);
+    if (job is null)
+    {
+        return Results.NotFound();
+    }
+
+    try
+    {
+        RevitReviewResponse response = await reviewService.ConfirmAsync(job, request, cancellationToken);
+        await repository.UpdateAsync(job, cancellationToken);
+        return Results.Ok(response);
+    }
+    catch (Exception ex) when (
+        ex is InvalidOperationException ||
+        ex is FileNotFoundException ||
+        ex is JsonException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+app.MapPost("/api/jobs/{id}/review/confirm", [Authorize] async (
+    string id,
+    [FromBody] RevitReviewRequest request,
+    IJobRepository repository,
+    RevitReviewService reviewService,
+    CancellationToken cancellationToken) =>
+{
+    JobRecord? job = await repository.GetAsync(id, cancellationToken);
+    if (job is null)
+    {
+        return Results.NotFound();
+    }
+
+    try
+    {
+        RevitReviewResponse response = await reviewService.ConfirmAsync(job, request, cancellationToken);
+        await repository.UpdateAsync(job, cancellationToken);
+        return Results.Ok(response);
+    }
+    catch (Exception ex) when (
+        ex is InvalidOperationException ||
+        ex is FileNotFoundException ||
+        ex is JsonException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 app.MapGet("/v1/jobs/{id}/artifacts/{kind}/content", [Authorize] async (
     string id,
     string kind,
@@ -451,7 +510,11 @@ static bool TryGetArtifactSuffix(string kind, out string? suffix)
         "bim_handoff.json" => "bim_handoff.json",
         "ai_revit_review.json" => "ai_revit_review.json",
         "ai_revit_action_plan.json" => "ai_revit_action_plan.json",
+        "ai_revit_review_reviewed.json" => "ai_revit_review_reviewed.json",
+        "ai_revit_action_plan_reviewed.json" => "ai_revit_action_plan_reviewed.json",
+        "normalized_room_shell_plan_reviewed.json" => "normalized_room_shell_plan_reviewed.json",
         "revit_execution_preview.json" => "revit_execution_preview.json",
+        "revit_execution_preview_reviewed.json" => "revit_execution_preview_reviewed.json",
         "revit_execution_result.json" => "revit_execution_result.json",
         "building.ifc" => "building.ifc",
         _ => null

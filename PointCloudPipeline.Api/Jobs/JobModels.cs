@@ -45,8 +45,12 @@ namespace PointCloudPipeline.Api.Jobs
         public const string AiRevitReviewJson = "ai_revit_review.json";
         public const string AiRevitActionPlanJson = "ai_revit_action_plan.json";
         public const string NormalizedRoomShellPlanJson = "normalized_room_shell_plan.json";
+        public const string AiRevitReviewReviewedJson = "ai_revit_review_reviewed.json";
+        public const string AiRevitActionPlanReviewedJson = "ai_revit_action_plan_reviewed.json";
+        public const string NormalizedRoomShellPlanReviewedJson = "normalized_room_shell_plan_reviewed.json";
         public const string ReviewedActionPlan = "reviewed_action_plan";
         public const string RevitExecutionPreviewJson = "revit_execution_preview.json";
+        public const string RevitExecutionPreviewReviewedJson = "revit_execution_preview_reviewed.json";
         public const string RevitExecutionResultJson = "revit_execution_result.json";
         public const string BuildingIfc = "building.ifc";
         public const string PreflightJson = "preflight_json";

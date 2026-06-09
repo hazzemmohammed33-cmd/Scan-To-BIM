@@ -1,9 +1,9 @@
 import { Canvas, extend, type ThreeElement, type ThreeEvent, useFrame, useThree } from '@react-three/fiber'
-import { ChevronDown, ChevronUp, Eye, EyeOff, Focus, Minus, Palette, Plus } from 'lucide-react'
+import { Eye, EyeOff, Focus, Minus, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { ColorLegendEntry, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type { ViewerMode, XyzPointCloud } from '../domain/models.ts'
 
 extend({ OrbitControls })
 
@@ -17,7 +17,6 @@ interface PointCloudViewerProps {
   cloud: XyzPointCloud | null
   mode: ViewerMode
   loading?: boolean
-  colorLegend?: ColorLegendEntry[]
   focusSegmentIndex?: number | null
   onSegmentSelect?: (selection: SegmentSelection) => void
 }
@@ -406,7 +405,6 @@ export function PointCloudViewer({
   cloud,
   mode,
   loading = false,
-  colorLegend = [],
   focusSegmentIndex = null,
   onSegmentSelect,
 }: PointCloudViewerProps) {
@@ -414,7 +412,6 @@ export function PointCloudViewer({
   const [visible, setVisible] = useState(true)
   const [resetToken, setResetToken] = useState(0)
   const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
-  const [legendCollapsed, setLegendCollapsed] = useState(true)
   const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
 
   const updateOrientation = (nextOrientation: GizmoOrientation) => {
@@ -430,37 +427,6 @@ export function PointCloudViewer({
           <span className={mode === 'classified' ? 'active' : ''}>CLASSIFIED</span>
         </div>
         <div className="viewer-actions">
-          {mode === 'classified' && colorLegend.length > 0 && (
-            <div className={legendCollapsed ? 'toolbar-color-index collapsed' : 'toolbar-color-index'}>
-              <button
-                type="button"
-                className="color-index-toggle"
-                aria-expanded={!legendCollapsed}
-                title="Color index"
-                onClick={() => setLegendCollapsed((value) => !value)}
-              >
-                <Palette size={14} />
-                <span>Color index</span>
-                {legendCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-              </button>
-              {!legendCollapsed && (
-                <div className="color-index-popover" aria-label="Classified color index">
-                  <div className="color-index-list">
-                    {colorLegend.map((entry) => (
-                      <div className="color-index-row" key={`${entry.label}-${entry.color.join('-')}`}>
-                        <span
-                          className="color-swatch"
-                          style={{ backgroundColor: `rgb(${entry.color.join(',')})` }}
-                        />
-                        <span>{entry.label}</span>
-                        <small>{entry.count}</small>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
           <label title="Point size">
             <Minus size={13} />
             <input

@@ -21,11 +21,12 @@ describe('parseClassificationColorLegend', () => {
       '7,ReviewRequired,255,190,40',
     ].join('\n'))
 
-    expect(legend).toContainEqual({ label: 'FinishSurface', color: [230, 50, 45], count: 3 })
+    expect(legend).toContainEqual({ label: 'WallCandidate', color: [230, 50, 45], count: 3 })
     expect(legend).toContainEqual({ label: 'Floor', color: [40, 170, 85], count: 2 })
     expect(legend).toContainEqual({ label: 'Ceiling', color: [65, 120, 255], count: 1 })
     expect(legend.filter((entry) => entry.label === 'ReviewRequired')).toHaveLength(2)
     expect(legend.some((entry) => entry.label === 'FinishSurfaceCandidate')).toBe(false)
+    expect(legend.some((entry) => entry.label === 'FinishSurface')).toBe(false)
     expect(legend.some((entry) => entry.label === 'FloorCandidate')).toBe(false)
   })
 })
@@ -58,16 +59,11 @@ describe('parseClassificationReviewItems', () => {
       '0,Wall,randla,0.960000,learned,learned_wall_priority_override,final,,,,accepted,0.900000,0.810000,0.930000,3,wall,Wall,[],plausible,,s3dis13,,,accepted wall,230,50,45',
       '1,ReviewRequired,fusion,0.910000,review,geometry_fallback,review_only,,,,unavailable,,,,,,,,unsupported,host ambiguous,s3dis13,,,review item,255,0,210',
       '2,Door,randla,0.720000,learned,learned_door_priority_override,final,,,,accepted,0.900000,0.810000,0.720000,3,door,Door,[],plausible,,s3dis13,,,weak door,120,80,255',
+      '3,Clutter,geometry,0.540000,fallback,geometry_fallback,final,,,,unavailable,,,,,,,,unsupported,low structural value,s3dis13,,,clutter,120,120,120',
     ].join('\n'))
 
-    expect(items).toHaveLength(2)
+    expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({
-      segmentIndex: 1,
-      label: 'ReviewRequired',
-      reviewKind: 'review_required',
-      reason: 'host ambiguous',
-    })
-    expect(items[1]).toMatchObject({
       segmentIndex: 2,
       label: 'Door',
       reviewKind: 'low_confidence',

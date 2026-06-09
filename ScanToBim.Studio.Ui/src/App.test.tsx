@@ -13,17 +13,6 @@ function mockHealthFetch() {
   })
 }
 
-function mockOfflineHealthFetch() {
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const url = input instanceof Request ? input.url : String(input)
-    if (url.endsWith('/health/ready')) {
-      throw new Error('Pipeline API unavailable')
-    }
-
-    throw new Error(`Unexpected backend call in this test: ${url}`)
-  })
-}
-
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -33,22 +22,21 @@ afterEach(() => {
 describe('Studio navigation and mock actions', () => {
   it('navigates between operational screens', async () => {
     mockHealthFetch()
-    window.history.pushState({}, '', '/mapping')
+    window.history.pushState({}, '', '/review')
     render(<App />)
 
-    expect(await screen.findByText('Element Classification Mapping')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('link', { name: 'Export' }))
-    expect(await screen.findByText('Prepare BIM Handoff')).toBeInTheDocument()
+    expect(await screen.findByText('Review BIM Candidates')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: 'Import Scan' }))
+    expect(window.location.pathname).toBe('/import')
   })
 
-  it('does not create backend jobs when preparing export or using the bridge mock', async () => {
+  it('does not create backend jobs when saving review decisions or drawing', async () => {
     const fetchSpy = mockHealthFetch()
-    window.history.pushState({}, '', '/export')
+    window.history.pushState({}, '', '/review')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Download IFC' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Revit Bridge' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Create Revit Elements' }))
+    expect((await screen.findAllByRole('button', { name: 'Save Review Decisions' })).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Create Revit Elements' })).toBeInTheDocument()
 
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
   })
@@ -77,27 +65,12 @@ describe('Studio navigation and mock actions', () => {
     expect(screen.getByLabelText('Browse XYZ / TXT')).toBeInTheDocument()
   })
 
-  it('presents connected host and service readiness in the status popover', async () => {
+  it('does not show the backend status control in the top bar', async () => {
     mockHealthFetch()
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Check backend status' }))
-
-    expect((await screen.findAllByText('BACKEND CONNECTED')).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('Studio UI')).toBeInTheDocument()
-    expect(screen.getByText('Pipeline API')).toBeInTheDocument()
-    expect(screen.getByText('AI planner')).toBeInTheDocument()
-    expect(screen.getByText('FALLBACK')).toBeInTheDocument()
-  })
-
-  it('presents local recovery status when the backend is unavailable', async () => {
-    mockOfflineHealthFetch()
-    render(<App />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Check backend status' }))
-
-    expect((await screen.findAllByText('LOCAL PREVIEW')).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('NOT RUNNING')).toBeInTheDocument()
-    expect(screen.getByText(/preview local XYZ data without the API/i)).toBeInTheDocument()
+    expect(await screen.findByText('SCAN-TO-BIM')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check backend status' })).not.toBeInTheDocument()
+    expect(screen.queryByText('BACKEND CONNECTED')).not.toBeInTheDocument()
   })
 })

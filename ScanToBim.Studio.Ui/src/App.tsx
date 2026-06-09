@@ -1,9 +1,6 @@
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import {
-  BridgePage,
-  ExportPage,
   ImportPage,
-  MappingPage,
   ProcessingPage,
   ReviewPage,
   ViewerPage,
@@ -26,9 +23,6 @@ export default function App() {
           <Route path="/viewer/classified/:roomId" element={<ViewerPage mode="classified" />} />
           <Route path="/processing/:roomId" element={<ProcessingPage />} />
           <Route path="/review" element={<ReviewPage />} />
-          <Route path="/mapping" element={<MappingPage />} />
-          <Route path="/export" element={<ExportPage />} />
-          <Route path="/bridge" element={<BridgePage />} />
           <Route path="*" element={<Navigate replace to="/workspace" />} />
         </Routes>
       </StudioStateProvider>

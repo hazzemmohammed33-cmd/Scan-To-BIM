@@ -1,4 +1,4 @@
-import type { ArtifactKind } from '../domain/models.ts'
+import type { ArtifactKind, RevitReviewRequest, RevitReviewResponse } from '../domain/models.ts'
 
 export const defaultPipelineApiBaseUrl = 'http://localhost:5055'
 const defaultApiKey = 'dev-local-key'
@@ -29,6 +29,7 @@ export interface PipelineApiArtifactRecord {
   kind: string
   path: string
   sizeBytes: number | null
+  identity?: string | null
 }
 
 export interface PipelineJobUploadOptions {
@@ -94,7 +95,13 @@ export function toKnownArtifactKind(kind: string): ArtifactKind | null {
     'bim_handoff.json',
     'ai_revit_review.json',
     'ai_revit_action_plan.json',
+    'normalized_room_shell_plan.json',
+    'ai_revit_review_reviewed.json',
+    'ai_revit_action_plan_reviewed.json',
+    'normalized_room_shell_plan_reviewed.json',
+    'reviewed_action_plan',
     'revit_execution_preview.json',
+    'revit_execution_preview_reviewed.json',
     'revit_execution_result.json',
     'building.ifc',
   ]
@@ -195,6 +202,18 @@ export class PipelineApiClient {
       throw new Error(`Could not download artifact ${kind}: ${response.status}`)
     }
     return response.blob()
+  }
+
+  async confirmReview(id: string, request: RevitReviewRequest) {
+    const response = await fetch(`${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/review/confirm`, {
+      method: 'POST',
+      headers: {
+        ...this.authHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(request),
+    })
+    return this.parseJsonResponse<RevitReviewResponse>(response, 'save review decisions')
   }
 
   async getScanInputText(areaName: string, roomName: string) {

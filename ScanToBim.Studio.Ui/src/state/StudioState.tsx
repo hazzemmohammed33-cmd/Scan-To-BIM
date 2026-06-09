@@ -15,6 +15,8 @@ import type {
   HostServiceStatus,
   PipelineArtifact,
   PipelineJob,
+  RevitReviewDecision,
+  RevitReviewResponse,
   RoomScan,
   ScanFolder,
 } from '../domain/models.ts'
@@ -36,6 +38,7 @@ interface StudioState {
   pipelineJobs: Record<string, PipelineJob>
   artifactsByRoom: Record<string, PipelineArtifact[]>
   backendJobIdsByRoom: Record<string, string>
+  reviewedPlansByRoom: Record<string, RevitReviewResponse>
   backendStatus: 'checking' | 'connected' | 'offline'
   backendEndpoint: string
   aiPlannerStatus: 'ready' | 'unavailable'
@@ -50,6 +53,7 @@ interface StudioState {
   uploadRaw: (roomId: string, file: File, folderId?: string) => string
   beginProcessing: (roomId: string) => void
   completeProcessing: (roomId: string) => void
+  saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
   addActivity: (message: string, level?: ActivityEntry['level']) => void
 }
 
@@ -102,6 +106,7 @@ const storageKeys = {
   pipelineJobs: 'scan-to-bim.studio.pipelineJobs',
   artifactsByRoom: 'scan-to-bim.studio.artifactsByRoom',
   backendJobIdsByRoom: 'scan-to-bim.studio.backendJobIdsByRoom',
+  reviewedPlansByRoom: 'scan-to-bim.studio.reviewedPlansByRoom',
 }
 
 function readStoredState<T>(key: string, fallback: T): T {
@@ -164,6 +169,9 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   const [backendJobIdsByRoom, setBackendJobIdsByRoom] = useState<Record<string, string>>(() =>
     readStoredState(storageKeys.backendJobIdsByRoom, {}),
   )
+  const [reviewedPlansByRoom, setReviewedPlansByRoom] = useState<Record<string, RevitReviewResponse>>(() =>
+    readStoredState(storageKeys.reviewedPlansByRoom, {}),
+  )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
   const [aiPlannerStatus, setAiPlannerStatus] = useState<'ready' | 'unavailable'>('unavailable')
   const [activity, setActivity] = useState<ActivityEntry[]>([
@@ -198,6 +206,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     writeStoredState(storageKeys.backendJobIdsByRoom, backendJobIdsByRoom)
   }, [backendJobIdsByRoom])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.reviewedPlansByRoom, reviewedPlansByRoom)
+  }, [reviewedPlansByRoom])
 
   useEffect(() => {
     for (const [roomId, artifacts] of Object.entries(artifactsByRoom)) {
@@ -357,6 +369,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       return next
     })
     setBackendJobIdsByRoom((entries) => {
+      const next = { ...entries }
+      delete next[roomId]
+      return next
+    })
+    setReviewedPlansByRoom((entries) => {
       const next = { ...entries }
       delete next[roomId]
       return next
@@ -616,6 +633,39 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     addActivity(`Segmented and classified previews available for ${roomId}`, 'success')
   }, [addActivity, updatePipelineJob])
 
+  const saveReviewDecisions = useCallback(async (roomId: string, decisions: RevitReviewDecision[]) => {
+    const jobId = backendJobIdsByRoom[roomId]
+    if (!jobId) {
+      throw new Error('No backend job is associated with this scan yet.')
+    }
+
+    const response = await pipelineApiClient.confirmReview(jobId, {
+      schema_version: '1.0',
+      room_id: roomId,
+      decisions,
+    })
+    setReviewedPlansByRoom((entries) => ({ ...entries, [roomId]: response }))
+
+    const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
+    const artifacts: PipelineArtifact[] = []
+    for (const artifact of artifactRecords) {
+      const kind = toKnownArtifactKind(artifact.kind)
+      if (kind) {
+        artifacts.push({
+          id: `${jobId}-${kind}`,
+          roomId,
+          kind,
+          state: 'available',
+        })
+      }
+    }
+
+    setArtifactsByRoom((entries) => ({ ...entries, [roomId]: artifacts }))
+    setArtifactRevision((value) => value + 1)
+    addActivity(`Review decisions saved to reviewed action plan: ${response.reviewed_action_plan_path}`, 'success')
+    return response
+  }, [addActivity, backendJobIdsByRoom])
+
   return (
     <StudioContext.Provider
       value={{
@@ -627,6 +677,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         pipelineJobs,
         artifactsByRoom,
         backendJobIdsByRoom,
+        reviewedPlansByRoom,
         backendStatus,
         backendEndpoint: pipelineApiClient.endpoint,
         aiPlannerStatus,
@@ -641,6 +692,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         uploadRaw,
         beginProcessing,
         completeProcessing,
+        saveReviewDecisions,
         addActivity,
       }}
     >

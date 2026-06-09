@@ -57,8 +57,9 @@ function visualLegendLabel(label: string) {
   switch (label) {
     case 'Wall':
     case 'WallCandidate':
+    case 'FinishSurface':
     case 'FinishSurfaceCandidate':
-      return 'FinishSurface'
+      return 'WallCandidate'
     case 'FloorCandidate':
       return 'Floor'
     case 'CeilingCandidate':
@@ -163,6 +164,9 @@ export function parseClassificationReviewItems(
     if (!Number.isInteger(rawSegmentIndex) || !rawLabel) {
       return []
     }
+    if (rawLabel === 'Clutter') {
+      return []
+    }
 
     const confidence = confidenceIndex >= 0 ? Number(values[confidenceIndex]) : Number.NaN
     const normalizedConfidence = Number.isFinite(confidence) ? confidence : null
@@ -174,11 +178,7 @@ export function parseClassificationReviewItems(
       rawLabel === 'ReviewRequired' ||
       promotionStatus === 'review_only' ||
       fusionOutcome === 'review_required'
-    const isLowConfidence =
-      normalizedConfidence !== null &&
-      normalizedConfidence < threshold
-
-    if (!isReviewRequired && !isLowConfidence) {
+    if (normalizedConfidence === null || normalizedConfidence >= threshold) {
       return []
     }
 
@@ -188,6 +188,7 @@ export function parseClassificationReviewItems(
 
     return [{
       segmentIndex: rawSegmentIndex,
+      sourceId: `segment_${String(rawSegmentIndex).padStart(6, '0')}`,
       element: formatSegmentElement(rawLabel, rawSegmentIndex),
       label: rawLabel,
       confidence: normalizedConfidence,
@@ -773,7 +774,7 @@ export function useProcessingViewModel() {
 }
 
 export function useReviewViewModel() {
-  const { rooms, artifactsByRoom, addActivity } = useStudioState()
+  const { rooms, artifactsByRoom, reviewedPlansByRoom, saveReviewDecisions, addActivity } = useStudioState()
   const roomId =
     rooms.find((room) => room.status === 'review')?.id ??
     rooms.find((room) =>
@@ -790,7 +791,6 @@ export function useReviewViewModel() {
     ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold)
     : []
 
-  const confirmSelected = () => addActivity('Review decisions stored in demo state', 'success')
   const recordManualClassification = (segmentIndex: number, label: string) => {
     addActivity(`Segment ${segmentIndex} manually re-classified as ${label}`, 'success')
   }
@@ -801,7 +801,8 @@ export function useReviewViewModel() {
     colorLegend,
     reviewItems,
     reviewThreshold: classificationReviewConfidenceThreshold,
-    confirmSelected,
+    reviewedPlan: reviewedPlansByRoom[roomId],
+    saveReviewDecisions,
     recordManualClassification,
     ...pointCloud,
   }

@@ -1,27 +1,19 @@
 import {
-  AlertTriangle,
-  Box,
   ChevronDown,
   ChevronRight,
-  CheckCircle2,
   Database,
   FileInput,
   Folder,
   FolderPlus,
   GripVertical,
   Layers3,
-  Package,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  RefreshCw,
   ScanLine,
-  Server,
-  SquareStack,
   TriangleAlert,
   Trash2,
-  XCircle,
   X,
 } from 'lucide-react'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
@@ -40,9 +32,6 @@ const pipeline = [
   { path: '/import', label: 'Import Scan', icon: FileInput },
   { path: '/workspace', label: 'Workspace', icon: ScanLine },
   { path: '/review', label: 'Review BIM', icon: TriangleAlert },
-  { path: '/mapping', label: 'Mapping', icon: SquareStack },
-  { path: '/export', label: 'Export', icon: Package },
-  { path: '/bridge', label: 'Revit Bridge', icon: Box },
 ]
 
 const panelLimits = {
@@ -216,23 +205,14 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-  const { activity, backendStatus, backendEndpoint, aiPlannerStatus, checkBackendStatus, pipelineJobs } =
+  const { activity, backendStatus, backendEndpoint } =
     useStudioState()
   const [leftWidth, setLeftWidth] = useState(() => getStoredPanelWidth('studio.leftPanelWidth', 'left'))
   const [rightWidth, setRightWidth] = useState(() => getStoredPanelWidth('studio.rightPanelWidth', 'right'))
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [rightCollapsed, setRightCollapsed] = useState(false)
-  const [backendPopoverOpen, setBackendPopoverOpen] = useState(false)
   const [selectedActivityId, setSelectedActivityId] = useState<number | null>(null)
-  const activeJobCount = Object.values(pipelineJobs).filter((job) => job.status === 'running').length
-  const failedJobCount = Object.values(pipelineJobs).filter((job) => job.status === 'review').length
   const selectedActivity = activity.find((entry) => entry.id === selectedActivityId)
-  const backendLabel =
-    backendStatus === 'connected'
-      ? 'BACKEND CONNECTED'
-      : backendStatus === 'checking'
-        ? 'CHECKING BACKEND'
-      : 'LOCAL PREVIEW'
   const shellStyle = useMemo(
     () =>
       ({
@@ -269,15 +249,6 @@ export function StudioShell({
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
   }, [syncPanelsToViewport])
-
-  const backendIcon =
-    backendStatus === 'connected' ? (
-      <CheckCircle2 size={14} />
-    ) : backendStatus === 'checking' ? (
-      <RefreshCw size={14} />
-    ) : (
-      <AlertTriangle size={14} />
-    )
 
   const startResize = useCallback(
     (side: 'left' | 'right', event: PointerEvent<HTMLButtonElement>) => {
@@ -327,71 +298,6 @@ export function StudioShell({
           <strong>{title}</strong>
           <span>{subtitle}</span>
         </div>
-        <nav className="top-actions">
-          <span className="local-chip" title={backendEndpoint}>{backendLabel}</span>
-          <div className="backend-status-control">
-            <button
-              className={`backend-status-button ${backendStatus}`}
-              type="button"
-              title="Check backend status"
-              aria-expanded={backendPopoverOpen}
-              onClick={() => {
-                setBackendPopoverOpen((open) => !open)
-                checkBackendStatus()
-              }}
-            >
-              {backendIcon}
-              <span>Check backend status</span>
-            </button>
-            {backendPopoverOpen && (
-              <section className="backend-status-popover" aria-label="Backend status">
-                <header>
-                  <div>
-                    <p className="panel-label">SYSTEM STATUS</p>
-                    <strong>{backendLabel}</strong>
-                  </div>
-                  <button type="button" title="Refresh backend status" onClick={checkBackendStatus}>
-                    <RefreshCw size={13} />
-                  </button>
-                </header>
-                <div className="backend-status-row success">
-                  <CheckCircle2 size={14} />
-                  <span>Studio UI</span>
-                  <strong>RUNNING</strong>
-                </div>
-                <div className={`backend-status-row ${backendStatus === 'connected' ? 'success' : backendStatus === 'checking' ? 'warning' : 'offline'}`}>
-                  {backendStatus === 'connected' ? <CheckCircle2 size={14} /> : backendStatus === 'checking' ? <RefreshCw size={14} /> : <XCircle size={14} />}
-                  <span>Pipeline API</span>
-                  <strong>{backendStatus === 'connected' ? 'RUNNING' : backendStatus === 'checking' ? 'CHECKING' : 'NOT RUNNING'}</strong>
-                </div>
-                <div className="backend-status-row info">
-                  <Server size={14} />
-                  <span>Endpoint</span>
-                  <strong title={backendEndpoint}>{backendEndpoint}</strong>
-                </div>
-                <div className={`backend-status-row ${activeJobCount > 0 ? 'warning' : 'info'}`}>
-                  <RefreshCw size={14} />
-                  <span>Active jobs</span>
-                  <strong>{activeJobCount}</strong>
-                </div>
-                <div className={`backend-status-row ${failedJobCount > 0 ? 'warning' : 'success'}`}>
-                  <AlertTriangle size={14} />
-                  <span>Review / failed jobs</span>
-                  <strong>{failedJobCount}</strong>
-                </div>
-                <div className={`backend-status-row ${aiPlannerStatus === 'ready' ? 'success' : 'warning'}`}>
-                  {aiPlannerStatus === 'ready' ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-                  <span>AI planner</span>
-                  <strong>{aiPlannerStatus === 'ready' ? 'READY' : 'FALLBACK'}</strong>
-                </div>
-                <p className="backend-status-note">
-                  The UI can preview local XYZ data without the API. If AI is unavailable, processing can still use
-                  deterministic review-only fallback artifacts.
-                </p>
-              </section>
-            )}
-          </div>
-        </nav>
       </header>
       <div className="studio-grid">
         <aside className={leftCollapsed ? 'left-panel panel-collapsed' : 'left-panel'}>
@@ -459,7 +365,7 @@ export function StudioShell({
       <section className="activity-drawer" aria-label="Activity log">
         <header>
           <span>ACTIVITY / ISSUES</span>
-          <small>DEMO STATE ONLY</small>
+          <small>LOCAL ARTIFACT WORKFLOW</small>
         </header>
         <div className="activity-items">
           {activity.map((entry) => (

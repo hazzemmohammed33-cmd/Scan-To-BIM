@@ -1,20 +1,16 @@
 import {
   ArrowRight,
-  Box,
   Check,
-  ChevronDown,
-  Download,
   FileInput,
-  Layers3,
-  PlugZap,
   RotateCcw,
-  ScanLine,
   TriangleAlert,
   Upload,
   Wand2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { drawActionPlan } from '../bridge/revitHostBridge.ts'
+import { ColorIndexToggle } from '../components/ColorIndexToggle.tsx'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
@@ -22,11 +18,8 @@ import { xyzPreviewLimit } from '../pointcloud/xyzParser.ts'
 import { useStudioState } from '../state/StudioState.tsx'
 import {
   roomLabel,
-  useBridgeViewModel,
-  useExportViewModel,
   useImportViewModel,
   useInspectorViewModel,
-  useMappingViewModel,
   useProcessingViewModel,
   useReviewViewModel,
   useViewerViewModel,
@@ -181,6 +174,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
           <h1>{viewModel.headingTitle}</h1>
         </div>
         <div className="heading-actions">
+          {mode === 'classified' && <ColorIndexToggle colorLegend={viewModel.colorLegend} />}
           {mode === 'raw' && (
             <label className="secondary-action">
               <Upload size={14} /> Load XYZ / TXT
@@ -205,7 +199,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
         onDragOver={(event) => event.preventDefault()}
         onDrop={mode === 'raw' ? dropFile : undefined}
       >
-        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} colorLegend={viewModel.colorLegend} />
+        <PointCloudViewer cloud={cloud} mode={mode} loading={loading} />
         {mode === 'raw' && <span className="drop-hint">DROP LOCAL .XYZ / .TXT TO REPLACE RAW PREVIEW</span>}
         {error && <p className="inline-error">{error}</p>}
       </div>
@@ -360,13 +354,27 @@ export function ReviewPage() {
     colorLegend,
     reviewItems,
     reviewThreshold,
-    confirmSelected,
+    reviewedPlan,
+    saveReviewDecisions,
     recordManualClassification,
   } = useReviewViewModel()
   const [focusedSegmentIndex, setFocusedSegmentIndex] = useState<number | null>(null)
   const [manualMenu, setManualMenu] = useState<SegmentSelection | null>(null)
   const [manualLabels, setManualLabels] = useState<Record<number, string>>({})
-  const reviewLabelOptions = ['Wall', 'Floor', 'Ceiling', 'Column', 'Door', 'Window', 'HvacCandidate', 'ReviewRequired']
+  const [confirmedSegments, setConfirmedSegments] = useState<Set<number>>(new Set())
+  const [savingReview, setSavingReview] = useState(false)
+  const [reviewSaveError, setReviewSaveError] = useState<string | null>(null)
+  const reviewLabelOptions = [
+    'Wall',
+    'Floor',
+    'Ceiling',
+    'Column',
+    'Door',
+    'Window',
+    'HvacCandidate',
+    'ReviewRequired',
+    'Clutter',
+  ]
 
   const openManualMenu = (selection: SegmentSelection) => {
     setFocusedSegmentIndex(selection.segmentIndex)
@@ -382,6 +390,54 @@ export function ReviewPage() {
     setManualMenu(null)
     recordManualClassification(segmentIndex, label)
   }
+  const pendingResolvedSegments = Object.keys(manualLabels)
+    .map(Number)
+    .filter((segmentIndex) => !confirmedSegments.has(segmentIndex))
+  const visibleReviewItems = reviewItems.filter((item) => !confirmedSegments.has(item.segmentIndex))
+  const confirmResolvedElements = async () => {
+    if (!pendingResolvedSegments.length) {
+      return
+    }
+
+    setSavingReview(true)
+    setReviewSaveError(null)
+    try {
+      const decisions = pendingResolvedSegments.flatMap((segmentIndex) => {
+        const item = reviewItems.find((entry) => entry.segmentIndex === segmentIndex)
+        const newLabel = manualLabels[segmentIndex]
+        if (!item || !newLabel) {
+          return []
+        }
+
+        return [{
+          source_id: item.sourceId,
+          decision: newLabel === 'Clutter' ? 'ignore' as const : 'reclassify' as const,
+          new_label: newLabel,
+          confidence_override: 1,
+          reason: 'User manually reclassified in Review BIM UI',
+        }]
+      })
+
+      await saveReviewDecisions(roomId, decisions)
+      setConfirmedSegments((current) => new Set([...current, ...pendingResolvedSegments]))
+    } catch (error) {
+      setReviewSaveError(error instanceof Error ? error.message : 'Could not save review decisions.')
+    } finally {
+      setSavingReview(false)
+    }
+  }
+
+  const createRevitElements = () => {
+    if (!reviewedPlan?.reviewed_action_plan_path) {
+      return
+    }
+
+    try {
+      drawActionPlan(reviewedPlan.reviewed_action_plan_path)
+    } catch (error) {
+      setReviewSaveError(error instanceof Error ? error.message : 'Could not send reviewed action plan to Revit.')
+    }
+  }
 
   return (
     <StudioShell
@@ -395,9 +451,25 @@ export function ReviewPage() {
           <p className="eyebrow">QUALITY REVIEW</p>
           <h1>Review BIM Candidates</h1>
         </div>
-        <button className="primary-action" type="button" onClick={confirmSelected}>
-          Confirm Selected
-        </button>
+        <div className="heading-actions">
+          <ColorIndexToggle colorLegend={colorLegend} />
+          <button
+            className="secondary-action"
+            type="button"
+            disabled={!pendingResolvedSegments.length || savingReview}
+            onClick={() => void confirmResolvedElements()}
+          >
+            {savingReview ? 'Saving Review...' : 'Save Review Decisions'}
+          </button>
+          <button
+            className="primary-action"
+            type="button"
+            disabled={!reviewedPlan?.draw_eligible}
+            onClick={createRevitElements}
+          >
+            Create Revit Elements
+          </button>
+        </div>
       </header>
       <div className="review-layout">
         <div className="review-preview-panel">
@@ -405,7 +477,6 @@ export function ReviewPage() {
             cloud={cloud}
             mode="classified"
             loading={loading}
-            colorLegend={colorLegend}
             focusSegmentIndex={focusedSegmentIndex}
             onSegmentSelect={openManualMenu}
           />
@@ -431,35 +502,31 @@ export function ReviewPage() {
             </div>
           )}
         </div>
-        <div className="review-preview-resize-handle" aria-hidden="true"><span /></div>
         <section className="issue-table">
           <header>
             <span>
-              <TriangleAlert size={14} /> REVIEW REQUIRED / {reviewItems.length} ITEMS
+              <TriangleAlert size={14} /> REVIEW REQUIRED / {visibleReviewItems.length} ITEMS
             </span>
             <small>Low confidence threshold: {Math.round(reviewThreshold * 100)}%</small>
           </header>
           <div className="review-batch-toolbar">
-            <span>0 selected</span>
-            <select defaultValue="">
-              <option value="" disabled>Batch classify as...</option>
-              {reviewLabelOptions.map((label) => (
-                <option value={label} key={label}>{label}</option>
-              ))}
-            </select>
-            <button type="button" disabled>Resolve Selected</button>
-            <button type="button" disabled>Undo Last</button>
+            <span>{pendingResolvedSegments.length} resolved pending confirmation</span>
           </div>
-          {reviewItems.length === 0 && (
+          {reviewSaveError && <p className="inline-error">{reviewSaveError}</p>}
+          {reviewedPlan && (
+            <p className="review-saved-note">
+              Reviewed action plan ready: {reviewedPlan.reviewed_action_plan_path}
+            </p>
+          )}
+          {visibleReviewItems.length === 0 && (
             <p className="issue-empty">No review-required or low-confidence segments found for this scan.</p>
           )}
-          {reviewItems.map((item) => (
+          {visibleReviewItems.map((item) => (
             <div
               className={focusedSegmentIndex === item.segmentIndex ? 'issue-row focused' : 'issue-row'}
               key={`${item.segmentIndex}-${item.reviewKind}`}
               onClick={() => setFocusedSegmentIndex(item.segmentIndex)}
             >
-              <input type="checkbox" aria-label={`Select segment ${item.segmentIndex}`} />
               <strong>{manualLabels[item.segmentIndex] ?? item.element}</strong>
               <span>{item.reason}</span>
               <small>{item.confidence === null ? '--' : `${Math.round(item.confidence * 100)}%`}</small>
@@ -472,186 +539,10 @@ export function ReviewPage() {
                   <option value={label} key={label}>{label}</option>
                 ))}
               </select>
-              <button type="button" disabled={!manualLabels[item.segmentIndex]}>Resolve</button>
             </div>
           ))}
         </section>
       </div>
     </StudioShell>
-  )
-}
-
-export function MappingPage() {
-  const { mappings, savePreset } = useMappingViewModel()
-
-  return (
-    <StudioShell title="BIM Mapping" subtitle="SEMANTIC TO AUTHORING CATEGORY">
-      <header className="screen-heading">
-        <div>
-          <p className="eyebrow">MAPPING</p>
-          <h1>Element Classification Mapping</h1>
-        </div>
-        <button className="secondary-action" type="button" onClick={savePreset}>
-          Save Preset
-        </button>
-      </header>
-      <section className="mapping-table">
-        <header>
-          <span>CLASS LABEL</span>
-          <span>REVIT CATEGORY</span>
-          <span>IFC ENTITY</span>
-          <span>MIN CONF.</span>
-          <span>STATUS</span>
-        </header>
-        {mappings.map((mapping) => (
-          <div key={mapping.label}>
-            <strong>{mapping.label}</strong>
-            <span>{mapping.revitCategory}</span>
-            <span>{mapping.ifcEntity}</span>
-            <span>{Math.round(mapping.confidence * 100)}%</span>
-            <small className={mapping.status}>{mapping.status}</small>
-          </div>
-        ))}
-      </section>
-    </StudioShell>
-  )
-}
-
-export function ExportPage() {
-  const {
-    readiness,
-    prepared,
-    exporting,
-    ifcAvailable,
-    exportRoomName,
-    handoffAvailable,
-    prepare,
-  } = useExportViewModel()
-
-  return (
-    <StudioShell title="Export Package" subtitle="BIM HANDOFF / LOCAL DEMO">
-      <header className="screen-heading">
-        <div>
-          <p className="eyebrow">EXPORT</p>
-          <h1>Prepare BIM Handoff</h1>
-        </div>
-      </header>
-      <div className="export-grid">
-        <section className="export-options">
-          <h2>Output Settings</h2>
-          <label className="field">
-            Output format
-            <select defaultValue="IFC4">
-              <option>IFC4</option>
-            </select>
-          </label>
-          <label className="checkbox">
-            <input defaultChecked type="checkbox" /> Include local-to-project transform
-          </label>
-          <label className="checkbox">
-            <input defaultChecked type="checkbox" /> Final elements only
-          </label>
-          <label className="field">
-            Minimum confidence
-            <input readOnly value={readiness ? readiness.finalConfidenceThreshold : 0.85} />
-          </label>
-          <button
-            className="primary-action"
-            type="button"
-            onClick={() => void prepare()}
-            disabled={!ifcAvailable || exporting}
-          >
-            <Download size={14} /> {exporting ? 'Downloading IFC' : 'Download IFC'}
-          </button>
-        </section>
-        <section className="readiness">
-          <p className="panel-label">EXPORT READINESS</p>
-          <div className="ready-row">
-            <Check size={15} /> Coordinates validated
-          </div>
-          <div className="warning-row">
-            <TriangleAlert size={15} /> {readiness?.issueCount ?? 3} review issues remain
-          </div>
-          <div className={prepared ? 'package ready-package' : 'package'}>
-            <Box size={26} />
-            <strong>building.ifc</strong>
-            <span>
-              {prepared
-                ? `Downloaded from ${exportRoomName}`
-                : ifcAvailable
-                  ? `${exportRoomName} IFC artifact is ready`
-                  : 'Pending backend IFC artifact publication'}
-            </span>
-          </div>
-          <div className={handoffAvailable ? 'package ready-package' : 'package'}>
-            <Box size={26} />
-            <strong>bim_handoff.json</strong>
-            <span>{handoffAvailable ? 'Backend handoff metadata available' : 'Waiting for processed room metadata'}</span>
-          </div>
-        </section>
-      </div>
-    </StudioShell>
-  )
-}
-
-export function BridgePage() {
-  const { connected, toggle } = useBridgeViewModel()
-
-  return (
-    <div className="bridge-page">
-      <header className="bridge-header">
-        <div>
-          <PlugZap size={18} />
-          <strong>SCAN-TO-BIM BRIDGE</strong>
-          <small>REVIT PANEL MOCK</small>
-        </div>
-        <Link to="/workspace">Open Studio Workspace</Link>
-      </header>
-      <div className="bridge-body">
-        <aside className="bridge-toolrail">
-          <ScanLine size={19} />
-          <Layers3 size={19} />
-          <Box size={19} />
-        </aside>
-        <main className="bridge-canvas">
-          <p className="eyebrow">REVIT ACTIVE VIEW / LEVEL 01</p>
-          <div className="model-wireframe">
-            <div />
-            <div />
-            <div />
-            <div />
-          </div>
-        </main>
-        <aside className="bridge-dock">
-          <p className="panel-label">SCAN-TO-BIM BRIDGE</p>
-          <h1>Import BIM Package</h1>
-          <div className="bridge-status">
-            <span className={connected ? 'status-dot processed' : 'status-dot review'} />
-            {connected ? 'Mock package loaded' : 'No package connected'}
-          </div>
-          <label className="field">
-            Handoff package
-            <div className="dock-input">north-tower_level-01_handoff.json</div>
-          </label>
-          <button className="secondary-action" type="button" onClick={toggle}>
-            Load Mock Package
-          </button>
-          <section className="bridge-elements">
-            <header>
-              Proposed elements <ChevronDown size={14} />
-            </header>
-            <div>Walls <strong>24</strong></div>
-            <div>Floors <strong>4</strong></div>
-            <div>Review Required <strong>3</strong></div>
-          </section>
-          <button className="primary-action" type="button" onClick={toggle}>
-            Create Revit Elements
-          </button>
-          <p className="format-note">
-            Visual mock only. This is not a compiled Revit add-in and creates no document elements.
-          </p>
-        </aside>
-      </div>
-    </div>
   )
 }
