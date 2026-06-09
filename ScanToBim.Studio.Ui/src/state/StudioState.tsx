@@ -505,12 +505,19 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         const file = await source.createRawJobFile(roomId)
         const room = roomsRef.current.find((entry) => entry.id === roomId)
         const folder = folders.find((entry) => entry.id === room?.folderId)
+        const inputFormat = file.name.toLowerCase().endsWith('.txt') ? 'txt' : 'auto'
         const created = await pipelineApiClient.createUploadJob(file, {
           runSegmentClassification: true,
           writeFeatureCsv: true,
+          force: true,
+          inputFormat,
           classificationMode: 'integration',
-          scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
-          randLaEndpoint: 'http://localhost:8000/predict_randla',
+          exportMode: 'revit',
+          projectContextPath: 'config/project_context.json',
+          segmentPlaneBoundary: true,
+          segmentPlaneOffsetThreshold: 0.05,
+          scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
+          randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
           randLaMinCoverage: 0.5,
           randLaMinVote: 0.55,
           randLaMinConfidence: 0.6,

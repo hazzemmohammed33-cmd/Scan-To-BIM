@@ -58,14 +58,6 @@ function readStoredRawUpload(roomId: string) {
   }
 }
 
-async function normalizeJobUpload(file: File) {
-  if (!file.name.toLowerCase().endsWith('.txt')) {
-    return file
-  }
-
-  return new File([await file.text()], file.name.replace(/\.txt$/i, '.xyz'), { type: 'text/plain' })
-}
-
 function sourceFileName(sourceName: string, roomId: string) {
   const name = sourceName.split(/[\\/]/).filter(Boolean).pop()
   if (name?.match(/\.(xyz|txt)$/i)) {
@@ -123,14 +115,14 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
   async createRawJobFile(roomId: string) {
     const uploaded = this.getRawUpload(roomId)
     if (uploaded) {
-      return normalizeJobUpload(uploaded)
+      return uploaded
     }
 
     const rawLoader = this.rawLoaders.get(roomId)
     if (rawLoader) {
       try {
         const raw = await rawLoader()
-        return normalizeJobUpload(new File([raw.text], sourceFileName(raw.sourceName, roomId), { type: 'text/plain' }))
+        return new File([raw.text], sourceFileName(raw.sourceName, roomId), { type: 'text/plain' })
       } catch {
         // Demo rooms can be processed before they have backend scan-storage input.
       }

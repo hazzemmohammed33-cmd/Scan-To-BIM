@@ -34,9 +34,15 @@ export interface PipelineApiArtifactRecord {
 export interface PipelineJobUploadOptions {
   runSegmentClassification?: boolean
   writeFeatureCsv?: boolean
+  force?: boolean
+  inputFormat?: 'auto' | 'xyz' | 'txt'
   areaName?: string
   roomName?: string
   classificationMode?: 'integration' | 'geometry' | 'model'
+  exportMode?: 'ifc' | 'revit' | 'both'
+  projectContextPath?: string
+  segmentPlaneBoundary?: boolean
+  segmentPlaneOffsetThreshold?: number
   scanQualityThresholdsPath?: string
   randLaEndpoint?: string
   randLaMinCoverage?: number
@@ -118,7 +124,17 @@ export class PipelineApiClient {
     form.append('file', file)
     form.append('RunSegmentClassification', String(options.runSegmentClassification ?? true))
     form.append('WriteFeatureCsv', String(options.writeFeatureCsv ?? true))
+    form.append('Force', String(options.force ?? true))
     form.append('ClassificationMode', options.classificationMode ?? 'integration')
+    form.append('ExportMode', options.exportMode ?? 'revit')
+    form.append('SegmentPlaneBoundary', String(options.segmentPlaneBoundary ?? true))
+    form.append('SegmentPlaneOffsetThreshold', String(options.segmentPlaneOffsetThreshold ?? 0.05))
+    if (options.inputFormat) {
+      form.append('InputFormat', options.inputFormat)
+    }
+    if (options.projectContextPath) {
+      form.append('ProjectContextPath', options.projectContextPath)
+    }
     if (options.scanQualityThresholdsPath) {
       form.append('ScanQualityThresholdsPath', options.scanQualityThresholdsPath)
     }

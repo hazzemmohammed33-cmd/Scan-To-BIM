@@ -6,20 +6,27 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 using ScanToBIMStudio.Services;
 
 namespace ScanToBIMStudio.Views
 {
     public partial class ScanToBimStudioWindow : Window, IStudioWindow
     {
+        private const int WebViewInitTimeoutSeconds = 20;
+
         private readonly StudioHostSettings _settings;
         private readonly StudioUiLocator _locator;
         private readonly LocalServiceSupervisor _serviceSupervisor;
-        private WebView2? _studioWebView;
-        private bool _isInitializing;
+        private Task? _initializationTask;
+        private bool _initializationStarted;
+        private int _initializationAttemptCount;
         private string _webViewUserDataFolder = string.Empty;
+        private string _webViewRuntimeVersion = string.Empty;
+        private string _currentStartupStage = string.Empty;
+        private bool _bootstrapNavigationPending;
         private UiSourceResolution? _uiSourceResolution;
 
         public ScanToBimStudioWindow()
@@ -33,7 +40,7 @@ namespace ScanToBIMStudio.Views
             _locator = new StudioUiLocator(settings);
             _serviceSupervisor = new LocalServiceSupervisor(settings);
             InitializeComponent();
-            Loaded += async (_, _) => await InitializeStudioAsync();
+            Loaded += OnLoaded;
             Closed += (_, _) => _serviceSupervisor.StopOwnedProcesses();
         }
 
@@ -43,55 +50,82 @@ namespace ScanToBIMStudio.Views
 
         void IStudioWindow.Close() => Close();
 
-        private async Task InitializeStudioAsync()
+        private async void OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (_isInitializing)
+            Loaded -= OnLoaded;
+            await StartInitializationAsync();
+        }
+
+        private async Task StartInitializationAsync()
+        {
+            if (_initializationStarted)
             {
+                TraceStartup("Initialize ignored because initialization already started.");
+                if (_initializationTask != null)
+                {
+                    await _initializationTask;
+                }
+
                 return;
             }
 
-            _isInitializing = true;
+            _initializationStarted = true;
+            _initializationTask = InitializeStudioAsync();
+            await _initializationTask;
+        }
+
+        private async Task InitializeStudioAsync()
+        {
+            _initializationAttemptCount++;
             try
             {
-                _uiSourceResolution = _locator.ResolveUiSource();
-                LogStartupResolution(_uiSourceResolution);
+                TraceStartup("InitializeStudioAsync entered. Dispatcher.CheckAccess=" + Dispatcher.CheckAccess());
 
+                await SetStartupStageAsync("Resolving Studio UI source...");
+                _uiSourceResolution = _locator.ResolveUiSource();
+
+                await SetStartupStageAsync("Creating WebView2 profile folder...");
                 _webViewUserDataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "ScanToBIMStudio",
                     "WebView2");
                 Directory.CreateDirectory(_webViewUserDataFolder);
+                LogStartupResolution(_uiSourceResolution);
 
-                StatusText.Text = "Initializing WebView2 profile...";
-                UserDataFolderText.Text = $"WebView2 profile folder: {_webViewUserDataFolder}";
-                ErrorDetailsText.Text = string.Empty;
-                RetryButton.Visibility = Visibility.Collapsed;
-                RecoveryPanel.Visibility = Visibility.Visible;
+                await SetStartupStageAsync("Checking WebView2 runtime...");
+                _webViewRuntimeVersion = CheckWebViewRuntime();
+                TraceStartup("WebView2 runtime version: " + _webViewRuntimeVersion);
 
-                ResetWebViewHost();
+                await SetStartupStageAsync("Creating CoreWebView2Environment...");
+                TraceStartup("Create CoreWebView2Environment start");
+                CoreWebView2Environment environment = await WithTimeoutAsync(
+                    CoreWebView2Environment.CreateAsync(
+                        browserExecutableFolder: null,
+                        userDataFolder: _webViewUserDataFolder),
+                    TimeSpan.FromSeconds(WebViewInitTimeoutSeconds),
+                    "WebView2 environment creation timed out.");
+                TraceStartup("Create CoreWebView2Environment end");
 
-                Debug.WriteLine($"ScanToBIM Studio WebView2 userDataFolder: {_webViewUserDataFolder}");
-
-                CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(
-                    browserExecutableFolder: null,
-                    userDataFolder: _webViewUserDataFolder);
-                await _studioWebView!.EnsureCoreWebView2Async(environment);
+                await SetStartupStageAsync("Initializing WebView2 control...");
+                TraceControlDiagnostics();
+                TraceStartup("EnsureCoreWebView2Async start");
+                await WithTimeoutAsync(
+                    StudioWebView.EnsureCoreWebView2Async(environment),
+                    TimeSpan.FromSeconds(WebViewInitTimeoutSeconds),
+                    "WebView2 initialization timed out.");
+                TraceStartup("EnsureCoreWebView2Async end");
 
                 ConfigureWebView();
                 SubscribeWebViewEvents();
 
-                if (_uiSourceResolution.SourceMode == "packaged")
-                {
-                    _studioWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                        _locator.VirtualHostName,
-                        _uiSourceResolution.PackagedRootPath,
-                        CoreWebView2HostResourceAccessKind.DenyCors);
-                }
-
-                _studioWebView.Source = _uiSourceResolution.SourceUri;
-                _studioWebView.Visibility = Visibility.Visible;
-                WebViewHost.Visibility = Visibility.Visible;
-                RecoveryPanel.Visibility = Visibility.Collapsed;
+                await SetStartupStageAsync("Navigating to minimal WebView2 test page...");
+                _bootstrapNavigationPending = true;
+                StudioWebView.CoreWebView2.NavigateToString(
+                    "<!doctype html><html><head><meta charset='utf-8'></head><body><h1>WebView2 works</h1></body></html>");
+            }
+            catch (TimeoutException ex)
+            {
+                ShowRecovery("WebView2 initialization timed out.", ex);
             }
             catch (Exception ex)
             {
@@ -99,49 +133,72 @@ namespace ScanToBIMStudio.Views
             }
             finally
             {
-                _isInitializing = false;
+                TraceStartup("Initialization method exited.");
             }
         }
 
-        private void ResetWebViewHost()
+        private async Task SetStartupStageAsync(string stage)
         {
-            if (_studioWebView != null)
+            _currentStartupStage = stage;
+            StatusText.Text = "Starting Scan-to-BIM Studio...";
+            StartupStageText.Text = stage;
+            UserDataFolderText.Text = string.IsNullOrWhiteSpace(_webViewUserDataFolder)
+                ? string.Empty
+                : $"WebView2 profile folder: {_webViewUserDataFolder}";
+            ErrorDetailsText.Text = string.Empty;
+            RetryButton.Visibility = Visibility.Collapsed;
+            RecoveryPanel.Visibility = Visibility.Visible;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+
+        private static async Task<T> WithTimeoutAsync<T>(Task<T> task, TimeSpan timeout, string timeoutMessage)
+        {
+            Task completed = await Task.WhenAny(task, Task.Delay(timeout));
+            if (completed != task)
             {
-                WebViewHost.Content = null;
-                try
-                {
-                    _studioWebView.Dispose();
-                }
-                catch
-                {
-                    // Best-effort disposal only.
-                }
+                throw new TimeoutException(timeoutMessage);
             }
 
-            _studioWebView = new WebView2
+            return await task;
+        }
+
+        private static async Task WithTimeoutAsync(Task task, TimeSpan timeout, string timeoutMessage)
+        {
+            Task completed = await Task.WhenAny(task, Task.Delay(timeout));
+            if (completed != task)
             {
-                Visibility = Visibility.Collapsed
-            };
-            WebViewHost.Content = _studioWebView;
+                throw new TimeoutException(timeoutMessage);
+            }
+
+            await task;
+        }
+
+        private void ConfigureWebView()
+        {
+            CoreWebView2Settings webSettings = StudioWebView.CoreWebView2.Settings;
+            webSettings.IsStatusBarEnabled = false;
+
+            if (_uiSourceResolution?.SourceMode != "dev_server")
+            {
+                webSettings.AreDevToolsEnabled = false;
+                webSettings.AreDefaultContextMenusEnabled = false;
+                webSettings.AreBrowserAcceleratorKeysEnabled = false;
+            }
         }
 
         private void SubscribeWebViewEvents()
         {
-            if (_studioWebView?.CoreWebView2 == null)
-            {
-                return;
-            }
-
-            _studioWebView.CoreWebView2.NavigationStarting -= CoreWebView2_NavigationStarting;
-            _studioWebView.CoreWebView2.NavigationCompleted -= CoreWebView2_NavigationCompleted;
-            _studioWebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
-            _studioWebView.CoreWebView2.NavigationStarting += CoreWebView2_NavigationStarting;
-            _studioWebView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
-            _studioWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
+            StudioWebView.CoreWebView2.NavigationStarting -= CoreWebView2_NavigationStarting;
+            StudioWebView.CoreWebView2.NavigationCompleted -= CoreWebView2_NavigationCompleted;
+            StudioWebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
+            StudioWebView.CoreWebView2.NavigationStarting += CoreWebView2_NavigationStarting;
+            StudioWebView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
+            StudioWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
         }
 
         private void CoreWebView2_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
         {
+            TraceStartup("Navigation start: " + args.Uri);
             if (!IsAllowedNavigation(args.Uri))
             {
                 args.Cancel = true;
@@ -151,15 +208,62 @@ namespace ScanToBIMStudio.Views
 
         private async void CoreWebView2_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
         {
-            if (args.IsSuccess)
+            TraceStartup("Navigation completed. IsSuccess=" + args.IsSuccess);
+            if (!args.IsSuccess)
             {
-                await PublishServiceStateAsync();
+                return;
             }
+
+            if (_bootstrapNavigationPending)
+            {
+                _bootstrapNavigationPending = false;
+                await SetStartupStageAsync("Minimal WebView2 test loaded.");
+                TraceStartup("Minimal WebView2 test loaded.");
+
+                if (_uiSourceResolution?.SourceMode == "packaged")
+                {
+                    StudioWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                        _locator.VirtualHostName,
+                        _uiSourceResolution.PackagedRootPath,
+                        CoreWebView2HostResourceAccessKind.DenyCors);
+                }
+
+                await SetStartupStageAsync("Navigating to Studio UI...");
+                StudioWebView.CoreWebView2.Navigate(_uiSourceResolution?.SourceUri.ToString() ?? "about:blank");
+                return;
+            }
+
+            await SetStartupStageAsync("Loaded");
+            RecoveryPanel.Visibility = Visibility.Collapsed;
+            await PublishServiceStateAsync();
         }
 
         private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
-            Debug.WriteLine("ScanToBIM Studio WebView2 message: " + args.WebMessageAsJson);
+            TraceStartup("WebView2 message: " + args.WebMessageAsJson);
+        }
+
+        private bool IsAllowedNavigation(string uriText)
+        {
+            if (!Uri.TryCreate(uriText, UriKind.Absolute, out Uri? uri))
+            {
+                return false;
+            }
+
+            if (_bootstrapNavigationPending && string.Equals(uri.Scheme, "about", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (_uiSourceResolution?.SourceMode == "dev_server")
+            {
+                return string.Equals(
+                    uri.GetLeftPart(UriPartial.Authority),
+                    new Uri(_settings.StudioUi.DeveloperServerUrl).GetLeftPart(UriPartial.Authority),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+
+            return string.Equals(uri.Host, _locator.VirtualHostName, StringComparison.OrdinalIgnoreCase);
         }
 
         private async Task PublishServiceStateAsync()
@@ -188,11 +292,9 @@ namespace ScanToBIMStudio.Views
             }
         }
 
-        private async Task PostHostNotificationAsync(
-            string type,
-            IReadOnlyCollection<LocalServiceInstance> services)
+        private async Task PostHostNotificationAsync(string type, IReadOnlyCollection<LocalServiceInstance> services)
         {
-            if (_studioWebView?.CoreWebView2 == null)
+            if (StudioWebView.CoreWebView2 == null)
             {
                 return;
             }
@@ -211,7 +313,7 @@ namespace ScanToBIMStudio.Views
                 "window.dispatchEvent(new CustomEvent('scanToBimHostNotification', { detail: " +
                 json +
                 " }));";
-            await _studioWebView.CoreWebView2.ExecuteScriptAsync(script);
+            await StudioWebView.CoreWebView2.ExecuteScriptAsync(script);
         }
 
         private static IEnumerable<object> BuildServicePayload(IEnumerable<LocalServiceInstance> services)
@@ -240,53 +342,32 @@ namespace ScanToBIMStudio.Views
             };
         }
 
-        private void ConfigureWebView()
+        private string CheckWebViewRuntime()
         {
-            if (_studioWebView?.CoreWebView2 == null)
+            try
             {
-                return;
+                string version = CoreWebView2Environment.GetAvailableBrowserVersionString();
+                if (string.IsNullOrWhiteSpace(version))
+                {
+                    throw new InvalidOperationException("WebView2 Runtime missing.");
+                }
+
+                return version;
             }
-
-            CoreWebView2Settings webSettings = _studioWebView.CoreWebView2.Settings;
-            webSettings.IsStatusBarEnabled = false;
-
-            if (_uiSourceResolution?.SourceMode != "dev_server")
+            catch (Exception ex)
             {
-                webSettings.AreDevToolsEnabled = false;
-                webSettings.AreDefaultContextMenusEnabled = false;
-                webSettings.AreBrowserAcceleratorKeysEnabled = false;
+                throw new InvalidOperationException("WebView2 Runtime missing.", ex);
             }
-        }
-
-        private bool IsAllowedNavigation(string uriText)
-        {
-            if (!Uri.TryCreate(uriText, UriKind.Absolute, out Uri? uri))
-            {
-                return false;
-            }
-
-            if (_uiSourceResolution?.SourceMode == "dev_server")
-            {
-                return string.Equals(
-                    uri.GetLeftPart(UriPartial.Authority),
-                    new Uri(_settings.StudioUi.DeveloperServerUrl).GetLeftPart(UriPartial.Authority),
-                    StringComparison.OrdinalIgnoreCase);
-            }
-
-            return string.Equals(uri.Host, _locator.VirtualHostName, StringComparison.OrdinalIgnoreCase);
         }
 
         private void ShowRecovery(string message, Exception? exception = null)
         {
-            if (_studioWebView != null)
-            {
-                _studioWebView.Visibility = Visibility.Collapsed;
-            }
-
-            WebViewHost.Visibility = Visibility.Collapsed;
             RecoveryPanel.Visibility = Visibility.Visible;
             RetryButton.Visibility = Visibility.Visible;
             StatusText.Text = message;
+            StartupStageText.Text = string.IsNullOrWhiteSpace(_currentStartupStage)
+                ? string.Empty
+                : $"Last stage: {_currentStartupStage}";
             UserDataFolderText.Text = string.IsNullOrWhiteSpace(_webViewUserDataFolder)
                 ? "WebView2 profile folder: unavailable"
                 : $"WebView2 profile folder: {_webViewUserDataFolder}";
@@ -295,18 +376,31 @@ namespace ScanToBIMStudio.Views
 
         private string BuildErrorText(Exception? exception)
         {
-            if (exception == null)
+            var lines = new List<string>();
+            if (_uiSourceResolution != null)
             {
-                return _uiSourceResolution == null
-                    ? string.Empty
-                    : "Selected UI mode: " + _uiSourceResolution.SourceMode;
+                lines.Add($"Selected UI mode: {_uiSourceResolution.SourceMode}");
+                lines.Add($"Selected UI source: {_uiSourceResolution.SelectedPath}");
+            }
+            else
+            {
+                lines.Add("Selected UI mode: unknown");
             }
 
-            var lines = new List<string>
-            {
-                $"Selected UI mode: {_uiSourceResolution?.SourceMode ?? "unknown"}",
-                $"Selected UI source: {_uiSourceResolution?.SelectedPath ?? "unknown"}"
-            };
+            lines.Add(string.IsNullOrWhiteSpace(_webViewUserDataFolder)
+                ? "userDataFolder: unavailable"
+                : $"userDataFolder: {_webViewUserDataFolder}");
+            lines.Add(string.IsNullOrWhiteSpace(_currentStartupStage)
+                ? "current startup stage: unavailable"
+                : $"current startup stage: {_currentStartupStage}");
+            lines.Add(string.IsNullOrWhiteSpace(_webViewRuntimeVersion)
+                ? "WebView2 runtime version: unavailable"
+                : $"WebView2 runtime version: {_webViewRuntimeVersion}");
+            lines.Add($"Dispatcher.CheckAccess: {Dispatcher.CheckAccess()}");
+            lines.Add($"WebView2 control IsLoaded: {StudioWebView.IsLoaded}");
+            lines.Add($"WebView2 in visual tree: {PresentationSource.FromVisual(StudioWebView) != null}");
+            lines.Add($"Initialization attempts: {_initializationAttemptCount}");
+            lines.Add("Close this Studio window, reopen it from the Revit ribbon, and if the same timeout remains, close Revit and delete the profile folder.");
 
             if (_uiSourceResolution?.CheckedPaths != null && _uiSourceResolution.CheckedPaths.Count > 0)
             {
@@ -317,27 +411,45 @@ namespace ScanToBIMStudio.Views
                 }
             }
 
-            lines.Add(exception.ToString());
+            if (exception != null)
+            {
+                lines.Add(exception.ToString());
+            }
+
             return string.Join(Environment.NewLine, lines);
         }
 
         private void LogStartupResolution(UiSourceResolution resolution)
         {
-            Debug.WriteLine("ScanToBIM Studio UI source mode: " + resolution.SourceMode);
-            Debug.WriteLine("ScanToBIM Studio UI source: " + resolution.SelectedPath);
+            TraceStartup("UI source mode: " + resolution.SourceMode);
+            TraceStartup("UI source: " + resolution.SelectedPath);
+            TraceStartup("userDataFolder: " + _webViewUserDataFolder);
             if (resolution.CheckedPaths.Count > 0)
             {
-                Debug.WriteLine("ScanToBIM Studio checked packaged UI paths:");
+                TraceStartup("checked packaged UI paths:");
                 foreach (string path in resolution.CheckedPaths)
                 {
-                    Debug.WriteLine("  " + path);
+                    TraceStartup("  " + path);
                 }
             }
         }
 
-        private async void RetryButton_Click(object sender, RoutedEventArgs e)
+        private void TraceControlDiagnostics()
         {
-            await InitializeStudioAsync();
+            TraceStartup("Dispatcher.CheckAccess: " + Dispatcher.CheckAccess());
+            TraceStartup("WebView2 control IsLoaded: " + StudioWebView.IsLoaded);
+            TraceStartup("WebView2 in visual tree: " + (PresentationSource.FromVisual(StudioWebView) != null));
+            TraceStartup("Initialization attempts: " + _initializationAttemptCount);
+        }
+
+        private void TraceStartup(string message)
+        {
+            Debug.WriteLine($"{DateTimeOffset.Now:O} ScanToBIM Studio startup: {message}");
+        }
+
+        private void RetryButton_Click(object sender, RoutedEventArgs e)
+        {
+            Close();
         }
     }
 }

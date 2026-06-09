@@ -115,19 +115,27 @@ inspector may summarize the execution preview, but it does not generate,
 rewrite, approve, or execute an action plan.
 Studio upload jobs send explicit integrated-mode intent instead of relying on
 API-only defaults: `ClassificationMode=integration`,
-`RunSegmentClassification=true`, `WriteFeatureCsv=true`,
-`ScanQualityThresholdsPath=config/scan_quality_thresholds.yaml`, and the active
-RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
-`RandLaMinVote`, `RandLaMinConfidence`). `CreateJobRequest.ToPipelineConfig`
-maps those form fields through the same `PipelineConfig.FromArgs` path used by
-CLI runs, so `config/pipeline_runtime.yaml` remains the runtime source of truth
-when a Studio field is omitted and explicit Studio values behave like CLI
-overrides. API upload jobs also run the same local RandLA sidecar availability
-flow as `PipelineRunner`: reuse a compatible worker when present, probe the
-predict route, auto-launch the configured loopback worker when absent, and mark
-learned inference degraded only after that startup/polling flow fails. The
-runtime YAML loader accepts the checked-in `randla_*` key names for endpoint and
-learned acceptance gates.
+`RunSegmentClassification=true`, `WriteFeatureCsv=true`, `Force=true`,
+`ExportMode=revit`, `ProjectContextPath=config/project_context.json`,
+`SegmentPlaneBoundary=true`, `SegmentPlaneOffsetThreshold=0.05`,
+`ScanQualityThresholdsPath=config/scan_quality_thresholds_evaluation.yaml`, and
+the active RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
+`RandLaMinVote`, `RandLaMinConfidence`). TXT uploads are preserved as `.txt` and
+submitted with `InputFormat=txt`; XYZ uploads are preserved as `.xyz` and may use
+auto format detection. The upload API accepts `.txt` and `.xyz`, and `Force=true`
+clears the room's `IntegratedMode/` output before writing the new job input.
+`CreateJobRequest.ToPipelineConfig` maps those form fields through the same
+`PipelineConfig.FromArgs` path used by CLI runs, so
+`config/pipeline_runtime.yaml` remains the runtime source of truth when a Studio
+field is omitted and explicit Studio values behave like CLI overrides. API
+artifact preparation resolves configured Revit handoff paths such as
+`config/project_context.json` relative to the repository/script root, not the
+`PointCloudPipeline.Api` process directory. API upload jobs also run the same
+local RandLA sidecar availability flow as `PipelineRunner`: reuse a compatible
+worker when present, probe the predict route, auto-launch the configured
+loopback worker when absent, and mark learned inference degraded only after that
+startup/polling flow fails. The runtime YAML loader accepts the checked-in
+`randla_*` key names for endpoint and learned acceptance gates.
 Deleting a scan from the Studio UI calls the authenticated
 `DELETE /v1/scan-storage?areaName=...&roomName=...` endpoint, which removes that
 room root, including both `Input/` and `IntegratedMode/`, after validating the

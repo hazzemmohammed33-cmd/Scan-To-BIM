@@ -49,7 +49,7 @@ namespace PointCloudPipeline.Api.Jobs
             if (!string.IsNullOrWhiteSpace(_options.ProjectContextPath))
             {
                 topologyArgs.Add("--project-context");
-                topologyArgs.Add(Path.GetFullPath(_options.ProjectContextPath));
+                topologyArgs.Add(ResolveRepositoryRelativePath(_options.ProjectContextPath));
             }
 
             await RunPythonScriptAsync(
@@ -115,9 +115,7 @@ namespace PointCloudPipeline.Api.Jobs
 
         private string ResolveScriptPath(string relativeScriptPath)
         {
-            string root = string.IsNullOrWhiteSpace(_options.ScriptsRootDirectory)
-                ? FindRepositoryRoot()
-                : Path.GetFullPath(_options.ScriptsRootDirectory);
+            string root = ResolveScriptsRoot();
             string scriptPath = Path.GetFullPath(Path.Combine(root, relativeScriptPath));
 
             if (!File.Exists(scriptPath))
@@ -126,6 +124,27 @@ namespace PointCloudPipeline.Api.Jobs
             }
 
             return scriptPath;
+        }
+
+        private string ResolveRepositoryRelativePath(string configuredPath)
+        {
+            string resolvedPath = Path.IsPathRooted(configuredPath)
+                ? Path.GetFullPath(configuredPath)
+                : Path.GetFullPath(Path.Combine(ResolveScriptsRoot(), configuredPath));
+
+            if (!File.Exists(resolvedPath))
+            {
+                throw new FileNotFoundException($"Configured Revit artifact path was not found: {resolvedPath}", resolvedPath);
+            }
+
+            return resolvedPath;
+        }
+
+        private string ResolveScriptsRoot()
+        {
+            return string.IsNullOrWhiteSpace(_options.ScriptsRootDirectory)
+                ? FindRepositoryRoot()
+                : Path.GetFullPath(_options.ScriptsRootDirectory);
         }
 
         private static string FindRepositoryRoot()

@@ -10,6 +10,7 @@ namespace PointCloudPipeline.Api.Jobs
     public sealed class CreateJobRequest
     {
         public string InputFilePath { get; init; } = string.Empty;
+        public string InputFormat { get; init; } = string.Empty;
         public string DensityMode { get; init; } = "voxelgrid";
         public float VoxelSize { get; init; } = 0.02f;
         public float MinimumDistance { get; init; } = 0.025f;
@@ -39,6 +40,11 @@ namespace PointCloudPipeline.Api.Jobs
         public float? RandLaMinVote { get; init; }
         public float? RandLaMinConfidence { get; init; }
         public bool WriteFeatureCsv { get; init; } = true;
+        public bool Force { get; init; }
+        public string ExportMode { get; init; } = "revit";
+        public string ProjectContextPath { get; init; } = string.Empty;
+        public bool SegmentPlaneBoundary { get; init; } = true;
+        public float SegmentPlaneOffsetThreshold { get; init; } = 0.05f;
         public string AreaName { get; init; } = string.Empty;
         public string RoomName { get; init; } = string.Empty;
 
@@ -89,6 +95,7 @@ namespace PointCloudPipeline.Api.Jobs
             return new CreateJobRequest
             {
                 InputFilePath = string.IsNullOrWhiteSpace(inputFilePath) ? Read(nameof(InputFilePath)) : inputFilePath,
+                InputFormat = Read(nameof(InputFormat)),
                 DensityMode = string.IsNullOrWhiteSpace(Read(nameof(DensityMode))) ? "voxelgrid" : Read(nameof(DensityMode)),
                 VoxelSize = ReadFloat(nameof(VoxelSize), 0.02f),
                 MinimumDistance = ReadFloat(nameof(MinimumDistance), 0.025f),
@@ -118,6 +125,11 @@ namespace PointCloudPipeline.Api.Jobs
                 RandLaMinVote = ReadOptionalFloat(nameof(RandLaMinVote)),
                 RandLaMinConfidence = ReadOptionalFloat(nameof(RandLaMinConfidence)),
                 WriteFeatureCsv = ReadBool(nameof(WriteFeatureCsv), true),
+                Force = ReadBool(nameof(Force), false),
+                ExportMode = string.IsNullOrWhiteSpace(Read(nameof(ExportMode))) ? "revit" : Read(nameof(ExportMode)),
+                ProjectContextPath = Read(nameof(ProjectContextPath)),
+                SegmentPlaneBoundary = ReadBool(nameof(SegmentPlaneBoundary), true),
+                SegmentPlaneOffsetThreshold = ReadFloat(nameof(SegmentPlaneOffsetThreshold), 0.05f),
                 AreaName = Read(nameof(AreaName)),
                 RoomName = Read(nameof(RoomName))
             };
@@ -131,6 +143,8 @@ namespace PointCloudPipeline.Api.Jobs
                 VoxelSize.ToString(CultureInfo.InvariantCulture),
                 "--output-dir",
                 Path.GetFullPath(outputDirectory),
+                "--export-mode",
+                ExportMode,
                 "--density-mode",
                 DensityMode,
                 "--min-distance",
@@ -147,9 +161,25 @@ namespace PointCloudPipeline.Api.Jobs
                 SegmentMaxSize.ToString(CultureInfo.InvariantCulture),
                 "--curvature-threshold",
                 CurvatureThreshold.ToString(CultureInfo.InvariantCulture),
+                "--segment-plane-boundary",
+                SegmentPlaneBoundary.ToString(CultureInfo.InvariantCulture).ToLowerInvariant(),
+                "--segment-plane-offset-threshold",
+                SegmentPlaneOffsetThreshold.ToString(CultureInfo.InvariantCulture),
                 "--run-segment-classification",
                 RunSegmentClassification.ToString(CultureInfo.InvariantCulture).ToLowerInvariant()
             };
+
+            if (!string.IsNullOrWhiteSpace(InputFormat))
+            {
+                args.Add("--input-format");
+                args.Add(InputFormat);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ProjectContextPath))
+            {
+                args.Add("--project-context");
+                args.Add(ProjectContextPath);
+            }
 
             if (RunSegmentClassification && !string.IsNullOrWhiteSpace(ClassificationMode))
             {

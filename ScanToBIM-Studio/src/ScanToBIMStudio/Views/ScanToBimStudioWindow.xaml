@@ -1,6 +1,7 @@
 <Window x:Class="ScanToBIMStudio.Views.ScanToBimStudioWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="Scan-to-BIM Studio"
         Height="820"
         Width="1280"
@@ -10,31 +11,36 @@
         Foreground="#E5EEEE"
         WindowStartupLocation="CenterOwner">
     <Grid>
-        <ContentControl x:Name="WebViewHost"
-                        Visibility="Collapsed" />
+        <wv2:WebView2 x:Name="StudioWebView" />
+
         <Border x:Name="RecoveryPanel"
                 Padding="24"
                 Background="#0A0F0F">
             <StackPanel VerticalAlignment="Center"
                         HorizontalAlignment="Center"
-                        MaxWidth="620">
+                        MaxWidth="680">
                 <TextBlock Text="Scan-to-BIM Studio"
                            FontSize="26"
                            FontWeight="SemiBold"
                            TextAlignment="Center" />
                 <TextBlock x:Name="StatusText"
                            Margin="0,16,0,0"
-                           Text="Loading packaged Studio UI..."
+                           Text="Starting Scan-to-BIM Studio..."
                            TextWrapping="Wrap"
                            TextAlignment="Center"
                            Foreground="#B8C6C5" />
+                <TextBlock x:Name="StartupStageText"
+                           Margin="0,6,0,0"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="#8FA1A0" />
                 <TextBlock x:Name="UserDataFolderText"
                            Margin="0,10,0,0"
                            TextWrapping="Wrap"
                            TextAlignment="Center"
                            Foreground="#7E9190" />
                 <ScrollViewer Margin="0,10,0,0"
-                              MaxHeight="180"
+                              MaxHeight="220"
                               VerticalScrollBarVisibility="Auto">
                     <TextBlock x:Name="ErrorDetailsText"
                                TextWrapping="Wrap"
@@ -44,8 +50,8 @@
                 <Button x:Name="RetryButton"
                         Margin="0,22,0,0"
                         Padding="18,9"
-                        Width="120"
-                        Content="Retry"
+                        Width="220"
+                        Content="Close and reopen Studio"
                         Visibility="Collapsed"
                         Click="RetryButton_Click" />
             </StackPanel>

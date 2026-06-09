@@ -162,9 +162,11 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         return Results.BadRequest(new { error = "file is required." });
     }
 
-    if (!string.Equals(Path.GetExtension(inputFile.FileName), ".xyz", StringComparison.OrdinalIgnoreCase))
+    string inputExtension = Path.GetExtension(inputFile.FileName);
+    if (!string.Equals(inputExtension, ".xyz", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(inputExtension, ".txt", StringComparison.OrdinalIgnoreCase))
     {
-        return Results.BadRequest(new { error = "Only .xyz upload jobs are supported by the current API." });
+        return Results.BadRequest(new { error = "Only .xyz or .txt upload jobs are supported by the current API." });
     }
 
     CreateJobRequest request = CreateJobRequest.FromForm(form);
@@ -173,10 +175,15 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
     string roomRoot = Path.Combine(ResolveJobsRoot(options.Value), areaName, roomName);
     string outputDirectory = Path.Combine(roomRoot, "IntegratedMode");
     string inputDirectory = Path.Combine(roomRoot, "Input");
+    if (request.Force && Directory.Exists(outputDirectory))
+    {
+        Directory.Delete(outputDirectory, recursive: true);
+    }
+
     Directory.CreateDirectory(outputDirectory);
     Directory.CreateDirectory(inputDirectory);
 
-    string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + ".xyz";
+    string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + inputExtension.ToLowerInvariant();
     string uploadPath = Path.Combine(inputDirectory, safeFileName);
     await using (var output = File.Create(uploadPath))
     {

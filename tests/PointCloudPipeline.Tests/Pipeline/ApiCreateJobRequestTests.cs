@@ -50,9 +50,14 @@ public sealed class ApiCreateJobRequestTests
 
         var request = new CreateJobRequest
         {
+            InputFormat = "txt",
             RunSegmentClassification = true,
             WriteFeatureCsv = true,
             ClassificationMode = "integration",
+            ExportMode = "revit",
+            ProjectContextPath = "config/project_context.json",
+            SegmentPlaneBoundary = true,
+            SegmentPlaneOffsetThreshold = 0.05f,
             ScanQualityThresholdsPath = @".\config\scan_quality_thresholds_evaluation.yaml",
             RandLaEndpoint = "http://127.0.0.1:8002/predict_randla",
             RandLaMinCoverage = 0.45f,
@@ -63,6 +68,11 @@ public sealed class ApiCreateJobRequestTests
         PipelineConfig config = request.ToPipelineConfig(workspace.RoomPath, workspace.OutputPath);
 
         Assert.Equal(ClassificationMode.Integration, config.FeatureExtraction.ClassificationMode);
+        Assert.Equal(PointCloudInputFormat.Txt, config.InputFormat);
+        Assert.Equal(ExportMode.Revit, config.ExportMode);
+        Assert.Equal("config/project_context.json", config.BimExport.ProjectContextPath);
+        Assert.True(config.RegionGrowing.EnablePlaneBoundary);
+        Assert.Equal(0.05f, config.RegionGrowing.PlaneOffsetThreshold);
         Assert.Equal(@".\config\scan_quality_thresholds_evaluation.yaml", config.Preflight.ScanQualityThresholdsPath);
         Assert.Equal(new Uri("http://127.0.0.1:8002/predict_randla"), config.RandLaEndpoint);
         Assert.Equal(0.45f, config.RandLa.MinimumCoverageRatio);

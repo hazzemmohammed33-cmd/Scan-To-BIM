@@ -50,16 +50,22 @@ describe('PipelineApiClient', () => {
       Response.json({ id: 'job-1', status: 'queued', outputDirectory: '.tmp/Area/Room/IntegratedMode' }, { status: 202 }),
     )
     const client = new PipelineApiClient('http://localhost:5055', 'test-key')
-    const file = new File(['0 0 0 255 255 255'], 'room.xyz', { type: 'text/plain' })
+    const file = new File(['0 0 0 255 255 255'], 'room.txt', { type: 'text/plain' })
 
     await client.createUploadJob(file, {
       runSegmentClassification: true,
       writeFeatureCsv: true,
+      force: true,
+      inputFormat: 'txt',
       areaName: 'Area',
       roomName: 'Room',
       classificationMode: 'integration',
-      scanQualityThresholdsPath: 'config/scan_quality_thresholds.yaml',
-      randLaEndpoint: 'http://localhost:8000/predict_randla',
+      exportMode: 'revit',
+      projectContextPath: 'config/project_context.json',
+      segmentPlaneBoundary: true,
+      segmentPlaneOffsetThreshold: 0.05,
+      scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
+      randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
       randLaMinCoverage: 0.5,
       randLaMinVote: 0.55,
       randLaMinConfidence: 0.6,
@@ -69,8 +75,14 @@ describe('PipelineApiClient', () => {
     const body = init?.body as FormData
 
     expect(body.get('ClassificationMode')).toBe('integration')
-    expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds.yaml')
-    expect(body.get('RandLaEndpoint')).toBe('http://localhost:8000/predict_randla')
+    expect(body.get('Force')).toBe('true')
+    expect(body.get('InputFormat')).toBe('txt')
+    expect(body.get('ExportMode')).toBe('revit')
+    expect(body.get('ProjectContextPath')).toBe('config/project_context.json')
+    expect(body.get('SegmentPlaneBoundary')).toBe('true')
+    expect(body.get('SegmentPlaneOffsetThreshold')).toBe('0.05')
+    expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds_evaluation.yaml')
+    expect(body.get('RandLaEndpoint')).toBe('http://127.0.0.1:8002/predict_randla')
     expect(body.get('RandLaMinCoverage')).toBe('0.5')
     expect(body.get('RandLaMinVote')).toBe('0.55')
     expect(body.get('RandLaMinConfidence')).toBe('0.6')
