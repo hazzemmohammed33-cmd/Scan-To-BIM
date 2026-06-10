@@ -668,7 +668,7 @@ addActivity(
     })
     setReviewedPlansByRoom((entries) => ({ ...entries, [roomId]: response }))
 
-    const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
+const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
     const artifacts: PipelineArtifact[] = []
     for (const artifact of artifactRecords) {
       const kind = toKnownArtifactKind(artifact.kind)
@@ -678,6 +678,8 @@ addActivity(
           roomId,
           kind,
           state: 'available',
+          identity: artifact.identity ?? undefined,
+          path: artifact.path ?? undefined,
         })
       }
     }

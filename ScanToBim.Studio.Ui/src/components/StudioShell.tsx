@@ -11,6 +11,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  RefreshCcw,
   ScanLine,
   TriangleAlert,
   Trash2,
@@ -205,7 +206,7 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-  const { activity, backendStatus, backendEndpoint } =
+const { activity, backendStatus, backendEndpoint, checkBackendStatus } =
     useStudioState()
   const [leftWidth, setLeftWidth] = useState(() => getStoredPanelWidth('studio.leftPanelWidth', 'left'))
   const [rightWidth, setRightWidth] = useState(() => getStoredPanelWidth('studio.rightPanelWidth', 'right'))
@@ -286,7 +287,7 @@ export function StudioShell({
     [leftWidth, rightWidth],
   )
 
-  return (
+return (
     <div className="studio-app" style={shellStyle}>
       <header className="top-bar">
         <div className="brand">
@@ -297,6 +298,17 @@ export function StudioShell({
         <div className="project-title">
           <strong>{title}</strong>
           <span>{subtitle}</span>
+        </div>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="secondary-action"
+            title="Check backend status"
+            onClick={checkBackendStatus}
+          >
+            <RefreshCcw size={14} />
+            <span>Check Backend</span>
+          </button>
         </div>
       </header>
 <div className="studio-grid">

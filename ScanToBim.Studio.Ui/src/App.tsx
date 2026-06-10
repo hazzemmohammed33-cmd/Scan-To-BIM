@@ -15,9 +15,10 @@ export default function App() {
   return (
     <Router>
       <StudioStateProvider>
-        <Routes>
+<Routes>
           <Route path="/import" element={<ImportPage />} />
-          <Route path="/workspace" element={<ViewerPage mode="classified" workspace />} />
+          <Route path="/workspace/:roomId" element={<ViewerPage mode="raw" workspace />} />
+          <Route path="/workspace" element={<ViewerPage mode="raw" workspace />} />
           <Route path="/viewer/raw/:roomId" element={<ViewerPage mode="raw" />} />
           <Route path="/viewer/segmented/:roomId" element={<ViewerPage mode="segmented" />} />
           <Route path="/viewer/classified/:roomId" element={<ViewerPage mode="classified" />} />

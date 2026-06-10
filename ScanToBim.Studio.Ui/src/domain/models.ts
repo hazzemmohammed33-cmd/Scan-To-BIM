@@ -68,6 +68,8 @@ export interface PipelineArtifact {
   roomId: string
   kind: ArtifactKind
   state: 'available' | 'pending' | 'mock'
+  identity?: string
+  path?: string
 }
 
 export interface PipelineJob {
@@ -237,4 +239,10 @@ export interface PointCloudPreviewSource {
   loadRaw(roomId: string): Promise<XyzPointCloud | null>
   loadSegmented(roomId: string): Promise<XyzPointCloud | null>
   loadClassified(roomId: string): Promise<XyzPointCloud | null>
+}
+
+export interface ReactChatMessage {
+  id: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
 }

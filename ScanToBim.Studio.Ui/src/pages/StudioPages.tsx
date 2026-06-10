@@ -5,15 +5,14 @@ import {
   RotateCcw,
   TriangleAlert,
   Upload,
-  Wand2,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AIChatPanel } from '../components/AIChatPanel.tsx'
 import { drawActionPlan } from '../bridge/revitHostBridge.ts'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
-import { useStudioState } from '../state/StudioState.tsx'
 import {
   roomLabel,
   useImportViewModel,
@@ -127,37 +126,19 @@ function ViewTabs({ roomId, mode }: { roomId: string; mode: ViewerMode }) {
 
 export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; workspace?: boolean }) {
   const viewModel = useViewerViewModel(mode, workspace)
-  const { roomId, room, cloud, loading, error, acceptUpload, dropFile, startProcess } = viewModel
+  const { roomId, room, cloud, loading, error, dropFile, startProcess } = viewModel
 
   return (
     <StudioShell
       title={viewModel.title}
       subtitle={viewModel.subtitle}
       activeRoomId={roomId}
-      inspector={<ViewInspector room={room} mode={mode} cloud={cloud} />}
+      inspector={workspace ? <AIChatPanel roomId={roomId} onProcess={startProcess} /> : <ViewInspector room={room} mode={mode} cloud={cloud} />}
     >
       <header className="screen-heading">
         <div>
           <p className="eyebrow">{viewModel.headingEyebrow}</p>
           <h1>{viewModel.headingTitle}</h1>
-        </div>
-        <div className="heading-actions">
-          {mode === 'raw' && (
-            <label className="secondary-action">
-              <Upload size={14} /> Load XYZ / TXT
-              <input
-                hidden
-                type="file"
-                accept=".xyz,.txt"
-                onChange={(event) => acceptUpload(event.target.files?.[0])}
-              />
-            </label>
-          )}
-          {mode === 'raw' && (
-            <button className="primary-action" type="button" onClick={startProcess}>
-              <Wand2 size={14} /> Process Point Cloud
-            </button>
-          )}
         </div>
       </header>
       <ViewTabs roomId={roomId} mode={mode} />
@@ -177,7 +158,6 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
 export function ImportPage() {
   const { folders, folderId, setFolderId, fileName, acceptFile, dropFile, previewRawScan, previewDisabled } =
     useImportViewModel()
-  const { aiPlannerStatus } = useStudioState()
 
   return (
     <StudioShell
@@ -196,17 +176,6 @@ export function ImportPage() {
               ))}
             </select>
           </label>
-          {aiPlannerStatus !== 'ready' && (
-            <section className="ai-unavailable-warning" aria-label="AI planner unavailable">
-              <TriangleAlert size={15} />
-              <div>
-                <strong>AI planner unavailable</strong>
-                <span>
-                  Chat input is disabled for now. Processing can continue with deterministic review-only fallback.
-                </span>
-              </div>
-            </section>
-          )}
         </div>
       }
     >
@@ -253,15 +222,13 @@ export function ImportPage() {
 export function ProcessingPage() {
   const { roomId, room, cloud, loading, progress, stage, complete, completeDisabled } =
     useProcessingViewModel()
-  const { aiPlannerStatus } = useStudioState()
 
   return (
     <StudioShell
       title="Processing Point Cloud"
       subtitle={`${roomLabel(room)} / DEMO JOB`}
       activeRoomId={roomId}
-      inspector={<ViewInspector room={room} mode="raw" cloud={cloud} />}
-    >
+      inspector={<ViewInspector room={room} mode="raw" cloud={cloud} />}>
       <div className="processing-underlay">
         <PointCloudViewer cloud={cloud} mode="raw" loading={loading} />
         <section className="processing-modal">
@@ -275,21 +242,27 @@ export function ProcessingPage() {
           <progress value={progress} max={100} />
           <ul className="stage-list">
             <li className="done">
-              <Check size={13} /> Filtering and normals
+              <Check size={13} /> Read point cloud
+            </li>
+            <li className="done">
+              <Check size={13} /> Density reduction
+            </li>
+            <li className="done">
+              <Check size={13} /> Scan quality preflight
+            </li>
+            <li className="done">
+              <Check size={13} /> Normal estimation
             </li>
             <li className="done">
               <Check size={13} /> Region growing segmentation
             </li>
+            <li className="done">
+              <Check size={13} /> PCA feature extraction
+            </li>
             <li className="running">
-              <RotateCcw size={13} /> Classification and artifact packaging
+              <RotateCcw size={13} /> Classification and BIM handoff
             </li>
           </ul>
-          {aiPlannerStatus !== 'ready' && (
-            <section className="ai-unavailable-warning compact" aria-label="AI fallback processing">
-              <TriangleAlert size={14} />
-              <span>AI chat unavailable; deterministic fallback processing remains enabled.</span>
-            </section>
-          )}
           <button className="primary-action" type="button" onClick={complete} disabled={completeDisabled}>
             Open Segmented Preview
           </button>

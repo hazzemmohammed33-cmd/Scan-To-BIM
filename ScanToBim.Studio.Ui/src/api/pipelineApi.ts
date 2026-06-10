@@ -271,6 +271,25 @@ export class PipelineApiClient {
     }
   }
 
+  async sendAiChatMessage(handoffPath: string, message: string) {
+    const response = await fetch('http://127.0.0.1:8765/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handoff_path: handoffPath, user_instructions: message }),
+    })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`AI chat request failed: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+    return response.json() as Promise<{
+      schema_version: string
+      artifact_type: string
+      message_to_user: string
+      needs_user_confirmation: boolean
+      actions: Array<{ action: string; source_ids: string[]; confidence: number; reason: string }>
+    }>
+  }
+
   private authHeaders() {
     return { 'X-Api-Key': this.apiKey }
   }

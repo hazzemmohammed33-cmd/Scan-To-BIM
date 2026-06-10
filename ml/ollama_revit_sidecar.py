@@ -142,14 +142,33 @@ class PlanFromFileResponse(BaseModel):
 app = FastAPI(title="Ollama Revit AI bridge")
 
 
-@app.get("/")
-def root() -> dict[str, str]:
-    return {"sidecar": "ok", "health": "/health", "docs": "/docs"}
+class ChatRequest(BaseModel):
+    handoff_path: str = Field(min_length=1)
+    user_instructions: str = Field(min_length=1)
 
 
-@app.get("/health")
-def health() -> dict[str, Any]:
-    return _planning_readiness()
+@app.post("/ai/chat")
+def ai_chat(request: ChatRequest) -> RevitActionPlan:
+    input_path = Path(request.handoff_path)
+    if not input_path.exists():
+        raise HTTPException(status_code=404, detail="Handoff file not found")
+    compact_handoff = _read_compact_handoff(input_path)
+    selected_model = _ollama_model()
+    readiness = _planning_readiness(selected_model)
+    if readiness["status"] != "ok":
+        raise HTTPException(
+            status_code=503,
+            detail=f"AI Revit planning is not ready: {readiness['detail']}",
+        )
+    decisions = _request_ollama_decisions(
+        compact_handoff, selected_model, request.user_instructions
+    )
+    return _hydrate_action_plan(
+        decisions,
+        compact_handoff,
+        planning_input_identity=request.handoff_path,
+        planning_model=selected_model,
+    )
 
 
 @app.post("/ai/plan-from-compact", response_model=RevitActionPlan)
@@ -219,7 +238,23 @@ def plan_from_handoff(handoff: dict[str, Any]) -> RevitActionPlan:
     )
 
 
-# VRAM-based model selection functions
+def _read_compact_handoff_by_identity(handoff_identity: str) -> dict[str, Any] | None:
+    """Find and read a compact handoff by its identity hash."""
+    search_paths = [
+        Path(".").glob("**/*_compact_handoff.json"),
+        Path(".").glob("**/*_ai_revit_review.json"),
+        Path(".tmp").glob("**/*_ai_revit_review.json"),
+    ]
+    for path_set in search_paths:
+        for path in path_set:
+            try:
+                content = json.loads(path.read_text(encoding="utf-8"))
+                if _planning_input_identity(content) == handoff_identity:
+                    return content
+            # noqa: S110, PERF
+            except Exception:
+                continue
+    return None
 
 def _vram_threshold_mib() -> int:
     """Get the VRAM threshold from environment or use default."""
@@ -320,9 +355,13 @@ def _planning_readiness(selected_model: str | None = None) -> dict[str, Any]:
     return result
 
 
-def _request_ollama_decisions(compact_handoff: dict[str, Any], selected_model: str) -> AiDecisionPlan:
+def _request_ollama_decisions(
+    compact_handoff: dict[str, Any],
+    selected_model: str,
+    user_instructions: str | None = None,
+) -> AiDecisionPlan:
     """Request decisions from Ollama using the selected model."""
-    payload = _ollama_plan_payload(compact_handoff, selected_model)
+    payload = _ollama_plan_payload(compact_handoff, selected_model, user_instructions)
     try:
         response = _ollama_request("/api/chat", payload)
     except RuntimeError as exc:
@@ -370,8 +409,8 @@ def _fallback_decision_plan(compact_handoff: dict[str, Any], reason: str) -> AiD
     )
 
 
-def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str) -> dict[str, Any]:
-    prompt = (
+def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str, user_instructions: str | None = None) -> dict[str, Any]:
+    base_prompt = (
         "/no_think\n"
         "Return only JSON matching the supplied decision schema. Decide actions "
         "using only source_ids in the handoff. Never emit parameters, Revit "
@@ -381,6 +420,8 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str) -> dict[st
         "under 12 words, and stop immediately after the JSON object. "
         "needs_user_confirmation must be true."
     )
+    if user_instructions:
+        base_prompt += f"\n\nUser instructions: {user_instructions}"
     return {
         "model": model,
         "stream": False,
@@ -391,7 +432,7 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str) -> dict[st
             "num_predict": DEFAULT_MAX_OUTPUT_TOKENS,
         },
         "messages": [
-            {"role": "system", "content": prompt},
+            {"role": "system", "content": base_prompt},
             {
                 "role": "user",
                 "content": json.dumps(

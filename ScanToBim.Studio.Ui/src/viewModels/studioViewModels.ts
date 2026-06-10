@@ -729,7 +729,7 @@ export function useImportViewModel() {
 
   const previewRawScan = () => {
     if (importedRoomId) {
-      navigate(`/viewer/raw/${importedRoomId}`)
+      navigate(`/workspace/${importedRoomId}`)
     }
   }
 
