@@ -60,7 +60,7 @@ function visualLegendLabel(label: string) {
     case 'WallCandidate':
     case 'FinishSurface':
     case 'FinishSurfaceCandidate':
-      return 'WallCandidate'
+      return 'Wall'
     case 'FloorCandidate':
       return 'Floor'
     case 'CeilingCandidate':
@@ -107,8 +107,6 @@ export function parseClassificationColorLegend(csv: string): ColorLegendEntry[] 
     'Floor',
     'FinishSurface',
     'Wall',
-    'FinishSurfaceCandidate',
-    'WallCandidate',
     'Door',
     'Window',
     'Beam',

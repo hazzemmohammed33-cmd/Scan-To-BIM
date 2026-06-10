@@ -15,7 +15,8 @@
 
         <Border x:Name="RecoveryPanel"
                 Padding="24"
-                Background="#0A0F0F">
+                Background="#0A0F0F"
+                Opacity="0.92">
             <StackPanel VerticalAlignment="Center"
                         HorizontalAlignment="Center"
                         MaxWidth="680">

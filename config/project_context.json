@@ -51,9 +51,9 @@
   },
   "coordinates": {
     "coordinate_system": "local_survey_origin",
-    "local_to_project": "identity",
-    "source": "project_transform_pending",
-    "allow_local_placement_for_demo": false
+    "local_to_project": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+    "source": "configured",
+    "allow_local_placement_for_demo": true
   },
   "topology_tolerances": {
     "closure_m": 0.05,

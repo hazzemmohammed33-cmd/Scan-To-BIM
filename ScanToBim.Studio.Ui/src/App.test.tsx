@@ -15,6 +15,13 @@ function mockHealthFetch() {
     if (url.endsWith('/health/ready')) {
       return new Response(JSON.stringify({ status: 'ready' }), { status: 200 })
     }
+    if (url.endsWith('/health/services')) {
+      return Response.json({
+        api: { status: 'ok', endpoint: 'http://localhost:5055' },
+        ollama: { status: 'ok', endpoint: 'http://127.0.0.1:11434' },
+        sidecar: { status: 'ok', endpoint: 'http://127.0.0.1:8765', model: 'gemma3:12b-it-qat' },
+      })
+    }
     if (url.endsWith('/demo/conferenceRoom_2_preview.txt')) {
       return new Response(demoScanText, { status: 200 })
     }
@@ -38,6 +45,26 @@ function seedStoredRoom() {
         confidence: 0.93,
       },
     ]),
+  )
+}
+
+function seedStoredPipelineJobs() {
+  window.localStorage.setItem(
+    'scan-to-bim.studio.pipelineJobs',
+    JSON.stringify({
+      active: {
+        roomId: 'room-101',
+        status: 'running',
+        stage: 'Pipeline execution',
+        progress: 45,
+      },
+      review: {
+        roomId: 'room-202',
+        status: 'review',
+        stage: 'Review required',
+        progress: 100,
+      },
+    }),
   )
 }
 
@@ -176,6 +203,56 @@ it('shows the backend status control in the top bar', async () => {
      expect(screen.queryByRole('button', { name: 'Check Backend' })).toBeInTheDocument()
      expect(screen.queryByText('BACKEND CONNECTED')).toBeInTheDocument()
    })
+
+  it('opens the backend status popover with service and job details', async () => {
+    mockHealthFetch()
+    seedStoredPipelineJobs()
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check Backend' }))
+
+    expect(await screen.findByRole('menu', { name: 'System status' })).toBeInTheDocument()
+    expect(screen.getByText('SYSTEM STATUS')).toBeInTheDocument()
+    expect(screen.getByText('Pipeline API')).toBeInTheDocument()
+    expect(screen.getByText('Endpoint')).toBeInTheDocument()
+    expect(screen.getByText('http://localhost:5055')).toBeInTheDocument()
+    expect(screen.getByText('Active jobs')).toBeInTheDocument()
+    expect(screen.getByText('Review / failed jobs')).toBeInTheDocument()
+    expect(screen.getAllByText('1').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('toggles the backend status popover from the Check Backend button', async () => {
+    mockHealthFetch()
+    render(<App />)
+
+    const statusButton = await screen.findByRole('button', { name: 'Check Backend' })
+    fireEvent.click(statusButton)
+    expect(await screen.findByRole('menu', { name: 'System status' })).toBeInTheDocument()
+
+    fireEvent.click(statusButton)
+    expect(screen.queryByRole('menu', { name: 'System status' })).not.toBeInTheDocument()
+  })
+
+  it('closes the backend status popover on outside click', async () => {
+    mockHealthFetch()
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check Backend' }))
+    expect(await screen.findByRole('menu', { name: 'System status' })).toBeInTheDocument()
+
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('menu', { name: 'System status' })).not.toBeInTheDocument()
+  })
+
+  it('keeps backend status popover positioning in base CSS', () => {
+    const css = readFileSync('src/styles.css', 'utf8')
+    const baseCss = css.slice(0, css.indexOf('@media (max-width: 1050px)'))
+
+    expect(baseCss).toContain('.status-dropdown-menu')
+    expect(baseCss).toContain('position: absolute')
+    expect(baseCss).toContain('top: calc(100% + 0.5rem)')
+    expect(baseCss).toContain('right: 0')
+  })
 
   it('keeps the Reactour close button compact through a scoped CSS override', () => {
     const css = readFileSync('src/styles.css', 'utf8')

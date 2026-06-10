@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, Database, FileInput, Folder, FolderPlus, GripVertical, Layers3, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCcw, ScanLine, TriangleAlert, Trash2, X, AlertCircle, HelpCircle } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronRight, Database, FileInput, Folder, FolderPlus, GripVertical, HelpCircle, Layers3, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCcw, ScanLine, TriangleAlert, Trash2, X } from 'lucide-react'
 import { useTour } from '@reactour/tour'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -193,7 +193,7 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-  const { activity, backendStatus, backendEndpoint } =
+  const { activity, backendStatus, backendEndpoint, pipelineJobs } =
     useStudioState()
   const { setCurrentStep, setIsOpen } = useTour()
   const location = useLocation()
@@ -204,8 +204,18 @@ export function StudioShell({
   const [selectedActivityId, setSelectedActivityId] = useState<number | null>(null)
   const [serviceStatus, setServiceStatus] = useState<Record<string, { status: string; endpoint?: string; model?: string }>>({})
   const [showStatusDropdown, setShowStatusDropdown] = useState(false)
-  const statusButtonRef = useRef<HTMLButtonElement>(null)
+  const statusDropdownRef = useRef<HTMLDivElement>(null)
   const selectedActivity = activity.find((entry) => entry.id === selectedActivityId)
+  const activeJobCount = Object.values(pipelineJobs).filter((job) => job.status === 'running').length
+  const reviewJobCount = Object.values(pipelineJobs).filter((job) => job.status === 'review').length
+  const pipelineApiStatus = serviceStatus.api?.status ?? (backendStatus === 'checking' ? 'checking' : backendStatus === 'connected' ? 'ok' : 'offline')
+  const pipelineApiRunning = pipelineApiStatus === 'ok'
+  const backendSummary =
+    backendStatus === 'connected'
+      ? 'BACKEND CONNECTED'
+      : backendStatus === 'checking'
+        ? 'BACKEND CHECKING'
+        : 'BACKEND OFFLINE'
   const shellStyle = useMemo(
     () =>
       ({
@@ -269,7 +279,7 @@ const checkAllServices = useCallback(async () => {
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (statusButtonRef.current && !statusButtonRef.current.contains(event.target as Node)) {
+      if (statusDropdownRef.current && !statusDropdownRef.current.contains(event.target as Node)) {
         setShowStatusDropdown(false)
       }
     }
@@ -349,15 +359,20 @@ return (
             <HelpCircle size={14} />
             <span>Walkthrough</span>
           </button>
-          <div className="service-status-dropdown">
+          <div className="service-status-dropdown" ref={statusDropdownRef}>
             <button
-              ref={statusButtonRef}
               type="button"
               className="secondary-action"
               title="Check backend status"
+              aria-haspopup="menu"
+              aria-expanded={showStatusDropdown}
               onClick={() => {
-                void checkAllServices()
-                setShowStatusDropdown(true)
+                setShowStatusDropdown((isOpen) => {
+                  if (!isOpen) {
+                    void checkAllServices()
+                  }
+                  return !isOpen
+                })
               }}
             >
               <RefreshCcw size={14} />
@@ -365,7 +380,7 @@ return (
               <ChevronDown size={12} />
             </button>
             {showStatusDropdown && (
-              <div className="status-dropdown-menu">
+              <div className="status-dropdown-menu" role="menu" aria-label="System status">
                 <div className="status-header">
                   <span>SYSTEM STATUS</span>
                   <button
@@ -377,34 +392,41 @@ return (
                     <RefreshCcw size={12} />
                   </button>
                 </div>
+                <strong className={`status-summary ${backendStatus}`}>{backendSummary}</strong>
                 <div className="status-row">
                   <Check size={14} color="var(--success)" />
                   <span>Studio UI</span>
+                  <strong>RUNNING</strong>
                 </div>
                 <div className="status-row">
-                  {serviceStatus.api?.status === 'ok' ? (
+                  {pipelineApiRunning ? (
                     <Check size={14} color="var(--success)" />
                   ) : (
                     <AlertCircle size={14} color="var(--danger)" />
                   )}
-                  <span>Pipeline API: {serviceStatus.api?.status ?? 'unknown'}</span>
+                  <span>Pipeline API</span>
+                  <strong className={pipelineApiRunning ? undefined : 'status-value-warning'}>
+                    {pipelineApiRunning ? 'RUNNING' : pipelineApiStatus.toUpperCase()}
+                  </strong>
                 </div>
                 <div className="status-row">
-                  {serviceStatus.ollama?.status === 'ok' ? (
-                    <Check size={14} color="var(--success)" />
-                  ) : (
-                    <AlertCircle size={14} color="var(--danger)" />
-                  )}
-                  <span>Model Assistance: {serviceStatus.ollama?.status ?? 'unknown'}</span>
+                  <Database size={14} color="var(--outline)" />
+                  <span>Endpoint</span>
+                  <strong title={backendEndpoint}>{backendEndpoint}</strong>
                 </div>
                 <div className="status-row">
-                  {serviceStatus.sidecar?.status === 'ok' ? (
-                    <Check size={14} color="var(--success)" />
-                  ) : (
-                    <AlertCircle size={14} color="var(--danger)" />
-                  )}
-                  <span>Model Sidecars: {serviceStatus.sidecar?.status ?? 'unknown'}{serviceStatus.sidecar?.model ? ` (${serviceStatus.sidecar.model})` : ''}</span>
+                  <RefreshCcw size={14} color="var(--outline)" />
+                  <span>Active jobs</span>
+                  <strong>{activeJobCount}</strong>
                 </div>
+                <div className="status-row">
+                  <TriangleAlert size={14} color={reviewJobCount > 0 ? 'var(--warning)' : 'var(--success)'} />
+                  <span>Review / failed jobs</span>
+                  <strong className={reviewJobCount > 0 ? 'status-value-warning' : undefined}>{reviewJobCount}</strong>
+                </div>
+                <p className="status-note">
+                  The UI can preview local XYZ data without the API, but processing requires the Pipeline API.
+                </p>
               </div>
             )}
           </div>

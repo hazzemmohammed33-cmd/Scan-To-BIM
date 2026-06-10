@@ -24,7 +24,7 @@ describe('parseClassificationColorLegend', () => {
       '7,ReviewRequired,255,190,40',
     ].join('\n'))
 
-    expect(legend).toContainEqual({ label: 'WallCandidate', color: [230, 50, 45], count: 3 })
+    expect(legend).toContainEqual({ label: 'Wall', color: [230, 50, 45], count: 3 })
     expect(legend).toContainEqual({ label: 'Floor', color: [40, 170, 85], count: 2 })
     expect(legend).toContainEqual({ label: 'Ceiling', color: [65, 120, 255], count: 1 })
     expect(legend.filter((entry) => entry.label === 'ReviewRequired')).toHaveLength(2)

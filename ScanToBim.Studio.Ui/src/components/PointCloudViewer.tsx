@@ -31,7 +31,7 @@ export interface SegmentSelection {
 
 const homeOrientation = { yaw: 42, pitch: 24 }
 const fallbackClassifiedLegend: ColorLegendEntry[] = [
-  { label: 'WallCandidate', color: [160, 210, 210], count: 0 },
+  { label: 'Wall', color: [230, 50, 45], count: 0 },
   { label: 'Floor', color: [120, 180, 220], count: 0 },
   { label: 'Ceiling', color: [220, 180, 120], count: 0 },
   { label: 'Column', color: [180, 140, 220], count: 0 },

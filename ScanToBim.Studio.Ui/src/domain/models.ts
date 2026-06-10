@@ -7,8 +7,13 @@ export type DrawState = 'idle' | 'queued' | 'executing' | 'succeeded' | 'rejecte
 export type ReviewDecisionState = 'approved' | 'rejected' | 'pending'
 export type ElementLabel =
   | 'Wall'
+  | 'WallCandidate'
   | 'Floor'
+  | 'FloorCandidate'
   | 'Ceiling'
+  | 'CeilingCandidate'
+  | 'FinishSurface'
+  | 'FinishSurfaceCandidate'
   | 'Column'
   | 'Door'
   | 'Window'

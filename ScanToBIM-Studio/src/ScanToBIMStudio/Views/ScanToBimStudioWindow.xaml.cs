@@ -226,7 +226,7 @@ namespace ScanToBIMStudio.Views
                     StudioWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                         _locator.VirtualHostName,
                         _uiSourceResolution.PackagedRootPath,
-                        CoreWebView2HostResourceAccessKind.DenyCors);
+                        CoreWebView2HostResourceAccessKind.Allow);
                     TraceStartup("Mapped packaged UI root to virtual host: " + _locator.VirtualHostName);
                 }
 
@@ -239,12 +239,22 @@ namespace ScanToBIMStudio.Views
             {
                 _initialNavigationReloaded = true;
                 TraceStartup("Initial Studio UI navigation completed; checking for blank first paint.");
-                await Task.Delay(1200);
+                await Task.Delay(2000);
                 bool blank = await IsDocumentAppearsBlankAsync();
                 TraceStartup("Initial Studio UI blank check: " + blank);
                 if (blank)
                 {
                     TraceStartup("Performing one-time startup reload.");
+                    StudioWebView.CoreWebView2.Reload();
+                    return;
+                }
+
+                // Additional wait and secondary check for hydration issues
+                await Task.Delay(1000);
+                blank = await IsDocumentAppearsBlankAsync();
+                if (blank)
+                {
+                    TraceStartup("Secondary blank check still blank; reloading again.");
                     StudioWebView.CoreWebView2.Reload();
                     return;
                 }
