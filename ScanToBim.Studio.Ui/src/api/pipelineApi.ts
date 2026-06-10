@@ -290,6 +290,47 @@ export class PipelineApiClient {
     }>
   }
 
+  async sendChatMessage(request: {
+    message: string
+    currentJobId?: string
+    currentRoomId?: string
+  }) {
+    const response = await fetch(`${this.baseUrl}/api/chat/message`, {
+      method: 'POST',
+      headers: {
+        ...this.authHeaders(),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: request.message,
+        session_id: 'studio-session',
+        current_job_id: request.currentJobId ?? '',
+        current_room_id: request.currentRoomId ?? '',
+        selected_input_file: '',
+        current_action_plan_path: '',
+        current_reviewed_action_plan_path: '',
+        chat_history: [],
+      }),
+    })
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`Chat request failed: ${response.status}${body ? ` ${body}` : ''}`)
+    }
+    return response.json() as Promise<{
+      assistant_message: string
+      in_scope: boolean
+      intent: string
+      requires_confirmation: boolean
+      command: {
+        type: string
+        element_scope: string[]
+        exclude_elements: string[]
+        summary_required: boolean
+      } | null
+      confirmation_action: { type: string } | null
+    }>
+  }
+
   private authHeaders() {
     return { 'X-Api-Key': this.apiKey }
   }

@@ -1,10 +1,10 @@
 import { Bot, ChevronDown, Send, Zap } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { pipelineApiClient } from '../api/pipelineApi.ts'
 import type { ReactChatMessage } from '../domain/models.ts'
 
 interface AIChatPanelProps {
   roomId: string
-  onSendMessage?: (message: string) => void
   onProcess?: () => void
 }
 
@@ -27,7 +27,7 @@ interface VRAMHealth {
   fallbackTo?: string
 }
 
-export function AIChatPanel({ roomId: _roomId, onSendMessage, onProcess }: AIChatPanelProps) {
+export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
   const [selectedModel, setSelectedModel] = useState(MODEL_OPTIONS[0].id)
   const [vramHealth, setVramHealth] = useState<VRAMHealth | null>(null)
   const [messages, setMessages] = useState<ReactChatMessage[]>([
@@ -75,7 +75,28 @@ export function AIChatPanel({ roomId: _roomId, onSendMessage, onProcess }: AICha
     setInput('')
     setSending(true)
     try {
-      onSendMessage?.(currentInput)
+      const response = await pipelineApiClient.sendChatMessage({
+        message: currentInput,
+        currentRoomId: _roomId,
+      })
+      const assistantMessage: ReactChatMessage = {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        content: response.assistant_message,
+      }
+      setMessages((prev) => [...prev, assistantMessage])
+
+      if (response.requires_confirmation && response.confirmation_action &&
+          response.confirmation_action.type === 'ProcessPointCloud') {
+        const confirmMsg: ReactChatMessage = {
+          id: `confirm-${Date.now()}`,
+          role: 'system',
+          content: 'Click "Process entire scene" to confirm processing.',
+        }
+        setMessages((prev) => [...prev, confirmMsg])
+      } else if (response.command && response.command.type === 'ProcessPointCloud') {
+        onProcess?.()
+      }
     } catch (error) {
       const errorMsg: ReactChatMessage = {
         id: `error-${Date.now()}`,
@@ -86,7 +107,7 @@ export function AIChatPanel({ roomId: _roomId, onSendMessage, onProcess }: AICha
     } finally {
       setSending(false)
     }
-  }, [input, onSendMessage])
+  }, [input, _roomId, onProcess])
 
   const handleSuggestionClick = useCallback((suggestion: { text: string; action: string }) => {
     if (suggestion.action === 'process') {

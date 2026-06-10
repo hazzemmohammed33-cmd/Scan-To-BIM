@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using PointCloudPipeline.Api.Auth;
+using PointCloudPipeline.Api.Chat;
 using PointCloudPipeline.Api.Jobs;
 using PointCloudPipeline.Api.RevitReview;
 
@@ -434,6 +435,83 @@ app.MapGet("/v1/jobs/{id}/artifacts/{kind}/content", [Authorize] async (
         ContentTypeForArtifactPath(artifactPath),
         Path.GetFileName(artifactPath),
         enableRangeProcessing: true);
+});
+
+app.MapPost("/api/chat/message", async (
+    [FromBody] ChatRequest request,
+    ClaimsPrincipal user,
+    IJobRepository repository,
+    IJobQueue queue,
+    IOptions<ApiJobOptions> options,
+    CancellationToken cancellationToken) =>
+{
+    string userMessage = request.Message?.Trim() ?? string.Empty;
+    string lowerMessage = userMessage.ToLowerInvariant();
+
+    if (string.IsNullOrWhiteSpace(userMessage) ||
+        (lowerMessage == "hi" || lowerMessage == "hello" || lowerMessage == "what can you do?" ||
+         lowerMessage == "help" || lowerMessage.Contains("summarize") || lowerMessage.Contains("ready") ||
+         lowerMessage.Contains("explain") || lowerMessage.Contains("current process")))
+    {
+        return Results.Ok(new ChatResponse(
+            AssistantMessage: "Hi, I'm ready to help process the current point cloud.",
+            InScope: true,
+            Intent: ChatIntent.ChatOnly,
+            RequiresConfirmation: false,
+            Command: null,
+            ConfirmationAction: null));
+    }
+
+    if (lowerMessage.Contains("recipe") || lowerMessage.Contains("cook") ||
+        lowerMessage.Contains("politic") || lowerMessage.Contains("medical") ||
+        (!lowerMessage.Contains("wall") && !lowerMessage.Contains("floor") && !lowerMessage.Contains("ceiling") &&
+         !lowerMessage.Contains("door") && !lowerMessage.Contains("window") && !lowerMessage.Contains("column") &&
+         !lowerMessage.Contains("beam") && !lowerMessage.Contains("process") && !lowerMessage.Contains("review")))
+    {
+        return Results.Ok(new ChatResponse(
+            AssistantMessage: "This is outside the Scan-to-BIM workflow. Do you want me to process the current point cloud instead?",
+            InScope: false,
+            Intent: ChatIntent.OutOfScope,
+            RequiresConfirmation: true,
+            Command: null,
+            ConfirmationAction: new ConfirmationAction(ChatCommandType.ProcessPointCloud)));
+    }
+
+    var elementScope = new List<string>();
+    var excludeElements = new List<string>();
+
+    if (lowerMessage.Contains("wall")) elementScope.Add(ElementNames.Walls);
+    if (lowerMessage.Contains("floor")) elementScope.Add(ElementNames.Floors);
+    if (lowerMessage.Contains("ceiling")) elementScope.Add(ElementNames.Ceilings);
+    if (lowerMessage.Contains("door")) elementScope.Add(ElementNames.Doors);
+    if (lowerMessage.Contains("window")) elementScope.Add(ElementNames.Windows);
+    if (lowerMessage.Contains("column")) elementScope.Add(ElementNames.Columns);
+    if (lowerMessage.Contains("beam")) elementScope.Add(ElementNames.Beams);
+    if (lowerMessage.Contains("ignore"))
+    {
+        foreach (var elem in elementScope.ToList())
+        {
+            excludeElements.Add(elem);
+        }
+        elementScope.Clear();
+    }
+
+    return Results.Ok(new ChatResponse(
+        AssistantMessage: "Got it. I'll process the current point cloud with the specified directives.",
+        InScope: true,
+        Intent: ChatIntent.ProcessPointCloud,
+        RequiresConfirmation: false,
+        Command: new ChatCommand(
+            Type: ChatCommandType.ProcessPointCloud,
+            ElementScope: elementScope.ToArray(),
+            ExcludeElements: excludeElements.ToArray(),
+            ReviewScope: Array.Empty<string>(),
+            SummaryRequired: lowerMessage.Contains("summarize"),
+            UseAiPlanning: true,
+            AllowDeterministicFallback: true,
+            AllowLocalPlacementForDemo: true,
+            Notes: userMessage),
+        ConfirmationAction: null));
 });
 
 app.Run();
