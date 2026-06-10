@@ -6,6 +6,7 @@ import {
   ViewerPage,
 } from './pages/StudioPages.tsx'
 import { StudioStateProvider } from './state/StudioState.tsx'
+import { StudioTourProvider } from './tour/StudioTourProvider.tsx'
 
 export default function App() {
   const isDesktopShell =
@@ -15,7 +16,8 @@ export default function App() {
   return (
     <Router>
       <StudioStateProvider>
-<Routes>
+        <StudioTourProvider>
+          <Routes>
           <Route path="/import" element={<ImportPage />} />
           <Route path="/workspace/:roomId" element={<ViewerPage mode="raw" workspace />} />
           <Route path="/workspace" element={<ViewerPage mode="raw" workspace />} />
@@ -23,9 +25,11 @@ export default function App() {
           <Route path="/viewer/segmented/:roomId" element={<ViewerPage mode="segmented" />} />
           <Route path="/viewer/classified/:roomId" element={<ViewerPage mode="classified" />} />
           <Route path="/processing/:roomId" element={<ProcessingPage />} />
+          <Route path="/review/:roomId" element={<ReviewPage />} />
           <Route path="/review" element={<ReviewPage />} />
           <Route path="*" element={<Navigate replace to="/workspace" />} />
         </Routes>
+        </StudioTourProvider>
       </StudioStateProvider>
     </Router>
   )

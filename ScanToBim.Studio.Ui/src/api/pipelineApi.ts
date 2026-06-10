@@ -1,4 +1,4 @@
-import type { ArtifactKind, RevitReviewRequest, RevitReviewResponse } from '../domain/models.ts'
+import type { ArtifactKind, ProcessingDirectives, RevitReviewRequest, RevitReviewResponse } from '../domain/models.ts'
 
 export const defaultPipelineApiBaseUrl = 'http://localhost:5055'
 const defaultApiKey = 'dev-local-key'
@@ -51,6 +51,7 @@ export interface PipelineJobUploadOptions {
   randLaMinCoverage?: number
   randLaMinVote?: number
   randLaMinConfidence?: number
+  processingDirectives?: ProcessingDirectives
 }
 
 function trimTrailingSlash(value: string) {
@@ -171,6 +172,14 @@ export class PipelineApiClient {
     if (options.randLaMinConfidence !== undefined) {
       form.append('RandLaMinConfidence', String(options.randLaMinConfidence))
     }
+    const directives = options.processingDirectives ?? {
+      originalInstruction: '',
+      excludedElements: [],
+      isFullScene: true,
+    }
+    form.append('UserDirectiveOriginalInstruction', directives.originalInstruction)
+    form.append('UserDirectiveExcludedElements', directives.excludedElements.join(','))
+    form.append('UserDirectiveIsFullScene', String(directives.isFullScene))
     form.append('AreaName', options.areaName ?? 'Area')
     form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt)$/i, ''))
 
@@ -295,40 +304,42 @@ export class PipelineApiClient {
     currentJobId?: string
     currentRoomId?: string
   }) {
-    const response = await fetch(`${this.baseUrl}/api/chat/message`, {
+    // Try sidecar directly first (for dev mode), then API proxy (for packaged mode)
+    const sidecarUrl = 'http://127.0.0.1:8765/ai/chat/stream'
+    const apiUrl = `${this.baseUrl}/api/chat/message/stream`
+    
+    // Try sidecar first
+    let response = await fetch(sidecarUrl, {
       method: 'POST',
-      headers: {
-        ...this.authHeaders(),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        message: request.message,
-        session_id: 'studio-session',
-        current_job_id: request.currentJobId ?? '',
-        current_room_id: request.currentRoomId ?? '',
-        selected_input_file: '',
-        current_action_plan_path: '',
-        current_reviewed_action_plan_path: '',
-        chat_history: [],
-      }),
-    })
-    if (!response.ok) {
-      const body = await response.text()
-      throw new Error(`Chat request failed: ${response.status}${body ? ` ${body}` : ''}`)
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: request.message }),
+    }).catch(() => null)
+    
+    // Fall back to API proxy
+    if (!response || !response.ok) {
+      response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          ...this.authHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: request.message,
+          session_id: 'studio-session',
+          current_job_id: request.currentJobId ?? '',
+          current_room_id: request.currentRoomId ?? '',
+        }),
+      })
     }
-    return response.json() as Promise<{
-      assistant_message: string
-      in_scope: boolean
-      intent: string
-      requires_confirmation: boolean
-      command: {
-        type: string
-        element_scope: string[]
-        exclude_elements: string[]
-        summary_required: boolean
-      } | null
-      confirmation_action: { type: string } | null
-    }>
+    
+    if (!response || !response.ok) {
+      const status = response?.status ?? 0
+      const body = response ? await response.text() : 'No response'
+      throw new Error(`Chat request failed: ${status}${body ? ` ${body}` : ''}`)
+    }
+    
+    // Return streaming response for the caller to process
+    return response
   }
 
   private authHeaders() {

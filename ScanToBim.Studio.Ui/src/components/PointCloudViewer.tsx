@@ -30,6 +30,15 @@ export interface SegmentSelection {
 }
 
 const homeOrientation = { yaw: 42, pitch: 24 }
+const fallbackClassifiedLegend: ColorLegendEntry[] = [
+  { label: 'WallCandidate', color: [160, 210, 210], count: 0 },
+  { label: 'Floor', color: [120, 180, 220], count: 0 },
+  { label: 'Ceiling', color: [220, 180, 120], count: 0 },
+  { label: 'Column', color: [180, 140, 220], count: 0 },
+  { label: 'Door', color: [230, 160, 120], count: 0 },
+  { label: 'Window', color: [130, 190, 250], count: 0 },
+  { label: 'ReviewRequired', color: [255, 182, 146], count: 0 },
+]
 const snapOrientations = {
   home: homeOrientation,
   top: { yaw: 0, pitch: 89 },
@@ -351,6 +360,7 @@ function ViewGizmo({
   return (
     <div
       className="view-gizmo"
+      data-tour="view-gizmo"
       role="group"
       aria-label="Viewport orientation control"
       style={
@@ -415,13 +425,15 @@ export function PointCloudViewer({
   const [resetToken, setResetToken] = useState(0)
   const [orientation, setOrientation] = useState<GizmoOrientation>(homeOrientation)
   const viewDirection = useMemo(() => viewDirectionFromOrientation(orientation), [orientation])
+  const displayedColorLegend =
+    mode === 'classified' && !colorLegend.length ? fallbackClassifiedLegend : colorLegend
 
   const updateOrientation = (nextOrientation: GizmoOrientation) => {
     setOrientation(nextOrientation)
   }
 
   return (
-    <section className="viewer" aria-label={`${mode} point cloud viewer`}>
+    <section className="viewer" aria-label={`${mode} point cloud viewer`} data-tour={mode === 'raw' ? 'raw-viewer' : undefined}>
       <header className="viewer-toolbar">
         <div className="segmented-switch" role="presentation">
           <span className={mode === 'raw' ? 'active' : ''}>RAW</span>
@@ -429,7 +441,7 @@ export function PointCloudViewer({
           <span className={mode === 'classified' ? 'active' : ''}>CLASSIFIED</span>
         </div>
         <div className="viewer-actions">
-          {mode === 'classified' && <ColorIndexToggle colorLegend={colorLegend} />}
+          {mode === 'classified' && <ColorIndexToggle colorLegend={displayedColorLegend} />}
           <label title="Point size">
             <Minus size={13} />
             <input

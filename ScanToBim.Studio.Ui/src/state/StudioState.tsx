@@ -15,6 +15,7 @@ import type {
   HostServiceStatus,
   PipelineArtifact,
   PipelineJob,
+  ProcessingDirectives,
   RevitReviewDecision,
   RevitReviewResponse,
   RoomScan,
@@ -39,6 +40,7 @@ interface StudioState {
   artifactsByRoom: Record<string, PipelineArtifact[]>
   backendJobIdsByRoom: Record<string, string>
   reviewedPlansByRoom: Record<string, RevitReviewResponse>
+  processingDirectivesByRoom: Record<string, ProcessingDirectives>
   backendStatus: 'checking' | 'connected' | 'offline'
   backendEndpoint: string
   aiPlannerStatus: 'ready' | 'unavailable'
@@ -51,7 +53,7 @@ interface StudioState {
   moveRoomToFolder: (roomId: string, folderId: string) => void
   deleteRoom: (roomId: string) => void
   uploadRaw: (roomId: string, file: File, folderId?: string) => string
-  beginProcessing: (roomId: string) => void
+  beginProcessing: (roomId: string, directives?: ProcessingDirectives) => void
   completeProcessing: (roomId: string) => void
   saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
   addActivity: (message: string, level?: ActivityEntry['level']) => void
@@ -115,6 +117,13 @@ const storageKeys = {
   artifactsByRoom: 'scan-to-bim.studio.artifactsByRoom',
   backendJobIdsByRoom: 'scan-to-bim.studio.backendJobIdsByRoom',
   reviewedPlansByRoom: 'scan-to-bim.studio.reviewedPlansByRoom',
+  processingDirectivesByRoom: 'scan-to-bim.studio.processingDirectivesByRoom',
+}
+
+const fullSceneDirectives: ProcessingDirectives = {
+  originalInstruction: '',
+  excludedElements: [],
+  isFullScene: true,
 }
 
 function readStoredState<T>(key: string, fallback: T): T {
@@ -180,6 +189,9 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   const [reviewedPlansByRoom, setReviewedPlansByRoom] = useState<Record<string, RevitReviewResponse>>(() =>
     readStoredState(storageKeys.reviewedPlansByRoom, {}),
   )
+  const [processingDirectivesByRoom, setProcessingDirectivesByRoom] = useState<Record<string, ProcessingDirectives>>(() =>
+    readStoredState(storageKeys.processingDirectivesByRoom, {}),
+  )
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking')
   const [aiPlannerStatus, setAiPlannerStatus] = useState<'ready' | 'unavailable'>('unavailable')
   const [activity, setActivity] = useState<ActivityEntry[]>([
@@ -218,6 +230,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     writeStoredState(storageKeys.reviewedPlansByRoom, reviewedPlansByRoom)
   }, [reviewedPlansByRoom])
+
+  useEffect(() => {
+    writeStoredState(storageKeys.processingDirectivesByRoom, processingDirectivesByRoom)
+  }, [processingDirectivesByRoom])
 
   useEffect(() => {
     for (const [roomId, artifacts] of Object.entries(artifactsByRoom)) {
@@ -395,6 +411,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       delete next[roomId]
       return next
     })
+    setProcessingDirectivesByRoom((entries) => {
+      const next = { ...entries }
+      delete next[roomId]
+      return next
+    })
     setRevision((value) => value + 1)
     setArtifactRevision((value) => value + 1)
     addActivity(`${roomName} removed from workspace`, 'success')
@@ -504,11 +525,12 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     return targetRoomId
   }, [addActivity, folders, source])
 
-  const beginProcessing = useCallback((roomId: string) => {
+  const beginProcessing = useCallback((roomId: string, directives: ProcessingDirectives = fullSceneDirectives) => {
     if (activeProcessing.current.has(roomId)) {
       return
     }
 
+    setProcessingDirectivesByRoom((entries) => ({ ...entries, [roomId]: directives }))
     activeProcessing.current.add(roomId)
     setRooms((entries) =>
       entries.map((room) => (room.id === roomId ? { ...room, status: 'processing' } : room)),
@@ -543,6 +565,7 @@ void (async () => {
            randLaMinCoverage: 0.5,
            randLaMinVote: 0.55,
            randLaMinConfidence: 0.6,
+           processingDirectives: directives,
            areaName: folder?.name.trim() || room?.floor || 'Area',
            roomName: room?.name ?? roomId,
          })
@@ -702,6 +725,7 @@ const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
         artifactsByRoom,
         backendJobIdsByRoom,
         reviewedPlansByRoom,
+        processingDirectivesByRoom,
         backendStatus,
         backendEndpoint: pipelineApiClient.endpoint,
         aiPlannerStatus,

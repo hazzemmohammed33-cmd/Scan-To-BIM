@@ -104,11 +104,14 @@ namespace ScanToBIMStudio.Services
             HealthPath = "/health/ready"
         };
 
-        public LocalServiceSettings OllamaRevitSidecar { get; set; } = new LocalServiceSettings
+public LocalServiceSettings OllamaRevitSidecar { get; set; } = new LocalServiceSettings
         {
             Endpoint = "http://127.0.0.1:8765",
             HealthPath = "/health",
-            Model = "qwen3:8b"
+            Model = "qwen3:8b",
+            AutoStart = true,
+            ExecutablePath = "python",
+            Arguments = "-m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port 8765"
         };
     }
 

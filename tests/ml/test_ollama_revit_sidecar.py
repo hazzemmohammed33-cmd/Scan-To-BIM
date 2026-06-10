@@ -99,6 +99,18 @@ def _compact_handoff() -> dict:
                 "review_confidence_below_export_threshold",
                 {"kind": "wall_centerline_from_box"},
             ),
+            _candidate(
+                "segment_000006",
+                "Column",
+                "review_structural_column_candidate",
+                {"kind": "review_axis_aligned_box"},
+            ),
+            _candidate(
+                "segment_000007",
+                "Beam",
+                "review_structural_beam_candidate",
+                {"kind": "review_axis_aligned_box"},
+            ),
         ],
     }
 
@@ -258,6 +270,8 @@ def test_invalid_model_output_saves_fallback_review_plan(monkeypatch, tmp_path, 
         "create_ceiling",
         "review",
         "review",
+        "review",
+        "review",
     ]
     assert "invalid" in saved["actions"][3]["reason"] or "empty" in saved["actions"][3]["reason"]
 
@@ -293,6 +307,8 @@ def test_unknown_source_id_uses_fallback_review_plan(monkeypatch):
         "create_wall",
         "create_floor",
         "create_ceiling",
+        "review",
+        "review",
         "review",
         "review",
     ]
@@ -387,3 +403,40 @@ def test_model_payload_excludes_deterministic_strong_candidates_and_caps_output(
         candidate["rule_status"] not in sidecar.CREATE_ACTION_BY_RULE
         for candidate in model_view["candidates"]
     )
+
+
+def test_excluded_structural_candidates_are_hidden_and_not_hydrated(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    payload = json.loads(response["message"]["content"])
+    payload["actions"].extend(
+        [
+            {
+                "action": "review",
+                "source_ids": ["segment_000006"],
+                "confidence": 0.8,
+                "reason": "structural review",
+            },
+            {
+                "action": "review",
+                "source_ids": ["segment_000007"],
+                "confidence": 0.8,
+                "reason": "structural review",
+            },
+        ]
+    )
+    response["message"]["content"] = json.dumps(payload)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+
+    view = sidecar._model_handoff_view(_compact_handoff(), {"Column", "Beam"})
+    plan = sidecar.plan_from_compact(
+        _compact_handoff(),
+        user_instructions="Do not draw structural elements",
+        excluded_categories=["Column", "Beam"],
+    )
+
+    assert all(candidate["category"] not in {"Column", "Beam"} for candidate in view["candidates"])
+    all_sources = {source for action in plan.actions for source in action.source_ids}
+    assert "segment_000006" not in all_sources
+    assert "segment_000007" not in all_sources
+    assert plan.user_directives["excluded_categories"] == ["Beam", "Column"]

@@ -37,11 +37,18 @@ def build_fallback_plan(
     review_handoff: dict[str, Any],
     *,
     planning_degraded_reason: str = DEFAULT_REASON,
+    excluded_categories: set[str] | None = None,
+    user_instructions: str = "",
 ) -> dict[str, Any]:
     _validate_review_handoff(review_handoff)
     actions: list[dict[str, Any]] = []
+    excluded = _normalize_categories(excluded_categories or set())
 
     for candidate in _candidate_list(review_handoff):
+        category = str(candidate.get("category", ""))
+        if category in excluded:
+            continue
+
         sources = _candidate_sources(candidate)
         if not sources:
             continue
@@ -61,7 +68,6 @@ def build_fallback_plan(
             )
             continue
 
-        category = str(candidate.get("category", ""))
         if category in REVIEW_CATEGORIES:
             actions.append(
                 _non_create_action(
@@ -94,6 +100,10 @@ def build_fallback_plan(
         "planning_input_identity": _planning_input_identity(review_handoff),
         "planning_model": PLANNING_MODEL,
         "planning_degraded_reason": planning_degraded_reason,
+        "user_directives": {
+            "original_instruction": user_instructions,
+            "excluded_categories": sorted(excluded),
+        },
     }
 
 
@@ -102,11 +112,15 @@ def save_fallback_plan(
     output_path: Path | None = None,
     *,
     planning_degraded_reason: str = DEFAULT_REASON,
+    excluded_categories: set[str] | None = None,
+    user_instructions: str = "",
 ) -> Path:
     review_handoff = _read_json(input_path)
     plan = build_fallback_plan(
         review_handoff,
         planning_degraded_reason=planning_degraded_reason,
+        excluded_categories=excluded_categories,
+        user_instructions=user_instructions,
     )
     resolved_output = output_path or _default_output_path(input_path)
     resolved_output.parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +136,40 @@ def _validate_review_handoff(review_handoff: dict[str, Any]) -> None:
         raise FallbackPlanError("Expected artifact_type 'ai_revit_review_handoff'.")
     if not isinstance(review_handoff.get("candidates"), list):
         raise FallbackPlanError("Expected candidates array.")
+
+
+def _normalize_categories(categories: set[str]) -> set[str]:
+    aliases = {
+        "wall": "Wall",
+        "walls": "Wall",
+        "floor": "Floor",
+        "floors": "Floor",
+        "ceiling": "Ceiling",
+        "ceilings": "Ceiling",
+        "door": "Door",
+        "doors": "Door",
+        "window": "Window",
+        "windows": "Window",
+        "column": "Column",
+        "columns": "Column",
+        "beam": "Beam",
+        "beams": "Beam",
+        "structural": "Column",
+        "structural elements": "Column",
+        "hvac": "HvacCandidate",
+        "hvaccandidate": "HvacCandidate",
+    }
+    result: set[str] = set()
+    for category in categories:
+        normalized = str(category).strip()
+        if not normalized:
+            continue
+        lower = normalized.lower()
+        if lower in {"structural", "structural elements"}:
+            result.update({"Column", "Beam"})
+            continue
+        result.add(aliases.get(lower, normalized[:1].upper() + normalized[1:]))
+    return result
 
 
 def _candidate_list(review_handoff: dict[str, Any]) -> list[dict[str, Any]]:
@@ -305,12 +353,16 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="Path to *_ai_revit_review.json")
     parser.add_argument("--output", help="Path for *_ai_revit_action_plan.json")
     parser.add_argument("--reason", default=DEFAULT_REASON)
+    parser.add_argument("--user-instructions", default="")
+    parser.add_argument("--exclude-category", action="append", default=[])
     args = parser.parse_args()
 
     output = save_fallback_plan(
         Path(args.input),
         Path(args.output) if args.output else None,
         planning_degraded_reason=args.reason,
+        excluded_categories=set(args.exclude_category),
+        user_instructions=args.user_instructions,
     )
     print(output)
     return 0

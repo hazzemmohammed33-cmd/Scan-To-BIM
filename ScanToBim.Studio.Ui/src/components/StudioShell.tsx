@@ -6,6 +6,7 @@ import {
   Folder,
   FolderPlus,
   GripVertical,
+  HelpCircle,
   Layers3,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,10 +17,13 @@ import {
   TriangleAlert,
   Trash2,
   X,
+  Check,
+  AlertCircle,
 } from 'lucide-react'
+import { useTour } from '@reactour/tour'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useStudioState } from '../state/StudioState.tsx'
 
 interface StudioShellProps extends PropsWithChildren {
@@ -117,7 +121,7 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
     <section className="room-section">
       <header>
         <span>ROOMS / SCANS</span>
-        <button type="button" title="Add folder" onClick={addFolder}>
+        <button type="button" title="Add folder" onClick={addFolder} data-tour="add-folder">
           <FolderPlus size={14} />
         </button>
       </header>
@@ -140,6 +144,7 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                 <Folder size={13} />
                 <input
                   aria-label={`Rename ${folder.name}`}
+                  data-tour="folder-name"
                   value={folder.name}
                   onChange={(event) => renameFolder(folder.id, event.target.value)}
                   onBlur={() => finalizeFolderName(folder.id)}
@@ -177,16 +182,19 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                           <Trash2 size={13} />
                         </button>
                       </div>
-                      {(room.status === 'processed' || room.status === 'review') && (
-                        <div className="room-artifacts">
-                          <NavLink to={`/viewer/segmented/${room.id}`}>
-                            <Layers3 size={12} /> Segmented Elements
-                          </NavLink>
-                          <NavLink to={`/viewer/classified/${room.id}`}>
-                            <Database size={12} /> Classified Elements
-                          </NavLink>
-                        </div>
-                      )}
+{(room.status === 'processed' || room.status === 'review') && (
+                         <div className="room-artifacts">
+                           <NavLink to={`/viewer/segmented/${room.id}`}>
+                             <Layers3 size={12} /> Segmented Elements
+                           </NavLink>
+                           <NavLink to={`/viewer/classified/${room.id}`}>
+                             <Database size={12} /> Classified Elements
+                           </NavLink>
+                           <NavLink to={`/review/${room.id}`}>
+                             <TriangleAlert size={12} /> Review BIM
+                           </NavLink>
+                         </div>
+                       )}
                     </article>
                   ))}
                 </div>
@@ -206,13 +214,18 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-const { activity, backendStatus, backendEndpoint, checkBackendStatus } =
+  const { activity, backendStatus, backendEndpoint } =
     useStudioState()
+  const { setCurrentStep, setIsOpen } = useTour()
+  const location = useLocation()
   const [leftWidth, setLeftWidth] = useState(() => getStoredPanelWidth('studio.leftPanelWidth', 'left'))
   const [rightWidth, setRightWidth] = useState(() => getStoredPanelWidth('studio.rightPanelWidth', 'right'))
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [rightCollapsed, setRightCollapsed] = useState(false)
   const [selectedActivityId, setSelectedActivityId] = useState<number | null>(null)
+  const [serviceStatus, setServiceStatus] = useState<Record<string, { status: string; endpoint?: string; model?: string }>>({})
+  const [showStatusDropdown, setShowStatusDropdown] = useState(false)
+  const statusButtonRef = useRef<HTMLButtonElement>(null)
   const selectedActivity = activity.find((entry) => entry.id === selectedActivityId)
   const shellStyle = useMemo(
     () =>
@@ -244,12 +257,48 @@ const { activity, backendStatus, backendEndpoint, checkBackendStatus } =
     }
   }, [leftWidth, rightWidth])
 
+const checkAllServices = useCallback(async () => {
+    const results: Record<string, { status: string; endpoint?: string; model?: string }> = {}
+    
+    // Check all services via the API health endpoint
+    try {
+      const response = await fetch(`${backendEndpoint}/health/services`)
+      if (response.ok) {
+        const data = await response.json() as Record<string, { status: string; endpoint?: string; model?: string }>
+        Object.entries(data).forEach(([key, value]) => {
+          results[key] = value
+        })
+      } else {
+        results['all'] = { status: 'error', endpoint: backendEndpoint }
+      }
+    } catch {
+      results['api'] = { status: 'unreachable', endpoint: backendEndpoint }
+      results['sidecar'] = { status: 'unreachable', endpoint: 'http://127.0.0.1:8765' }
+      results['ollama'] = { status: 'unreachable', endpoint: 'http://127.0.0.1:11434' }
+    }
+    
+    setServiceStatus(results)
+  }, [backendEndpoint])
+
   useEffect(() => {
     const handleResize = () => syncPanelsToViewport()
     handleResize()
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
   }, [syncPanelsToViewport])
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (statusButtonRef.current && !statusButtonRef.current.contains(event.target as Node)) {
+        setShowStatusDropdown(false)
+      }
+    }
+    if (showStatusDropdown) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [showStatusDropdown])
 
   const startResize = useCallback(
     (side: 'left' | 'right', event: PointerEvent<HTMLButtonElement>) => {
@@ -303,12 +352,46 @@ return (
           <button
             type="button"
             className="secondary-action"
-            title="Check backend status"
-            onClick={checkBackendStatus}
+            title="Open walkthrough"
+            onClick={() => {
+              setCurrentStep(0)
+              setIsOpen(true)
+            }}
           >
-            <RefreshCcw size={14} />
-            <span>Check Backend</span>
+            <HelpCircle size={14} />
+            <span>Walkthrough</span>
           </button>
+          <div className="service-status-dropdown">
+            <button
+              ref={statusButtonRef}
+              type="button"
+              className="secondary-action"
+              title="Check backend status"
+              onClick={() => {
+                void checkAllServices()
+                setShowStatusDropdown(true)
+              }}
+            >
+              <RefreshCcw size={14} />
+              <span>Services</span>
+              <ChevronDown size={12} />
+            </button>
+            {showStatusDropdown && (
+              <div className="status-dropdown-menu">
+                {Object.entries(serviceStatus).map(([name, info]) => {
+                  const isOk = info.status === 'ok'
+                  const Icon = isOk ? Check : AlertCircle
+                  const iconColor = isOk ? '#22c55e' : '#ef4444'
+                  return (
+                    <div key={name} className="status-item">
+                      <Icon size={14} color={iconColor} />
+                      <span style={{ color: iconColor }}>{name}: {info.status}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 <div className="studio-grid">
@@ -324,14 +407,30 @@ return (
             </button>
           </div>
           <div className="panel-scroll-body">
-            <nav className="pipeline-nav">
-              {pipeline.map(({ path, label, icon: Icon }) => (
-                <NavLink key={path} to={path}>
-                  <Icon size={15} />
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
+<nav className="pipeline-nav">
+                {pipeline.map(({ path, label, icon: Icon }) => {
+                  const isWorkspaceActive = 
+                    (path === '/workspace' && (location.pathname === '/workspace' || location.pathname.startsWith('/viewer'))) ||
+                    (path === '/review' && location.pathname.startsWith('/review'))
+                  return (
+                    <NavLink
+                      key={path}
+                      to={path}
+                      className={isWorkspaceActive ? 'selected' : ''}
+                      data-tour={
+                        path === '/import'
+                          ? 'input-tab'
+                          : path === '/workspace'
+                            ? 'workspace-tab'
+                            : 'review-tab'
+                      }
+                    >
+                      <Icon size={15} />
+                      {label}
+                    </NavLink>
+                  )
+                })}
+              </nav>
             <RoomList activeRoomId={activeRoomId} />
           </div>
         </aside>

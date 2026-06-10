@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
@@ -90,6 +91,57 @@ app.UseAuthorization();
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 app.MapGet("/health/ready", () => Results.Ok(new { status = "ready" }));
 
+app.MapGet("/health/services", async (CancellationToken ct) =>
+{
+    var services = new Dictionary<string, object>();
+    
+    // Check API itself
+    services["api"] = new { status = "ok", endpoint = "http://localhost:5055" };
+    
+    // Check Ollama sidecar
+    try
+    {
+        using var client = new HttpClient();
+        client.Timeout = TimeSpan.FromSeconds(3);
+        var sidecarResponse = await client.GetAsync("http://127.0.0.1:8765/health", ct);
+        if (sidecarResponse.IsSuccessStatusCode)
+        {
+            var sidecarHealth = await JsonSerializer.DeserializeAsync<Dictionary<string, object>>(await sidecarResponse.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+            services["sidecar"] = new { status = "ok", endpoint = "http://127.0.0.1:8765", model = sidecarHealth?.GetValueOrDefault("configured_model")?.ToString() };
+        }
+        else
+        {
+            services["sidecar"] = new { status = "error", endpoint = "http://127.0.0.1:8765" };
+        }
+    }
+    catch
+    {
+        services["sidecar"] = new { status = "unreachable", endpoint = "http://127.0.0.1:8765" };
+    }
+    
+    // Check Ollama
+    try
+    {
+        using var client = new HttpClient();
+        client.Timeout = TimeSpan.FromSeconds(3);
+        var ollamaResponse = await client.GetAsync("http://127.0.0.1:11434/api/version", ct);
+        if (ollamaResponse.IsSuccessStatusCode)
+        {
+            services["ollama"] = new { status = "ok", endpoint = "http://127.0.0.1:11434" };
+        }
+        else
+        {
+            services["ollama"] = new { status = "error", endpoint = "http://127.0.0.1:11434" };
+        }
+    }
+    catch
+    {
+        services["ollama"] = new { status = "unreachable", endpoint = "http://127.0.0.1:11434" };
+    }
+    
+    return Results.Ok(services);
+});
+
 app.MapPost("/v1/jobs", [Authorize] async (
     [FromBody] CreateJobRequest request,
     ClaimsPrincipal user,
@@ -127,7 +179,8 @@ app.MapPost("/v1/jobs", [Authorize] async (
         createdBy: subject,
         inputFilePath: normalizedInput,
         outputDirectory: workDirectory,
-        pipelineConfig: config);
+        pipelineConfig: config,
+        processingDirectives: request.ToProcessingDirectives());
 
     await repository.CreateAsync(job, cancellationToken);
     await queue.EnqueueAsync(jobId, cancellationToken);
@@ -203,7 +256,8 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         createdBy: subject,
         inputFilePath: uploadPath,
         outputDirectory: outputDirectory,
-        pipelineConfig: config);
+        pipelineConfig: config,
+        processingDirectives: request.ToProcessingDirectives());
 
     await repository.CreateAsync(job, cancellationToken);
     await queue.EnqueueAsync(jobId, cancellationToken);
@@ -466,7 +520,8 @@ app.MapPost("/api/chat/message", async (
         lowerMessage.Contains("politic") || lowerMessage.Contains("medical") ||
         (!lowerMessage.Contains("wall") && !lowerMessage.Contains("floor") && !lowerMessage.Contains("ceiling") &&
          !lowerMessage.Contains("door") && !lowerMessage.Contains("window") && !lowerMessage.Contains("column") &&
-         !lowerMessage.Contains("beam") && !lowerMessage.Contains("process") && !lowerMessage.Contains("review")))
+         !lowerMessage.Contains("beam") && !lowerMessage.Contains("structural") && !lowerMessage.Contains("hvac") &&
+         !lowerMessage.Contains("process") && !lowerMessage.Contains("review")))
     {
         return Results.Ok(new ChatResponse(
             AssistantMessage: "This is outside the Scan-to-BIM workflow. Do you want me to process the current point cloud instead?",
@@ -487,7 +542,20 @@ app.MapPost("/api/chat/message", async (
     if (lowerMessage.Contains("window")) elementScope.Add(ElementNames.Windows);
     if (lowerMessage.Contains("column")) elementScope.Add(ElementNames.Columns);
     if (lowerMessage.Contains("beam")) elementScope.Add(ElementNames.Beams);
-    if (lowerMessage.Contains("ignore"))
+    if (lowerMessage.Contains("structural") &&
+        (lowerMessage.Contains("ignore") ||
+         lowerMessage.Contains("disregard") ||
+         lowerMessage.Contains("exclude") ||
+         lowerMessage.Contains("without") ||
+         lowerMessage.Contains("don't") ||
+         lowerMessage.Contains("dont") ||
+         lowerMessage.Contains("do not")))
+    {
+        excludeElements.Add(ElementNames.Columns);
+        excludeElements.Add(ElementNames.Beams);
+    }
+
+    if (lowerMessage.Contains("ignore") || lowerMessage.Contains("disregard") || lowerMessage.Contains("exclude") || lowerMessage.Contains("without"))
     {
         foreach (var elem in elementScope.ToList())
         {
@@ -496,22 +564,78 @@ app.MapPost("/api/chat/message", async (
         elementScope.Clear();
     }
 
+    excludeElements = excludeElements.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     return Results.Ok(new ChatResponse(
-        AssistantMessage: "Got it. I'll process the current point cloud with the specified directives.",
-        InScope: true,
-        Intent: ChatIntent.ProcessPointCloud,
-        RequiresConfirmation: false,
-        Command: new ChatCommand(
-            Type: ChatCommandType.ProcessPointCloud,
-            ElementScope: elementScope.ToArray(),
-            ExcludeElements: excludeElements.ToArray(),
-            ReviewScope: Array.Empty<string>(),
-            SummaryRequired: lowerMessage.Contains("summarize"),
-            UseAiPlanning: true,
-            AllowDeterministicFallback: true,
-            AllowLocalPlacementForDemo: true,
-            Notes: userMessage),
-        ConfirmationAction: null));
+            AssistantMessage: "Got it. I'll process the current point cloud with the specified directives.",
+            InScope: true,
+            Intent: ChatIntent.ProcessPointCloud,
+            RequiresConfirmation: false,
+            Command: new ChatCommand(
+                Type: ChatCommandType.ProcessPointCloud,
+                ElementScope: elementScope.ToArray(),
+                ExcludeElements: excludeElements.ToArray(),
+                ReviewScope: Array.Empty<string>(),
+                SummaryRequired: lowerMessage.Contains("summarize"),
+                UseAiPlanning: true,
+                AllowDeterministicFallback: true,
+                AllowLocalPlacementForDemo: true,
+                Notes: userMessage),
+            ConfirmationAction: null));
+});
+
+app.MapPost("/api/chat/message/stream", async (
+    [FromBody] ChatRequest request,
+    HttpContext http,
+    CancellationToken cancellationToken) =>
+{
+    // Proxy to sidecar streaming endpoint
+    using var client = new HttpClient();
+    client.Timeout = TimeSpan.FromMinutes(5);
+    
+    try
+    {
+        var sidecarRequest = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:8765/ai/chat/stream");
+        sidecarRequest.Content = new StringContent(JsonSerializer.Serialize(new { message = request.Message }));
+        sidecarRequest.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        
+        var response = await client.SendAsync(sidecarRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        
+        if (!response.IsSuccessStatusCode)
+        {
+            // Sidecar returned error - return error in stream format
+            http.Response.StatusCode = 200;
+            http.Response.Headers["Content-Type"] = "text/event-stream";
+            await http.Response.WriteAsync("data: " + JsonSerializer.Serialize(new { type = "error", message = "AI sidecar error. See plugin console for details." }) + "\n\n", cancellationToken);
+            return Results.Empty;
+        }
+        
+        // Stream the response back to client
+        http.Response.Headers["Content-Type"] = "text/event-stream";
+        http.Response.Headers["Cache-Control"] = "no-cache";
+        http.Response.Headers["X-Accel-Buffering"] = "no";
+        
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var reader = new StreamReader(stream);
+        string? line;
+        while ((line = await reader.ReadLineAsync()) != null)
+        {
+            if (line.StartsWith("data: "))
+            {
+                await http.Response.WriteAsync(line + "\n\n", cancellationToken);
+                await http.Response.Body.FlushAsync(cancellationToken);
+            }
+        }
+    }
+    catch (HttpRequestException)
+    {
+        // Sidecar unavailable - return error in stream format
+        http.Response.StatusCode = 200;
+        http.Response.Headers["Content-Type"] = "text/event-stream";
+        await http.Response.WriteAsync("data: " + JsonSerializer.Serialize(new { type = "error", message = "AI sidecar unavailable. Run start-studio-services.ps1 to start it." }) + "\n\n", cancellationToken);
+    }
+    
+    return Results.Empty;
 });
 
 app.Run();

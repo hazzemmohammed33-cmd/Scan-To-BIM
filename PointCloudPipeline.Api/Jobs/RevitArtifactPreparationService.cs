@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using PointCloudEngine.Pipeline;
+using PointCloudPipeline.Api.Chat;
 
 namespace PointCloudPipeline.Api.Jobs
 {
@@ -16,7 +17,10 @@ namespace PointCloudPipeline.Api.Jobs
             _logger = logger;
         }
 
-        public async Task PrepareAsync(PipelineContext context, CancellationToken cancellationToken)
+        public async Task PrepareAsync(
+            PipelineContext context,
+            ProcessingDirectives processingDirectives,
+            CancellationToken cancellationToken)
         {
             string reviewPath = context.ResolveArtifactPath("ai_revit_review.json");
             if (!File.Exists(reviewPath))
@@ -28,14 +32,17 @@ namespace PointCloudPipeline.Api.Jobs
             string actionPlanPath = context.ResolveArtifactPath("ai_revit_action_plan.json");
             if (!File.Exists(actionPlanPath))
             {
+                var fallbackArgs = new List<string>
+                {
+                    "--input", reviewPath,
+                    "--output", actionPlanPath,
+                    "--reason", "ai_planner_unavailable"
+                };
+                AppendDirectiveArgs(fallbackArgs, processingDirectives);
+
                 await RunPythonScriptAsync(
                     "execution/revit_action_plan_fallback.py",
-                    new[]
-                    {
-                        "--input", reviewPath,
-                        "--output", actionPlanPath,
-                        "--reason", "ai_planner_unavailable"
-                    },
+                    fallbackArgs,
                     cancellationToken);
             }
 
@@ -120,6 +127,72 @@ namespace PointCloudPipeline.Api.Jobs
             if (!string.IsNullOrWhiteSpace(stdout))
             {
                 _logger.LogInformation("{Script} wrote {Output}", relativeScriptPath, stdout.Trim());
+            }
+        }
+
+        private static void AppendDirectiveArgs(
+            List<string> arguments,
+            ProcessingDirectives processingDirectives)
+        {
+            if (!string.IsNullOrWhiteSpace(processingDirectives.OriginalInstruction))
+            {
+                arguments.Add("--user-instructions");
+                arguments.Add(processingDirectives.OriginalInstruction);
+            }
+
+            foreach (string category in ExcludedCategories(processingDirectives))
+            {
+                arguments.Add("--exclude-category");
+                arguments.Add(category);
+            }
+        }
+
+        private static IEnumerable<string> ExcludedCategories(ProcessingDirectives processingDirectives)
+        {
+            foreach (string element in processingDirectives.ExcludedElements)
+            {
+                string normalized = element.Trim().ToLowerInvariant();
+                switch (normalized)
+                {
+                    case "walls":
+                    case "wall":
+                        yield return "Wall";
+                        break;
+                    case "floors":
+                    case "floor":
+                        yield return "Floor";
+                        break;
+                    case "ceilings":
+                    case "ceiling":
+                        yield return "Ceiling";
+                        break;
+                    case "doors":
+                    case "door":
+                        yield return "Door";
+                        break;
+                    case "windows":
+                    case "window":
+                        yield return "Window";
+                        break;
+                    case "columns":
+                    case "column":
+                        yield return "Column";
+                        break;
+                    case "beams":
+                    case "beam":
+                        yield return "Beam";
+                        break;
+                    case "structural":
+                    case "structural elements":
+                        yield return "Column";
+                        yield return "Beam";
+                        break;
+                    case "hvac":
+                    case "hvaccandidate":
+                    case "hvac candidates":
+                        yield return "HvacCandidate";
+                        break;
+                }
             }
         }
 

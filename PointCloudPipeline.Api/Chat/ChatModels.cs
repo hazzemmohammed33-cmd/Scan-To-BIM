@@ -91,4 +91,15 @@ namespace PointCloudPipeline.Api.Chat
         public bool SummaryRequired { get; set; }
         public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
     }
+
+    public sealed record ProcessingDirectives
+    (
+        string OriginalInstruction,
+        string[] ExcludedElements,
+        bool IsFullScene
+    )
+    {
+        public static ProcessingDirectives FullScene { get; } =
+            new(string.Empty, Array.Empty<string>(), true);
+    }
 }

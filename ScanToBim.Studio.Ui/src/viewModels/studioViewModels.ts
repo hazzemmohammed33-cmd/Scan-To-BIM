@@ -5,6 +5,7 @@ import type {
   ColorLegendEntry,
   ExportReadiness,
   PipelineArtifact,
+  ProcessingDirectives,
   RevitMapping,
   RoomScan,
   ViewerMode,
@@ -134,6 +135,31 @@ export function parseClassificationColorLegend(csv: string): ColorLegendEntry[] 
 
 export const classificationReviewConfidenceThreshold = 0.85
 
+const labelsByExcludedElement: Record<string, string[]> = {
+  walls: ['Wall', 'WallCandidate', 'FinishSurface', 'FinishSurfaceCandidate'],
+  wall: ['Wall', 'WallCandidate', 'FinishSurface', 'FinishSurfaceCandidate'],
+  floors: ['Floor', 'FloorCandidate'],
+  floor: ['Floor', 'FloorCandidate'],
+  ceilings: ['Ceiling', 'CeilingCandidate'],
+  ceiling: ['Ceiling', 'CeilingCandidate'],
+  doors: ['Door'],
+  door: ['Door'],
+  windows: ['Window'],
+  window: ['Window'],
+  columns: ['Column'],
+  column: ['Column'],
+  beams: ['Beam'],
+  beam: ['Beam'],
+  structural: ['Column', 'Beam'],
+  hvac: ['HvacCandidate', 'Pipe', 'Duct'],
+}
+
+export function labelsForExcludedElements(excludedElements: string[] = []) {
+  return new Set(
+    excludedElements.flatMap((element) => labelsByExcludedElement[element.trim().toLowerCase()] ?? []),
+  )
+}
+
 function formatSegmentElement(label: string, segmentIndex: number) {
   const cleanLabel = visualLegendLabel(label || 'Segment').replace(/([a-z])([A-Z])/g, '$1 $2')
   return `${cleanLabel} ${String(segmentIndex).padStart(2, '0')}`
@@ -142,7 +168,9 @@ function formatSegmentElement(label: string, segmentIndex: number) {
 export function parseClassificationReviewItems(
   csv: string,
   threshold = classificationReviewConfidenceThreshold,
+  excludedElements: string[] = [],
 ): ClassificationReviewItem[] {
+  const excludedLabels = labelsForExcludedElements(excludedElements)
   const lines = csv.split(/\r?\n/).filter((line) => line.trim())
   const header = lines[0] ? parseCsvLine(lines[0]) : []
   const index = (name: string) => header.indexOf(name)
@@ -164,6 +192,9 @@ export function parseClassificationReviewItems(
       return []
     }
     if (rawLabel === 'Clutter') {
+      return []
+    }
+    if (excludedLabels.has(rawLabel) || excludedLabels.has(visualLegendLabel(rawLabel))) {
       return []
     }
 
@@ -191,6 +222,103 @@ export function parseClassificationReviewItems(
       reviewKind: isReviewRequired ? 'review_required' as const : 'low_confidence' as const,
     }]
   })
+}
+
+export function excludedSegmentIndexesFromClassificationCsv(
+  csv: string,
+  excludedElements: string[] = [],
+) {
+  const excludedLabels = labelsForExcludedElements(excludedElements)
+  if (!excludedLabels.size) {
+    return new Set<number>()
+  }
+
+  const lines = csv.split(/\r?\n/).filter((line) => line.trim())
+  const header = lines[0] ? parseCsvLine(lines[0]) : []
+  const segmentIndex = header.indexOf('segment_index')
+  const labelIndex = header.indexOf('label')
+  if (segmentIndex < 0 || labelIndex < 0) {
+    return new Set<number>()
+  }
+
+  const result = new Set<number>()
+  for (const line of lines.slice(1)) {
+    const values = parseCsvLine(line)
+    const rawSegmentIndex = Number(values[segmentIndex])
+    const rawLabel = values[labelIndex]?.trim()
+    if (
+      Number.isInteger(rawSegmentIndex) &&
+      rawLabel &&
+      (excludedLabels.has(rawLabel) || excludedLabels.has(visualLegendLabel(rawLabel)))
+    ) {
+      result.add(rawSegmentIndex)
+    }
+  }
+  return result
+}
+
+export function filterPointCloudByExcludedSegments(
+  cloud: XyzPointCloud | null,
+  excludedSegmentIndexes: Set<number>,
+) {
+  if (!cloud || !cloud.segmentIds || excludedSegmentIndexes.size === 0) {
+    return cloud
+  }
+
+  const positions: number[] = []
+  const colors: number[] = []
+  const segmentIds: number[] = []
+  const segments = new Map<number, NonNullable<XyzPointCloud['segments']>[number]>()
+  const min: [number, number, number] = [Infinity, Infinity, Infinity]
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity]
+
+  for (let pointIndex = 0; pointIndex < cloud.renderedCount; pointIndex += 1) {
+    const segmentId = cloud.segmentIds[pointIndex]
+    if (excludedSegmentIndexes.has(segmentId)) {
+      continue
+    }
+
+    const positionOffset = pointIndex * 3
+    const x = cloud.positions[positionOffset]
+    const y = cloud.positions[positionOffset + 1]
+    const z = cloud.positions[positionOffset + 2]
+    positions.push(x, y, z)
+    colors.push(
+      cloud.colors[positionOffset],
+      cloud.colors[positionOffset + 1],
+      cloud.colors[positionOffset + 2],
+    )
+    segmentIds.push(segmentId)
+    min[0] = Math.min(min[0], x)
+    min[1] = Math.min(min[1], y)
+    min[2] = Math.min(min[2], z)
+    max[0] = Math.max(max[0], x)
+    max[1] = Math.max(max[1], y)
+    max[2] = Math.max(max[2], z)
+  }
+
+  for (const segment of cloud.segments ?? []) {
+    if (!excludedSegmentIndexes.has(segment.segmentIndex)) {
+      segments.set(segment.segmentIndex, segment)
+    }
+  }
+
+  const renderedCount = positions.length / 3
+  if (renderedCount === 0) {
+    min.fill(0)
+    max.fill(0)
+  }
+
+  return {
+    ...cloud,
+    name: `${cloud.name} (filtered)`,
+    positions: new Float32Array(positions),
+    colors: new Float32Array(colors),
+    segmentIds: segmentIds.length ? new Uint32Array(segmentIds) : undefined,
+    segments: [...segments.values()],
+    renderedCount,
+    bounds: { min, max },
+  }
 }
 
 export interface IntegrationEvidenceSummary {
@@ -650,7 +778,7 @@ export function useInspectorViewModel(roomId: string) {
 export function useViewerViewModel(mode: ViewerMode, workspace = false) {
   const params = useParams()
   const navigate = useNavigate()
-  const { folders, rooms, uploadRaw, addActivity } = useStudioState()
+  const { folders, rooms, uploadRaw, addActivity, beginProcessing } = useStudioState()
   const roomId = params.roomId ?? rooms[0]?.id ?? ''
   const room = rooms.find((entry) => entry.id === roomId)
   const folder = folders.find((entry) => entry.id === room?.folderId)
@@ -678,8 +806,9 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
     acceptUpload(event.dataTransfer.files[0])
   }
 
-  const startProcess = () => {
+  const startProcess = (directives?: ProcessingDirectives) => {
     if (roomId) {
+      beginProcessing(roomId, directives)
       navigate(`/processing/${roomId}`)
     }
   }
@@ -781,10 +910,13 @@ export function useProcessingViewModel() {
 }
 
 export function useReviewViewModel() {
-  const { rooms, artifactsByRoom, reviewedPlansByRoom, saveReviewDecisions, addActivity } = useStudioState()
+  const { roomId: paramRoomId } = useParams()
+  const { rooms, artifactsByRoom, reviewedPlansByRoom, processingDirectivesByRoom, saveReviewDecisions, addActivity } = useStudioState()
   const navigate = useNavigate()
   const hasRooms = rooms.length > 0
+  // Use roomId from params if provided, otherwise fall back to auto-selection
   const roomId =
+    paramRoomId ??
     rooms.find((room) => room.status === 'review')?.id ??
     rooms.find((room) =>
       artifactsByRoom[room.id]?.some((artifact) => artifact.kind === 'semantic_candidates.xyz'),
@@ -801,11 +933,16 @@ export function useReviewViewModel() {
 
   const room = rooms.find((entry) => entry.id === roomId)
   const pointCloud = usePointCloudViewModel(roomId ?? '', 'classified')
-  const classificationCsv = useClassificationCsv(roomId ?? '', true)
+  const classificationCsv = useClassificationCsv(paramRoomId ?? roomId ?? '', true)
+  const directives = processingDirectivesByRoom[roomId ?? ''] ?? { originalInstruction: '', excludedElements: [], isFullScene: true }
+  const excludedSegmentIndexes = classificationCsv
+    ? excludedSegmentIndexesFromClassificationCsv(classificationCsv, directives.excludedElements)
+    : new Set<number>()
   const colorLegend = classificationCsv ? parseClassificationColorLegend(classificationCsv) : []
   const reviewItems = classificationCsv
-    ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold)
+    ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold, directives.excludedElements)
     : []
+  const filteredCloud = filterPointCloudByExcludedSegments(pointCloud.cloud, excludedSegmentIndexes)
 
   const recordManualClassification = (segmentIndex: number, label: string) => {
     addActivity(`Segment ${segmentIndex} manually re-classified as ${label}`, 'success')
@@ -821,6 +958,7 @@ export function useReviewViewModel() {
     saveReviewDecisions,
     recordManualClassification,
     ...pointCloud,
+    cloud: filteredCloud,
   }
 }
 

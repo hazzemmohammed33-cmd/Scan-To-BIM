@@ -79,6 +79,12 @@ export interface PipelineJob {
   progress: number
 }
 
+export interface ProcessingDirectives {
+  originalInstruction: string
+  excludedElements: string[]
+  isFullScene: boolean
+}
+
 export interface HostServiceStatus {
   service: 'pipeline_api' | 'ollama_revit_sidecar'
   endpoint: string

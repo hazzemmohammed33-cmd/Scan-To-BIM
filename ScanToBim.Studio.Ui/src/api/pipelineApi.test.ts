@@ -69,6 +69,11 @@ describe('PipelineApiClient', () => {
       randLaMinCoverage: 0.5,
       randLaMinVote: 0.55,
       randLaMinConfidence: 0.6,
+      processingDirectives: {
+        originalInstruction: 'Do not draw structural elements',
+        excludedElements: ['columns', 'beams'],
+        isFullScene: false,
+      },
     })
 
     const [, init] = fetchSpy.mock.calls[0]
@@ -86,6 +91,9 @@ describe('PipelineApiClient', () => {
     expect(body.get('RandLaMinCoverage')).toBe('0.5')
     expect(body.get('RandLaMinVote')).toBe('0.55')
     expect(body.get('RandLaMinConfidence')).toBe('0.6')
+    expect(body.get('UserDirectiveOriginalInstruction')).toBe('Do not draw structural elements')
+    expect(body.get('UserDirectiveExcludedElements')).toBe('columns,beams')
+    expect(body.get('UserDirectiveIsFullScene')).toBe('false')
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:5055/v1/jobs/upload',
       expect.objectContaining({ method: 'POST', headers: { 'X-Api-Key': 'test-key' } }),

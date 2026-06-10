@@ -56,6 +56,8 @@ def _review_handoff() -> dict:
                 },
             ),
             _candidate("door_1", "Door", "review_opening_candidate"),
+            _candidate("column_1", "Column", "review_structural_column_candidate"),
+            _candidate("beam_1", "Beam", "review_structural_beam_candidate"),
             _candidate("noise_1", "Furniture", "unsupported_category"),
         ],
     }
@@ -74,6 +76,8 @@ def test_fallback_preserves_strong_creates_and_reviews_ambiguous_candidates():
     assert actions["wall_1"]["action"] == "create_wall"
     assert actions["floor_1"]["action"] == "create_floor"
     assert actions["door_1"]["action"] == "review"
+    assert actions["column_1"]["action"] == "review"
+    assert actions["beam_1"]["action"] == "review"
     assert actions["noise_1"]["action"] == "ignore"
     assert actions["wall_1"]["parameters"]["geometry_for_revit"]["height_m"] == 3.0
     assert actions["door_1"]["parameters"]["candidate_id"] == "revit_door_1"
@@ -88,6 +92,19 @@ def test_fallback_writes_default_output_path(tmp_path):
     assert output == tmp_path / "room_ai_revit_action_plan.json"
     saved = json.loads(output.read_text(encoding="utf-8"))
     assert saved["planning_model"] == "deterministic_fallback"
+
+
+def test_fallback_excludes_structural_categories():
+    plan = fallback.build_fallback_plan(
+        _review_handoff(),
+        excluded_categories={"Column", "Beam"},
+        user_instructions="Do not draw structural elements",
+    )
+
+    sources = {action["source_ids"][0] for action in plan["actions"]}
+    assert "column_1" not in sources
+    assert "beam_1" not in sources
+    assert plan["user_directives"]["excluded_categories"] == ["Beam", "Column"]
 
 
 def test_fallback_rejects_wrong_handoff_type():

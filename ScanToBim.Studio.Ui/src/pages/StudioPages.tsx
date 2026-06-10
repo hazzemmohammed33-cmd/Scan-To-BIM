@@ -114,10 +114,18 @@ function ViewTabs({ roomId, mode }: { roomId: string; mode: ViewerMode }) {
       <Link className={mode === 'raw' ? 'selected' : ''} to={`/viewer/raw/${roomId}`}>
         Raw Room Preview
       </Link>
-      <Link className={mode === 'segmented' ? 'selected' : ''} to={`/viewer/segmented/${roomId}`}>
+      <Link
+        className={mode === 'segmented' ? 'selected' : ''}
+        to={`/viewer/segmented/${roomId}`}
+        data-tour="segmented-tab"
+      >
         Segmented Elements
       </Link>
-      <Link className={mode === 'classified' ? 'selected' : ''} to={`/viewer/classified/${roomId}`}>
+      <Link
+        className={mode === 'classified' ? 'selected' : ''}
+        to={`/viewer/classified/${roomId}`}
+        data-tour="classified-tab"
+      >
         Classified Elements
       </Link>
     </nav>
@@ -135,7 +143,7 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
       activeRoomId={roomId}
       inspector={workspace ? <AIChatPanel roomId={roomId} onProcess={startProcess} /> : <ViewInspector room={room} mode={mode} cloud={cloud} />}
     >
-      <header className="screen-heading">
+      <header className="screen-heading" data-tour={mode === 'segmented' ? 'segmented-preview-heading' : undefined}>
         <div>
           <p className="eyebrow">{viewModel.headingEyebrow}</p>
           <h1>{viewModel.headingTitle}</h1>
@@ -168,7 +176,7 @@ export function ImportPage() {
           <p className="panel-label">IMPORT SETTINGS</p>
           <label className="field">
             Assign to folder
-            <select value={folderId} onChange={(event) => setFolderId(event.target.value)}>
+            <select value={folderId} onChange={(event) => setFolderId(event.target.value)} data-tour="folder-select">
               {folders.map((folder) => (
                 <option value={folder.id} key={folder.id}>
                   {folder.name}
@@ -185,7 +193,12 @@ export function ImportPage() {
           <h1>Import Scan</h1>
         </div>
       </header>
-      <section className="import-panel" onDragOver={(event) => event.preventDefault()} onDrop={dropFile}>
+      <section
+        className="import-panel"
+        data-tour="import-dropzone"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={dropFile}
+      >
         <Upload size={32} />
         <h2>Drop point cloud source</h2>
         <p>XYZ / TXT preview is active in this standalone build.</p>
@@ -210,6 +223,7 @@ export function ImportPage() {
             type="button"
             onClick={previewRawScan}
             disabled={previewDisabled}
+            data-tour="preview-raw"
           >
             Preview Raw Scan <ArrowRight size={14} />
           </button>
@@ -231,7 +245,7 @@ export function ProcessingPage() {
       inspector={<ViewInspector room={room} mode="raw" cloud={cloud} />}>
       <div className="processing-underlay">
         <PointCloudViewer cloud={cloud} mode="raw" loading={loading} />
-        <section className="processing-modal">
+        <section className="processing-modal" data-tour="processing-modal">
           <div className="spinner" />
           <p className="eyebrow">PROCESSING POINT CLOUD</p>
           <h1>{roomLabel(room)}</h1>
@@ -263,7 +277,13 @@ export function ProcessingPage() {
               <RotateCcw size={13} /> Classification and BIM handoff
             </li>
           </ul>
-          <button className="primary-action" type="button" onClick={complete} disabled={completeDisabled}>
+          <button
+            className="primary-action"
+            type="button"
+            onClick={complete}
+            disabled={completeDisabled}
+            data-tour="open-segmented"
+          >
             Open Segmented Preview
           </button>
         </section>
@@ -429,6 +449,7 @@ export function ReviewPage() {
             type="button"
             disabled={!pendingResolvedSegments.length || savingReview}
             onClick={() => void confirmResolvedElements()}
+            data-tour="save-review"
           >
             {savingReview ? 'Saving Review...' : 'Save Review Decisions'}
           </button>
@@ -437,6 +458,7 @@ export function ReviewPage() {
             type="button"
             disabled={!reviewedPlan?.draw_eligible}
             onClick={createRevitElements}
+            data-tour="draw-revit"
           >
             Create Revit Elements
           </button>
@@ -474,14 +496,14 @@ export function ReviewPage() {
             </div>
           )}
         </div>
-        <section className="issue-table">
+        <section className="issue-table" data-tour="review-table">
           <header>
             <span>
               <TriangleAlert size={14} /> REVIEW REQUIRED / {visibleReviewItems.length} ITEMS
             </span>
             <small>Low confidence threshold: {Math.round(reviewThreshold * 100)}%</small>
           </header>
-          <div className="review-batch-toolbar">
+          <div className="review-batch-toolbar" data-tour="review-checkbox">
             <span>{pendingResolvedSegments.length} resolved pending confirmation</span>
           </div>
           {reviewSaveError && <p className="inline-error">{reviewSaveError}</p>}
@@ -491,7 +513,9 @@ export function ReviewPage() {
             </p>
           )}
           {visibleReviewItems.length === 0 && (
-            <p className="issue-empty">No review-required or low-confidence segments found for this scan.</p>
+            <p className="issue-empty" data-tour="review-classify-select">
+              No review-required or low-confidence segments found for this scan.
+            </p>
           )}
           {visibleReviewItems.map((item) => (
             <div
@@ -516,6 +540,7 @@ export function ReviewPage() {
               <select
                 value={manualLabels[item.segmentIndex] ?? ''}
                 onChange={(event) => classifySegment(item.segmentIndex, event.target.value)}
+                data-tour="review-classify-select"
               >
                 <option value="" disabled>Classify as...</option>
                 {reviewLabelOptions.map((label) => (

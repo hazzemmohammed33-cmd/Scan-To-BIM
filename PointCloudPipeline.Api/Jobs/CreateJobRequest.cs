@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using Microsoft.AspNetCore.Http;
 using PointCloudEngine.Pipeline;
+using PointCloudPipeline.Api.Chat;
 
 namespace PointCloudPipeline.Api.Jobs
 {
@@ -47,6 +48,9 @@ namespace PointCloudPipeline.Api.Jobs
         public float SegmentPlaneOffsetThreshold { get; init; } = 0.05f;
         public string AreaName { get; init; } = string.Empty;
         public string RoomName { get; init; } = string.Empty;
+        public string UserDirectiveOriginalInstruction { get; init; } = string.Empty;
+        public string UserDirectiveExcludedElements { get; init; } = string.Empty;
+        public bool UserDirectiveIsFullScene { get; init; } = true;
 
         public static CreateJobRequest FromForm(IFormCollection form, string inputFilePath = "")
         {
@@ -131,8 +135,24 @@ namespace PointCloudPipeline.Api.Jobs
                 SegmentPlaneBoundary = ReadBool(nameof(SegmentPlaneBoundary), true),
                 SegmentPlaneOffsetThreshold = ReadFloat(nameof(SegmentPlaneOffsetThreshold), 0.05f),
                 AreaName = Read(nameof(AreaName)),
-                RoomName = Read(nameof(RoomName))
+                RoomName = Read(nameof(RoomName)),
+                UserDirectiveOriginalInstruction = Read(nameof(UserDirectiveOriginalInstruction)),
+                UserDirectiveExcludedElements = Read(nameof(UserDirectiveExcludedElements)),
+                UserDirectiveIsFullScene = ReadBool(nameof(UserDirectiveIsFullScene), true)
             };
+        }
+
+        public ProcessingDirectives ToProcessingDirectives()
+        {
+            string[] excluded = UserDirectiveExcludedElements
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return new ProcessingDirectives(
+                UserDirectiveOriginalInstruction,
+                excluded,
+                UserDirectiveIsFullScene);
         }
 
         public PipelineConfig ToPipelineConfig(string normalizedInputPath, string outputDirectory)

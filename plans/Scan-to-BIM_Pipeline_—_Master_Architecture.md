@@ -128,7 +128,13 @@ API-only defaults: `ClassificationMode=integration`,
 `SegmentPlaneBoundary=true`, `SegmentPlaneOffsetThreshold=0.05`,
 `ScanQualityThresholdsPath=config/scan_quality_thresholds_evaluation.yaml`, and
 the active RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
-`RandLaMinVote`, `RandLaMinConfidence`). TXT uploads are preserved as `.txt` and
+`RandLaMinVote`, `RandLaMinConfidence`). Chat-initiated constrained jobs also
+send `UserDirectiveOriginalInstruction`, `UserDirectiveExcludedElements`, and
+`UserDirectiveIsFullScene`. `Process entire scene` always sends an empty
+exclusion list and is treated as the default unconstrained run. User exclusions
+are deterministic job metadata, not prompt-only hints; for example
+`structural elements` maps to `Column` and `Beam` for action-plan and Review BIM
+filtering. TXT uploads are preserved as `.txt` and
 submitted with `InputFormat=txt`; XYZ uploads are preserved as `.xyz` and may use
 auto format detection. The upload API accepts `.txt` and `.xyz`, and `Force=true`
 clears the room's `IntegratedMode/` output before writing the new job input.
@@ -165,6 +171,12 @@ hidden even if legacy promotion or fusion metadata says `review_only`.
 Low-confidence concrete-label rows include an accept-current-label checkbox and
 a relabel dropdown. Literal `ReviewRequired` rows do not include that checkbox
 and require manual classification; `ReviewRequired` is not a relabel target.
+When the active job has user exclusions, the Review BIM table suppresses
+matching low-confidence or review-required rows and the Review BIM viewport
+filters out points for excluded segment IDs derived from
+`segment_classifications.csv`. This filtering applies only to the constrained
+review presentation; normal full-scene processing and default classified views
+remain unconstrained.
 The classified viewport fills the available Studio panel width instead of using
 a fixed maximum width cap.
 
@@ -216,6 +228,10 @@ That fallback plan preserves strong deterministic wall/floor/ceiling create
 candidates, routes ambiguous or unsupported candidates to review/ignore,
 preserves source IDs and coordinate status, requires user confirmation, and
 records `planning_model: "deterministic_fallback"` plus the degraded reason.
+Both the Ollama sidecar and deterministic fallback accept user instructions and
+excluded categories. Excluded categories are removed from the model-visible
+handoff, are not preserved as strong deterministic candidates, and cannot be
+hydrated into the final action plan if the model mentions them anyway.
 The Studio UI must surface the AI-unavailable state before processing by
 replacing chat input with a warning while keeping fallback processing
 available; chat requests remain API/sidecar-only and never route to WPF.

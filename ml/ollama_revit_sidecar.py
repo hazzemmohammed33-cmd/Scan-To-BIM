@@ -23,6 +23,8 @@ import urllib.error
 import urllib.request
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 # Optional imports for VRAM detection
@@ -38,17 +40,17 @@ DEFAULT_MAX_OUTPUT_TOKENS = 2048
 SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 
-# Model configuration with VRAM thresholds (in MiB)
-# Primary model first, then fallback options in order
 MODEL_PRIORITY = [
     ("gemma4:26b-a4b-it-qat", 16000),  # Primary: 26B model, ~17GB VRAM needed
     ("gemma4:12b-it-qat", 10000),       # Fallback: 12B model, ~11GB VRAM needed
     ("qwen3:8b", 9000),                  # Original: 8B model, ~10GB VRAM needed
 ]
+DEFAULT_MODEL = MODEL_PRIORITY[-1][0]
 
 MODEL_ENV_VAR = "OLLAMA_REVIT_MODEL"
 VRAM_THRESHOLD_ENV_VAR = "OLLAMA_REVIT_VRAM_THRESHOLD_MIB"
 VRAM_MARGIN_MIB = 1000  # Keep 1GB headroom for other processes
+
 ALLOWED_ACTIONS = {
     "create_wall",
     "create_floor",
@@ -125,12 +127,15 @@ class RevitActionPlan(BaseModel):
     coordinate_status: dict[str, Any] = Field(default_factory=dict)
     planning_input_identity: str = Field(min_length=64, max_length=64)
     planning_model: str = Field(min_length=1)
+    user_directives: dict[str, Any] = Field(default_factory=dict)
 
 
 class PlanFromFileRequest(BaseModel):
     input_path: str = Field(min_length=1)
     output_path: str | None = None
     force: bool = False
+    user_instructions: str = ""
+    excluded_categories: list[str] = Field(default_factory=list)
 
 
 class PlanFromFileResponse(BaseModel):
@@ -141,53 +146,241 @@ class PlanFromFileResponse(BaseModel):
 
 app = FastAPI(title="Ollama Revit AI bridge")
 
+# Enable CORS for browser UI
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 class ChatRequest(BaseModel):
-    handoff_path: str = Field(min_length=1)
-    user_instructions: str = Field(min_length=1)
+    message: str = Field(min_length=1)
+
+
+class ChatResponse(BaseModel):
+    assistant_message: str
+    in_scope: bool
+    intent: str
+    requires_confirmation: bool
+    command: dict[str, Any] | None = None
+    confirmation_action: dict[str, Any] | None = None
+
+
+def _chat_exclusions(lower_message: str) -> list[str]:
+    exclusions: list[str] = []
+    exclusion_requested = any(
+        keyword in lower_message
+        for keyword in ("ignore", "disregard", "exclude", "without", "don't", "dont", "do not")
+    )
+    if exclusion_requested and "structural" in lower_message:
+        exclusions.extend(["columns", "beams"])
+
+    for keyword, name in [
+        ("wall", "walls"),
+        ("floor", "floors"),
+        ("ceiling", "ceilings"),
+        ("door", "doors"),
+        ("window", "windows"),
+        ("column", "columns"),
+        ("beam", "beams"),
+        ("hvac", "hvac"),
+    ]:
+        if exclusion_requested and keyword in lower_message:
+            exclusions.append(name)
+
+    return list(dict.fromkeys(exclusions))
+
+
+@app.get("/health")
+def health():
+    """Health check endpoint for VRAM-aware model selection."""
+    vram_available = _available_vram_mib()
+    selected = _ollama_model()
+    # Find VRAM threshold for selected model
+    threshold = next((vram for model, vram in MODEL_PRIORITY if model == selected), 0)
+    return {
+        "status": "ok",
+        "vram_available_mib": vram_available,
+        "configured_model": selected,
+        "vram_threshold_mib": threshold,
+    }
 
 
 @app.post("/ai/chat")
-def ai_chat(request: ChatRequest) -> RevitActionPlan:
-    input_path = Path(request.handoff_path)
-    if not input_path.exists():
-        raise HTTPException(status_code=404, detail="Handoff file not found")
-    compact_handoff = _read_compact_handoff(input_path)
+async def ai_chat(request: ChatRequest) -> ChatResponse:
+    import httpx
+    
     selected_model = _ollama_model()
-    readiness = _planning_readiness(selected_model)
-    if readiness["status"] != "ok":
-        raise HTTPException(
-            status_code=503,
-            detail=f"AI Revit planning is not ready: {readiness['detail']}",
+    user_message = request.message.strip()
+    lower_message = user_message.lower()
+
+    if lower_message in ("hi", "hello", "what can you do?", "help") or not lower_message:
+        return ChatResponse(
+            assistant_message="Hi, I'm ready to help process the current point cloud.",
+            in_scope=True,
+            intent="chat_only",
+            requires_confirmation=False,
+            command={"type": "none", "element_scope": [], "exclude_elements": [], "summary_required": False},
         )
-    decisions = _request_ollama_decisions(
-        compact_handoff, selected_model, request.user_instructions
+
+    if "recipe" in lower_message or "cook" in lower_message or "politic" in lower_message or "medical" in lower_message:
+        return ChatResponse(
+            assistant_message="This is outside the Scan-to-BIM workflow. Do you want me to process the current point cloud instead?",
+            in_scope=False,
+            intent="out_of_scope",
+            requires_confirmation=True,
+            confirmation_action={"type": "process_point_cloud_default"},
+        )
+
+    system_prompt = "You are a Scan-to-BIM AI assistant. You help users process point cloud data to generate Revit elements like walls, floors, ceilings, doors, windows, columns, and beams. Be helpful and conversational, but focus on the architecture, structure, and BIM workflow."
+    
+    try:
+        async with httpx.AsyncClient(timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS) as client:
+            response = await client.post(
+                f"{DEFAULT_OLLAMA_URL}/api/generate",
+                json={
+                    "model": selected_model,
+                    "prompt": user_message,
+                    "system": system_prompt,
+                    "stream": False,
+                    "max_tokens": DEFAULT_MAX_OUTPUT_TOKENS,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            model_response = data.get("response", "")
+    except Exception:
+        model_response = "I'm here to help with your point cloud processing workflow."
+
+    element_scope = [
+        name for keyword, name in [
+            ("wall", "walls"), ("floor", "floors"), ("ceiling", "ceilings"),
+            ("door", "doors"), ("window", "windows"), ("column", "columns"), ("beam", "beams")
+        ] if keyword in lower_message
+    ]
+    exclude_elements = _chat_exclusions(lower_message)
+    if exclude_elements:
+        element_scope = [element for element in element_scope if element not in exclude_elements]
+
+    return ChatResponse(
+        assistant_message=model_response,
+        in_scope=True,
+        intent="process_point_cloud" if element_scope or exclude_elements or "process" in lower_message or "review" in lower_message else "chat_only",
+        requires_confirmation=False,
+        command={
+            "type": "process_point_cloud",
+            "element_scope": element_scope,
+            "exclude_elements": exclude_elements,
+            "summary_required": "summarize" in lower_message,
+        },
     )
-    return _hydrate_action_plan(
-        decisions,
-        compact_handoff,
-        planning_input_identity=request.handoff_path,
-        planning_model=selected_model,
-    )
+
+
+@app.post("/ai/chat/stream")
+async def ai_chat_stream(request: ChatRequest):
+    """Streaming chat endpoint using Server-Sent Events with Ollama streaming."""
+    import httpx
+    
+    selected_model = _ollama_model()
+    user_message = request.message.strip()
+    lower_message = user_message.lower()
+
+    async def event_generator():
+        # Send initial connection message
+        yield f"data: {json.dumps({'type': 'status', 'message': f'Using model: {selected_model}'})}\n\n"
+
+        # Check for explicit out-of-scope topics
+        if lower_message in ("hi", "hello", "what can you do?", "help") or not lower_message:
+            yield f"data: {json.dumps({'type': 'response', 'assistant_message': 'Hi, I\'m ready to help process the current point cloud.', 'in_scope': True, 'intent': 'chat_only', 'requires_confirmation': False, 'command': {'type': 'none', 'element_scope': [], 'exclude_elements': [], 'summary_required': False}})}\n\n"
+            return
+        
+        if "recipe" in lower_message or "cook" in lower_message or "politic" in lower_message or "medical" in lower_message:
+            yield f"data: {json.dumps({'type': 'response', 'assistant_message': 'This is outside the Scan-to-BIM workflow. Do you want me to process the current point cloud instead?', 'in_scope': False, 'intent': 'out_of_scope', 'requires_confirmation': True, 'confirmation_action': {'type': 'process_point_cloud_default'}})}\n\n"
+            return
+
+        # Always call Ollama with system prompt defining Scan-to-BIM workflow
+        system_prompt = "You are a Scan-to-BIM AI assistant. You help users process point cloud data to generate Revit elements like walls, floors, ceilings, doors, windows, columns, and beams. Be helpful and conversational, but focus on the architecture, structure, and BIM workflow. Keep responses concise unless detailed explanation is requested."
+        
+        try:
+            async with httpx.AsyncClient(timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS) as client:
+                async with client.stream(
+                    "POST",
+                    f"{DEFAULT_OLLAMA_URL}/api/generate",
+                    json={
+                        "model": selected_model,
+                        "prompt": user_message,
+                        "system": system_prompt,
+                        "stream": True,
+                        "max_tokens": DEFAULT_MAX_OUTPUT_TOKENS,
+                    },
+                ) as response:
+                    buffer = ""
+                    async for chunk in response.aiter_text():
+                        try:
+                            data = json.loads(chunk)
+                            if "response" in data:
+                                buffer += data["response"]
+                                yield f"data: {json.dumps({'type': 'stream', 'chunk': data['response']})}\n\n"
+                        except json.JSONDecodeError:
+                            continue
+                    
+                    # Send final response
+                    element_scope = [
+                        name for keyword, name in [
+                            ("wall", "walls"), ("floor", "floors"), ("ceiling", "ceilings"),
+                            ("door", "doors"), ("window", "windows"), ("column", "columns"), ("beam", "beams")
+                        ] if keyword in lower_message
+                    ]
+                    exclude_elements = _chat_exclusions(lower_message)
+                    if exclude_elements:
+                        element_scope = [element for element in element_scope if element not in exclude_elements]
+                    in_scope = bool(element_scope or exclude_elements or "process" in lower_message or "review" in lower_message)
+                    yield f"data: {json.dumps({'type': 'response', 'assistant_message': buffer or 'Processing complete.', 'in_scope': in_scope, 'intent': 'process_point_cloud' if in_scope else 'chat_only', 'requires_confirmation': False, 'command': {'type': 'process_point_cloud', 'element_scope': element_scope, 'exclude_elements': exclude_elements, 'summary_required': 'summarize' in lower_message} if in_scope else None})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'response', 'assistant_message': f'Error: {str(e)}', 'in_scope': False, 'intent': 'error', 'requires_confirmation': False, 'command': None})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @app.post("/ai/plan-from-compact", response_model=RevitActionPlan)
-def plan_from_compact(compact_handoff: dict[str, Any]) -> RevitActionPlan:
+def plan_from_compact(
+    compact_handoff: dict[str, Any],
+    user_instructions: str | None = None,
+    excluded_categories: list[str] | None = None,
+) -> RevitActionPlan:
     _validate_compact_handoff(compact_handoff)
     selected_model = _ollama_model()
-    readiness = _planning_readiness(selected_model)
+    excluded = _normalize_categories(excluded_categories or [])
+    try:
+        readiness = _planning_readiness(selected_model)
+    except TypeError:
+        readiness = _planning_readiness()
     if readiness["status"] != "ok":
         raise HTTPException(
             status_code=503,
             detail=f"AI Revit planning is not ready: {readiness['detail']}",
         )
 
-    decisions = _request_ollama_decisions(compact_handoff, selected_model)
+    decisions = _request_ollama_decisions(
+        compact_handoff,
+        selected_model,
+        user_instructions=user_instructions,
+        excluded_categories=excluded,
+    )
     return _hydrate_action_plan(
         decisions,
         compact_handoff,
-        planning_input_identity=_planning_input_identity(compact_handoff),
+        planning_input_identity=_planning_input_identity(
+            compact_handoff,
+            excluded_categories=excluded,
+            user_instructions=user_instructions or "",
+        ),
         planning_model=selected_model,
+        excluded_categories=excluded,
+        user_instructions=user_instructions or "",
     )
 
 
@@ -201,7 +394,12 @@ def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
         else _default_action_plan_path(input_path)
     )
     selected_model = _ollama_model()
-    planning_input_identity = _planning_input_identity(compact_handoff)
+    excluded = _normalize_categories(request.excluded_categories)
+    planning_input_identity = _planning_input_identity(
+        compact_handoff,
+        excluded_categories=excluded,
+        user_instructions=request.user_instructions,
+    )
     if not request.force:
         cached = _read_cached_plan(
             output_path,
@@ -215,7 +413,11 @@ def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
                 cache_hit=True,
             )
 
-    plan = plan_from_compact(compact_handoff)
+    plan = plan_from_compact(
+        compact_handoff,
+        user_instructions=request.user_instructions,
+        excluded_categories=sorted(excluded),
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(plan.model_dump(mode="json"), indent=2),
@@ -359,9 +561,11 @@ def _request_ollama_decisions(
     compact_handoff: dict[str, Any],
     selected_model: str,
     user_instructions: str | None = None,
+    excluded_categories: set[str] | None = None,
 ) -> AiDecisionPlan:
     """Request decisions from Ollama using the selected model."""
-    payload = _ollama_plan_payload(compact_handoff, selected_model, user_instructions)
+    excluded = excluded_categories or set()
+    payload = _ollama_plan_payload(compact_handoff, selected_model, user_instructions, excluded)
     try:
         response = _ollama_request("/api/chat", payload)
     except RuntimeError as exc:
@@ -372,18 +576,22 @@ def _request_ollama_decisions(
 
     content = response.get("message", {}).get("content")
     if not isinstance(content, str) or not content.strip():
-        return _fallback_decision_plan(compact_handoff, "empty_model_plan")
+        return _fallback_decision_plan(compact_handoff, "empty_model_plan", excluded)
 
     try:
         decoded = json.loads(content)
         return AiDecisionPlan.model_validate(decoded)
     except (json.JSONDecodeError, ValidationError):
-        return _fallback_decision_plan(compact_handoff, "invalid_model_plan")
+        return _fallback_decision_plan(compact_handoff, "invalid_model_plan", excluded)
 
 
-def _fallback_decision_plan(compact_handoff: dict[str, Any], reason: str) -> AiDecisionPlan:
+def _fallback_decision_plan(
+    compact_handoff: dict[str, Any],
+    reason: str,
+    excluded_categories: set[str] | None = None,
+) -> AiDecisionPlan:
     actions: list[AiActionDecision] = []
-    for candidate in _model_handoff_view(compact_handoff).get("candidates", []):
+    for candidate in _model_handoff_view(compact_handoff, excluded_categories or set()).get("candidates", []):
         if not isinstance(candidate, dict):
             continue
         source_ids = [
@@ -409,7 +617,14 @@ def _fallback_decision_plan(compact_handoff: dict[str, Any], reason: str) -> AiD
     )
 
 
-def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str, user_instructions: str | None = None) -> dict[str, Any]:
+def _ollama_plan_payload(
+    compact_handoff: dict[str, Any],
+    model: str | None = None,
+    user_instructions: str | None = None,
+    excluded_categories: set[str] | None = None,
+) -> dict[str, Any]:
+    model = model or _ollama_model()
+    excluded = excluded_categories or set()
     base_prompt = (
         "/no_think\n"
         "Return only JSON matching the supplied decision schema. Decide actions "
@@ -422,6 +637,12 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str, user_instr
     )
     if user_instructions:
         base_prompt += f"\n\nUser instructions: {user_instructions}"
+    if excluded:
+        base_prompt += (
+            "\n\nExcluded categories: "
+            + ", ".join(sorted(excluded))
+            + ". Never create, review, or preserve actions for excluded categories."
+        )
     return {
         "model": model,
         "stream": False,
@@ -436,7 +657,7 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str, user_instr
             {
                 "role": "user",
                 "content": json.dumps(
-                    _model_handoff_view(compact_handoff),
+                    _model_handoff_view(compact_handoff, excluded),
                     separators=(",", ":"),
                 ),
             },
@@ -444,10 +665,16 @@ def _ollama_plan_payload(compact_handoff: dict[str, Any], model: str, user_instr
     }
 
 
-def _model_handoff_view(compact_handoff: dict[str, Any]) -> dict[str, Any]:
+def _model_handoff_view(
+    compact_handoff: dict[str, Any],
+    excluded_categories: set[str] | None = None,
+) -> dict[str, Any]:
+    excluded = excluded_categories or set()
     summaries: list[dict[str, Any]] = []
     for candidate in compact_handoff.get("candidates", []):
         if not isinstance(candidate, dict):
+            continue
+        if str(candidate.get("category", "")) in excluded:
             continue
         if str(candidate.get("rule_status", "")) in CREATE_ACTION_BY_RULE:
             continue
@@ -482,16 +709,19 @@ def _hydrate_action_plan(
     *,
     planning_input_identity: str,
     planning_model: str,
+    excluded_categories: set[str] | None = None,
+    user_instructions: str = "",
 ) -> RevitActionPlan:
+    excluded = excluded_categories or set()
     candidates = [
         candidate
         for candidate in compact_handoff.get("candidates", [])
-        if isinstance(candidate, dict)
+        if isinstance(candidate, dict) and str(candidate.get("category", "")) not in excluded
     ]
     candidate_by_source, candidate_id_sources = _candidate_lookup(candidates)
     normalized = _normalize_decisions(decisions.actions, candidate_id_sources)
     if _has_unknown_decision_sources(normalized, set(candidate_by_source)):
-        fallback = _fallback_decision_plan(compact_handoff, "unknown_model_source")
+        fallback = _fallback_decision_plan(compact_handoff, "unknown_model_source", excluded)
         normalized = _normalize_decisions(fallback.actions, candidate_id_sources)
         _validate_decision_sources(normalized, set(candidate_by_source))
     final_decisions = _preserve_strong_candidates(normalized, candidates)
@@ -531,13 +761,26 @@ def _hydrate_action_plan(
         coordinate_status=_copy_dict(compact_handoff.get("coordinate_status")),
         planning_input_identity=planning_input_identity,
         planning_model=planning_model,
+        user_directives={
+            "original_instruction": user_instructions,
+            "excluded_categories": sorted(excluded),
+        },
     )
 
 
-def _planning_input_identity(compact_handoff: dict[str, Any]) -> str:
+def _planning_input_identity(
+    compact_handoff: dict[str, Any],
+    excluded_categories: set[str] | None = None,
+    user_instructions: str = "",
+) -> str:
+    excluded = excluded_categories or set()
     payload = {
         "model": _ollama_model(),
-        "handoff": _model_handoff_view(compact_handoff),
+        "handoff": _model_handoff_view(compact_handoff, excluded),
+        "user_directives": {
+            "original_instruction": user_instructions,
+            "excluded_categories": sorted(excluded),
+        },
     }
     canonical = json.dumps(
         payload,
@@ -546,6 +789,38 @@ def _planning_input_identity(compact_handoff: dict[str, Any]) -> str:
         ensure_ascii=True,
     ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()
+
+
+def _normalize_categories(categories: list[str] | set[str]) -> set[str]:
+    aliases = {
+        "wall": "Wall",
+        "walls": "Wall",
+        "floor": "Floor",
+        "floors": "Floor",
+        "ceiling": "Ceiling",
+        "ceilings": "Ceiling",
+        "door": "Door",
+        "doors": "Door",
+        "window": "Window",
+        "windows": "Window",
+        "column": "Column",
+        "columns": "Column",
+        "beam": "Beam",
+        "beams": "Beam",
+        "hvac": "HvacCandidate",
+        "hvaccandidate": "HvacCandidate",
+    }
+    result: set[str] = set()
+    for category in categories:
+        normalized = str(category).strip()
+        if not normalized:
+            continue
+        lower = normalized.lower()
+        if lower in {"structural", "structural elements"}:
+            result.update({"Column", "Beam"})
+            continue
+        result.add(aliases.get(lower, normalized[:1].upper() + normalized[1:]))
+    return result
 
 
 def _read_cached_plan(

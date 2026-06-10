@@ -103,7 +103,7 @@ namespace PointCloudPipeline.Api.Jobs
                 var revitArtifacts = new RevitArtifactPreparationService(_options, _revitArtifactLogger);
                 job.Stage = JobStage.RevitReview;
                 await _repository.UpdateAsync(job, cancellationToken);
-                await revitArtifacts.PrepareAsync(context, cancellationToken);
+                await revitArtifacts.PrepareAsync(context, job.ProcessingDirectives, cancellationToken);
 
                 PopulateArtifacts(job, context);
 

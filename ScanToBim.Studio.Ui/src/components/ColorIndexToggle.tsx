@@ -20,6 +20,7 @@ export function ColorIndexToggle({
       <button
         type="button"
         className="color-index-toggle"
+        data-tour="color-index"
         aria-expanded={!collapsed}
         title="Color index"
         onClick={() => setCollapsed((value) => !value)}

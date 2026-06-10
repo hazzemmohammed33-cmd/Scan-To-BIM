@@ -1,4 +1,5 @@
 using PointCloudEngine.Pipeline;
+using PointCloudPipeline.Api.Chat;
 
 namespace PointCloudPipeline.Api.Jobs
 {
@@ -67,6 +68,7 @@ namespace PointCloudPipeline.Api.Jobs
         public required string Id { get; init; }
         public required string CreatedBy { get; init; }
         public required PipelineConfig PipelineConfig { get; init; }
+        public ProcessingDirectives ProcessingDirectives { get; init; } = ProcessingDirectives.FullScene;
         public required string InputFilePath { get; init; }
         public required string OutputDirectory { get; init; }
         public JobStatus Status { get; set; }
@@ -83,7 +85,8 @@ namespace PointCloudPipeline.Api.Jobs
             string createdBy,
             string inputFilePath,
             string outputDirectory,
-            PipelineConfig pipelineConfig)
+            PipelineConfig pipelineConfig,
+            ProcessingDirectives? processingDirectives = null)
         {
             return new JobRecord
             {
@@ -92,6 +95,7 @@ namespace PointCloudPipeline.Api.Jobs
                 InputFilePath = inputFilePath,
                 OutputDirectory = outputDirectory,
                 PipelineConfig = pipelineConfig,
+                ProcessingDirectives = processingDirectives ?? ProcessingDirectives.FullScene,
                 Status = JobStatus.Queued,
                 CreatedAtUtc = DateTimeOffset.UtcNow
             };
@@ -108,6 +112,7 @@ namespace PointCloudPipeline.Api.Jobs
                 createdBy = CreatedBy,
                 inputFilePath = InputFilePath,
                 outputDirectory = OutputDirectory,
+                processingDirectives = ProcessingDirectives,
                 createdAtUtc = CreatedAtUtc,
                 startedAtUtc = StartedAtUtc,
                 completedAtUtc = CompletedAtUtc,

@@ -319,11 +319,21 @@ namespace ScanToBIMStudio.Views
             return string.Equals(uri.Host, _locator.VirtualHostName, StringComparison.OrdinalIgnoreCase);
         }
 
-        private async Task PublishServiceStateAsync()
+private async Task PublishServiceStateAsync()
         {
             try
             {
                 using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                
+                // Resolve working directory for sidecar auto-start
+                string assemblyDir = Path.GetDirectoryName(GetType().Assembly.Location) ?? Environment.CurrentDirectory;
+                string repoRoot = ResolveRepoRoot(assemblyDir);
+                var sidecarSettings = _settings.Services.OllamaRevitSidecar;
+                if (string.IsNullOrWhiteSpace(sidecarSettings.WorkingDirectory))
+                {
+                    sidecarSettings.WorkingDirectory = repoRoot;
+                }
+                
                 LocalServiceInstance pipelineApi = await _serviceSupervisor.EnsurePipelineApiAsync(cancellation.Token);
                 LocalServiceInstance ollamaSidecar = await _serviceSupervisor.EnsureOllamaSidecarAsync(cancellation.Token);
                 await PostHostNotificationAsync("services_changed", new[] { pipelineApi, ollamaSidecar });
@@ -336,13 +346,37 @@ namespace ScanToBIMStudio.Views
                     {
                         new LocalServiceInstance
                         {
-                            Service = "pipeline_api",
-                            Endpoint = new Uri(_settings.Services.PipelineApi.Endpoint),
+                            Service = "ollama_revit_sidecar",
+                            Endpoint = new Uri(_settings.Services.OllamaRevitSidecar.Endpoint),
                             State = StudioServiceState.Degraded,
                             Detail = "Native service probe failed: " + ex.Message
                         }
                     });
             }
+        }
+
+        private static string ResolveRepoRoot(string startDir)
+        {
+            string current = startDir;
+            while (!string.IsNullOrWhiteSpace(current))
+            {
+                string slnxPath = Path.Combine(current, "PointCloudPipeline.slnx");
+                string slnPath = Path.Combine(current, "PointCloudPipeline.sln");
+                if (File.Exists(slnxPath) || File.Exists(slnPath))
+                {
+                    return current;
+                }
+
+                string? parent = Directory.GetParent(current)?.FullName;
+                if (string.IsNullOrWhiteSpace(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                current = parent;
+            }
+
+            return Environment.CurrentDirectory;
         }
 
         private async Task PostHostNotificationAsync(string type, IReadOnlyCollection<LocalServiceInstance> services)

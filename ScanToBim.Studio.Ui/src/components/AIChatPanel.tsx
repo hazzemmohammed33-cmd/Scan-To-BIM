@@ -1,11 +1,11 @@
-import { Bot, ChevronDown, Send, Zap } from 'lucide-react'
+import { Bot, ChevronDown, MessageSquareX, Send, Zap } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { pipelineApiClient } from '../api/pipelineApi.ts'
-import type { ReactChatMessage } from '../domain/models.ts'
+import type { ProcessingDirectives, ReactChatMessage } from '../domain/models.ts'
+import { configuredPipelineApiBaseUrl, configuredPipelineApiKey } from '../api/pipelineApi.ts'
 
 interface AIChatPanelProps {
   roomId: string
-  onProcess?: () => void
+  onProcess?: (directives?: ProcessingDirectives) => void
 }
 
 const MODEL_OPTIONS = [
@@ -17,7 +17,6 @@ const MODEL_OPTIONS = [
 const SUGGESTIONS = [
   { text: 'Process entire scene', action: 'process' as const },
   { text: 'Disregard structural elements', action: 'disregard' as const },
-  { text: 'Process point cloud without model layer', action: 'fallback' as const },
 ]
 
 interface VRAMHealth {
@@ -27,14 +26,35 @@ interface VRAMHealth {
   fallbackTo?: string
 }
 
+const STORAGE_KEY = 'ai-chat-history'
+
+function directivesFromCommand(
+  message: string,
+  command?: { exclude_elements?: string[] } | null,
+): ProcessingDirectives {
+  const excludedElements = [...new Set(command?.exclude_elements ?? [])]
+  return {
+    originalInstruction: message,
+    excludedElements,
+    isFullScene: excludedElements.length === 0,
+  }
+}
+
 export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
   const [selectedModel, setSelectedModel] = useState(MODEL_OPTIONS[0].id)
   const [vramHealth, setVramHealth] = useState<VRAMHealth | null>(null)
-  const [messages, setMessages] = useState<ReactChatMessage[]>([
-    { id: 'welcome', role: 'assistant', content: 'Ready to process your scan. What would you like to do?' },
-  ])
+  const [messages, setMessages] = useState<ReactChatMessage[]>(() => {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    return stored ? JSON.parse(stored) : [
+      { id: 'welcome', role: 'assistant', content: 'Ready to process your scan. What would you like to do?' },
+    ]
+  })
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(messages))
+  }, [messages])
 
   useEffect(() => {
     const checkVram = async () => {
@@ -69,49 +89,99 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
 
   const handleSend = useCallback(async () => {
     if (!input.trim()) return
-    const userMessage: ReactChatMessage = { id: `user-${Date.now()}`, role: 'user', content: input }
+    const userMessage: ReactChatMessage = { id: `user-${Date.now()}-${Math.random()}`, role: 'user', content: input }
     setMessages((prev) => [...prev, userMessage])
     const currentInput = input
     setInput('')
     setSending(true)
+    
+    const streamMsgId = `assistant-stream-${Date.now()}`
+    let accumulatedContent = ''
+    
     try {
-      const response = await pipelineApiClient.sendChatMessage({
-        message: currentInput,
-        currentRoomId: _roomId,
-      })
-      const assistantMessage: ReactChatMessage = {
-        id: `assistant-${Date.now()}`,
-        role: 'assistant',
-        content: response.assistant_message,
-      }
-      setMessages((prev) => [...prev, assistantMessage])
+      // Determine the correct endpoint based on environment (packaged mode uses API proxy)
+      const isPackaged = !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')
+      const endpoint = isPackaged
+        ? `${configuredPipelineApiBaseUrl()}/api/chat/message/stream`
+        : 'http://127.0.0.1:8765/ai/chat/stream'
 
-      if (response.requires_confirmation && response.confirmation_action &&
-          response.confirmation_action.type === 'ProcessPointCloud') {
-        const confirmMsg: ReactChatMessage = {
-          id: `confirm-${Date.now()}`,
-          role: 'system',
-          content: 'Click "Process entire scene" to confirm processing.',
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(isPackaged ? { 'X-Api-Key': configuredPipelineApiKey() } : {})
+        },
+        body: JSON.stringify({ message: currentInput }),
+      })
+      if (!response.ok) {
+        const body = await response.text()
+        throw new Error(`Chat request failed: ${response.status}${body ? ` ${body}` : ''}`)
+      }
+      if (!response.body) throw new Error('No response body')
+      
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n\n')
+        buffer = lines.pop() || ''
+        
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            const data = JSON.parse(line.slice(6)) as {
+              type: string
+              message?: string
+              chunk?: string
+              assistant_message?: string
+              in_scope?: boolean
+              intent?: string
+              requires_confirmation?: boolean
+              confirmation_action?: { type: string }
+              command?: { type: string; element_scope: string[]; exclude_elements?: string[]; summary_required: boolean } | null
+            }
+if (data.type === 'status' && data.message) {
+               setMessages((prev) => [...prev, { id: `status-${Date.now()}`, role: 'system', content: data.message! }])
+             } else if (data.type === 'stream') {
+               // Accumulate stream chunks
+               accumulatedContent += data.chunk ?? ''
+               setMessages((prev) => {
+                 const existing = prev.find((m) => m.id === streamMsgId)
+                 if (existing && existing.role === 'assistant') {
+                   return prev.map((m) => m.id === streamMsgId ? { ...m, content: accumulatedContent } : m) as ReactChatMessage[]
+                 }
+                 return [...prev, { id: streamMsgId, role: 'assistant', content: accumulatedContent }]
+               })
+             } else if (data.type === 'response') {
+               const assistantMessage: ReactChatMessage = {
+                 id: `assistant-${Date.now()}`,
+                 role: 'assistant',
+                 content: data.assistant_message ?? '',
+               }
+               setMessages((prev) => [...prev, assistantMessage])
+
+               if (data.requires_confirmation) {
+                 setMessages((prev) => [...prev, { id: `confirm-${Date.now()}`, role: 'system', content: 'Click "Process entire scene" below to confirm.' }])
+               } else if (data.command && data.command.type === 'process_point_cloud') {
+                 onProcess?.(directivesFromCommand(currentInput, data.command))
+               }
+             }
+          }
         }
-        setMessages((prev) => [...prev, confirmMsg])
-      } else if (response.command && response.command.type === 'ProcessPointCloud') {
-        onProcess?.()
       }
     } catch (error) {
-      const errorMsg: ReactChatMessage = {
-        id: `error-${Date.now()}`,
-        role: 'system',
-        content: error instanceof Error ? error.message : 'Failed to send message',
-      }
-      setMessages((prev) => [...prev, errorMsg])
+      setMessages((prev) => [...prev, { id: `error-${Date.now()}`, role: 'system', content: error instanceof Error ? error.message : 'Failed to send message' }])
     } finally {
       setSending(false)
     }
-  }, [input, _roomId, onProcess])
+  }, [input, onProcess])
 
   const handleSuggestionClick = useCallback((suggestion: { text: string; action: string }) => {
     if (suggestion.action === 'process') {
-      onProcess?.()
+      onProcess?.({ originalInstruction: '', excludedElements: [], isFullScene: true })
     } else {
       setInput(suggestion.text)
     }
@@ -131,24 +201,35 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
   }, [vramHealth?.availableMib])
 
   return (
-    <div className="ai-chat-panel">
-      <header className="ai-chat-header">
-        <div className="ai-model-selector">
-          <Bot size={16} />
-          <select
-            value={selectedModel}
-            onChange={(e) => handleModelChange(e.target.value)}
-            aria-label="Select AI model"
-          >
-            {MODEL_OPTIONS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={12} />
-        </div>
-      </header>
+    <div className="ai-chat-panel" data-tour="ai-chat">
+<header className="ai-chat-header">
+         <div className="ai-model-selector">
+           <Bot size={16} />
+           <select
+             value={selectedModel}
+             onChange={(e) => handleModelChange(e.target.value)}
+             aria-label="Select AI model"
+           >
+             {MODEL_OPTIONS.map((model) => (
+               <option key={model.id} value={model.id}>
+                 {model.label}
+               </option>
+             ))}
+           </select>
+           <ChevronDown size={12} />
+         </div>
+         <button
+           type="button"
+           className="secondary-action"
+           title="Clear chat"
+           onClick={() => {
+             setMessages([{ id: 'welcome', role: 'assistant', content: 'Ready to process your scan. What would you like to do?' }])
+             localStorage.removeItem(STORAGE_KEY)
+           }}
+         >
+           <MessageSquareX size={14} />
+         </button>
+       </header>
       <div className="chat-messages">
         {messages.map((msg) => (
           <div key={msg.id} className={`chat-message ${msg.role}`}>
@@ -168,6 +249,7 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
             key={s.text}
             type="button"
             className="suggestion-chip"
+            data-tour={s.action === 'process' ? 'process-chip' : undefined}
             onClick={() => handleSuggestionClick(s)}
           >
             {s.text}
@@ -177,6 +259,7 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
       <div className="chat-input-row">
         <input
           type="text"
+          data-tour="chat-input"
           placeholder="Type instructions for AI processing..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
