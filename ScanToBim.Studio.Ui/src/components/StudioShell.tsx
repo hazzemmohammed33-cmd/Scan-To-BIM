@@ -1,25 +1,4 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  Database,
-  FileInput,
-  Folder,
-  FolderPlus,
-  GripVertical,
-  HelpCircle,
-  Layers3,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
-  RefreshCcw,
-  ScanLine,
-  TriangleAlert,
-  Trash2,
-  X,
-  Check,
-  AlertCircle,
-} from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Database, FileInput, Folder, FolderPlus, GripVertical, Layers3, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCcw, ScanLine, TriangleAlert, Trash2, X, AlertCircle, HelpCircle } from 'lucide-react'
 import { useTour } from '@reactour/tour'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -349,6 +328,15 @@ return (
           <span>{subtitle}</span>
         </div>
         <div className="header-actions">
+          <div className="backend-status-badge">
+            {backendStatus === 'connected' ? (
+              <span style={{ color: 'var(--success)', fontSize: '10px' }}>BACKEND CONNECTED</span>
+            ) : backendStatus === 'checking' ? (
+              <span style={{ color: 'var(--warning)', fontSize: '10px' }}>BACKEND CHECKING</span>
+            ) : (
+              <span style={{ color: 'var(--danger)', fontSize: '10px' }}>BACKEND OFFLINE</span>
+            )}
+          </div>
           <button
             type="button"
             className="secondary-action"
@@ -373,28 +361,56 @@ return (
               }}
             >
               <RefreshCcw size={14} />
-              <span>Services</span>
+              <span>Check Backend</span>
               <ChevronDown size={12} />
             </button>
             {showStatusDropdown && (
               <div className="status-dropdown-menu">
-                {Object.entries(serviceStatus).map(([name, info]) => {
-                  const isOk = info.status === 'ok'
-                  const Icon = isOk ? Check : AlertCircle
-                  const iconColor = isOk ? '#22c55e' : '#ef4444'
-                  return (
-                    <div key={name} className="status-item">
-                      <Icon size={14} color={iconColor} />
-                      <span style={{ color: iconColor }}>{name}: {info.status}</span>
-                    </div>
-                  )
-                })}
+                <div className="status-header">
+                  <span>SYSTEM STATUS</span>
+                  <button
+                    type="button"
+                    className="status-refresh"
+                    title="Refresh"
+                    onClick={() => void checkAllServices()}
+                  >
+                    <RefreshCcw size={12} />
+                  </button>
+                </div>
+                <div className="status-row">
+                  <Check size={14} color="var(--success)" />
+                  <span>Studio UI</span>
+                </div>
+                <div className="status-row">
+                  {serviceStatus.api?.status === 'ok' ? (
+                    <Check size={14} color="var(--success)" />
+                  ) : (
+                    <AlertCircle size={14} color="var(--danger)" />
+                  )}
+                  <span>Pipeline API: {serviceStatus.api?.status ?? 'unknown'}</span>
+                </div>
+                <div className="status-row">
+                  {serviceStatus.ollama?.status === 'ok' ? (
+                    <Check size={14} color="var(--success)" />
+                  ) : (
+                    <AlertCircle size={14} color="var(--danger)" />
+                  )}
+                  <span>Model Assistance: {serviceStatus.ollama?.status ?? 'unknown'}</span>
+                </div>
+                <div className="status-row">
+                  {serviceStatus.sidecar?.status === 'ok' ? (
+                    <Check size={14} color="var(--success)" />
+                  ) : (
+                    <AlertCircle size={14} color="var(--danger)" />
+                  )}
+                  <span>Model Sidecars: {serviceStatus.sidecar?.status ?? 'unknown'}{serviceStatus.sidecar?.model ? ` (${serviceStatus.sidecar.model})` : ''}</span>
+                </div>
               </div>
             )}
           </div>
         </div>
       </header>
-<div className="studio-grid">
+      <div className="studio-grid">
         <aside className={leftCollapsed ? 'left-panel panel-collapsed' : 'left-panel'}>
           <div className="panel-control-row">
             <button

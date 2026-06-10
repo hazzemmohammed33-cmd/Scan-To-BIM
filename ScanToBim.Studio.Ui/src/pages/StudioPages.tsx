@@ -237,6 +237,28 @@ export function ProcessingPage() {
   const { roomId, room, cloud, loading, progress, stage, complete, completeDisabled } =
     useProcessingViewModel()
 
+  // Define processing stages in order
+  const stages = [
+    { key: 'preprocessing', label: 'Pre-processing' },
+    { key: 'preflight', label: 'Preflight' },
+    { key: 'segmentation', label: 'Geometric Segmentation' },
+    { key: 'classification', label: 'RandLA Classification' },
+    { key: 'handoff', label: 'Handoff to Model' },
+    { key: 'model', label: 'Model Output' }
+  ]
+
+  // Find current stage index
+  const currentStageIndex = stages.findIndex(s =>
+    stage.toLowerCase().includes(s.key) ||
+    stage.toLowerCase().includes(s.label.toLowerCase().replace(/ /g, '')))
+
+  // Determine stage status
+  const getStageStatus = (index: number) => {
+    if (index < currentStageIndex) return 'done'
+    if (index === currentStageIndex && currentStageIndex >= 0) return 'running'
+    return ''
+  }
+
   return (
     <StudioShell
       title="Processing Point Cloud"
@@ -255,27 +277,18 @@ export function ProcessingPage() {
           </div>
           <progress value={progress} max={100} />
           <ul className="stage-list">
-            <li className="done">
-              <Check size={13} /> Read point cloud
-            </li>
-            <li className="done">
-              <Check size={13} /> Density reduction
-            </li>
-            <li className="done">
-              <Check size={13} /> Scan quality preflight
-            </li>
-            <li className="done">
-              <Check size={13} /> Normal estimation
-            </li>
-            <li className="done">
-              <Check size={13} /> Region growing segmentation
-            </li>
-            <li className="done">
-              <Check size={13} /> PCA feature extraction
-            </li>
-            <li className="running">
-              <RotateCcw size={13} /> Classification and BIM handoff
-            </li>
+            {stages.map((s, i) => (
+              <li key={s.key} className={getStageStatus(i)}>
+                {getStageStatus(i) === 'done' ? (
+                  <Check size={13} />
+                ) : getStageStatus(i) === 'running' ? (
+                  <RotateCcw size={13} />
+                ) : (
+                  <span className="stage-indicator" />
+                )}
+                {s.label}
+              </li>
+            ))}
           </ul>
           <button
             className="primary-action"

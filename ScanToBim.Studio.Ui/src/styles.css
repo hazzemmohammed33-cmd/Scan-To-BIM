@@ -1422,6 +1422,15 @@ progress {
   color: var(--primary);
 }
 
+.stage-indicator {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.3;
+}
+
 .review-layout {
   flex: 1;
   min-height: 0;
@@ -1784,7 +1793,7 @@ progress {
    display: flex;
    align-items: center;
    gap: 8px;
- }
+  }
 
 .header-actions .secondary-action {
   display: flex;
@@ -2043,37 +2052,61 @@ progress {
  .service-status-dropdown {
    position: relative;
    display: inline-block;
-   z-index: 100;
+   z-index: 1000;
  }
 
  .status-dropdown-menu {
    position: absolute;
    top: 100%;
    right: 0;
-   z-index: 1000;
-   min-width: 200px;
+   z-index: 1001;
+   min-width: 220px;
+   max-width: calc(100vw - 24px);
    margin-top: 4px;
-   padding: 8px;
-   background: var(--surface-mid);
+   padding: 10px;
+   background: var(--surface);
    border: 1px solid var(--outline-dim);
    border-radius: var(--radius);
-   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
    display: flex;
    flex-direction: column;
-   gap: 6px;
+   gap: 8px;
  }
 
- .status-item {
+ .status-header {
    display: flex;
+   justify-content: space-between;
+   align-items: center;
+   padding-bottom: 8px;
+   margin-bottom: 8px;
+   border-bottom: 1px solid var(--outline-dim);
+   font-size: 10px;
+   text-transform: uppercase;
+   color: var(--outline);
+ }
+
+ .status-refresh {
+   width: 22px;
+   height: 22px;
+   display: grid;
+   place-items: center;
+   border: 1px solid transparent;
+   background: transparent;
+   color: var(--outline);
+   cursor: pointer;
+ }
+
+ .status-refresh:hover {
+   color: var(--primary);
+ }
+
+ .status-row {
+   display: grid;
+   grid-template-columns: 18px 1fr;
    align-items: center;
    gap: 8px;
-   padding: 4px 8px;
-   font-size: 11px;
-   border-radius: 3px;
- }
-
- .status-item:hover {
-   background: var(--surface-low);
+   font-size: 12px;
+   color: var(--text-muted);
  }
 
   .heading-actions > * {

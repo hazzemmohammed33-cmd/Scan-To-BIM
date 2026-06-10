@@ -168,14 +168,14 @@ describe('Studio navigation and mock actions', () => {
     expect(container.querySelector('[data-tour="save-review"]')).toBeInTheDocument()
   })
 
-  it('does not show the backend status control in the top bar', async () => {
-    mockHealthFetch()
-    render(<App />)
+it('shows the backend status control in the top bar', async () => {
+     mockHealthFetch()
+     render(<App />)
 
-    expect(await screen.findByText('SCAN-TO-BIM')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Check backend status' })).not.toBeInTheDocument()
-    expect(screen.queryByText('BACKEND CONNECTED')).not.toBeInTheDocument()
-  })
+     expect(await screen.findByText('SCAN-TO-BIM')).toBeInTheDocument()
+     expect(screen.queryByRole('button', { name: 'Check Backend' })).toBeInTheDocument()
+     expect(screen.queryByText('BACKEND CONNECTED')).toBeInTheDocument()
+   })
 
   it('keeps the Reactour close button compact through a scoped CSS override', () => {
     const css = readFileSync('src/styles.css', 'utf8')

@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, MessageSquareX, Send, Zap } from 'lucide-react'
+import { Bot, ChevronDown, MessageSquareX, Send } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { ProcessingDirectives, ReactChatMessage } from '../domain/models.ts'
 import { configuredPipelineApiBaseUrl, configuredPipelineApiKey } from '../api/pipelineApi.ts'
@@ -237,12 +237,8 @@ if (data.type === 'status' && data.message) {
           </div>
         ))}
       </div>
-      {vramHealth?.status === 'insufficient' && (
-        <div className="vram-warning" role="alert">
-          <Zap size={14} />
-          <span>VRAM is insufficient for selected model, fallback to {vramHealth.fallbackTo}.</span>
-        </div>
-      )}
+      {/* VRAM warning box hidden - auto-fallback handled silently */}
+
       <div className="chat-suggestions">
         {SUGGESTIONS.map((s) => (
           <button
