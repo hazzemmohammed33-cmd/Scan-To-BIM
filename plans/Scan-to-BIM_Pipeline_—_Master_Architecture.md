@@ -307,8 +307,8 @@ non-positive dimension remains review-only.
 After the four normalized shell walls and structural actions are built, a
 deterministic relationship cleanup pass uses only the normalized shell walls as
 face targets. Wall endpoints extend to adjacent wall outer faces for execution
-geometry. Corner columns snap their footprint bounds to two perpendicular
-room-facing wall faces when both targets are unambiguous. Beams snap their
+geometry. Corner columns snap their footprint bounds to two perpendicular wall
+outer faces when both targets are unambiguous. Beams snap their
 centerline endpoints to the outer faces of two perpendicular shell walls when
 both endpoint relationships are unambiguous. Ambiguous or incomplete
 relationships do not block the room shell; they remain unchanged and are emitted

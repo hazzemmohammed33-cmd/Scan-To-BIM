@@ -72,7 +72,7 @@
     "beam_unobserved_depth_m": 0.30,
     "type_dimension_verify_m": 0.005,
     "element_consolidation_overlap_m": 0.02,
-    "relationship_face_snap_m": 0.40,
+    "relationship_face_snap_m": 0.75,
     "relationship_min_overlap_m": 0.05
   }
 }

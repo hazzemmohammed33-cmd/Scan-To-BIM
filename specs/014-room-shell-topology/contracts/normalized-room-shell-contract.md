@@ -84,7 +84,7 @@ written to the artifact.
 | `beam_unobserved_depth_m` | 0.30 |
 | `type_dimension_verify_m` | 0.005 |
 | `element_consolidation_overlap_m` | 0.02 |
-| `relationship_face_snap_m` | 0.40 |
+| `relationship_face_snap_m` | 0.75 |
 | `relationship_min_overlap_m` | 0.05 |
 
 A structural candidate whose observed width rounds to a non-positive value MUST
@@ -205,8 +205,8 @@ After shell and structural actions are built, relationship cleanup uses only the
 four normalized shell walls as face targets. Shell wall endpoints MAY extend to
 adjacent wall outer faces in execution geometry after the closed shell has
 already passed validation. A column MAY extend its footprint to exactly two
-perpendicular room-facing wall faces. A beam MAY extend its centerline endpoints
-to the outer faces of exactly two perpendicular shell walls. Missing or
+perpendicular wall outer faces. A beam MAY extend its centerline endpoints to
+the outer faces of exactly two perpendicular shell walls. Missing or
 ambiguous targets MUST leave the action geometry unchanged and emit a
 review-only diagnostic instead of selecting a best-effort face.
 

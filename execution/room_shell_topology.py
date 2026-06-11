@@ -30,7 +30,7 @@ DEFAULT_TOLERANCES = {
     "beam_unobserved_depth_m": 0.30,
     "type_dimension_verify_m": 0.005,
     "element_consolidation_overlap_m": 0.02,
-    "relationship_face_snap_m": 0.40,
+    "relationship_face_snap_m": 0.75,
     "relationship_min_overlap_m": 0.05,
 }
 
@@ -1037,7 +1037,7 @@ def _apply_relationship_cleanup(
     _extend_shell_walls_to_outer_faces(wall_actions, faces)
     for action in structural_actions:
         if action.get("action") == "create_column":
-            diagnostic = _extend_column_to_room_faces(action, faces, tolerances)
+            diagnostic = _extend_column_to_outer_faces(action, faces, tolerances)
         elif action.get("action") == "create_beam":
             diagnostic = _extend_beam_to_outer_faces(action, faces, tolerances)
         else:
@@ -1133,7 +1133,7 @@ def _extend_shell_walls_to_outer_faces(
         }
 
 
-def _extend_column_to_room_faces(
+def _extend_column_to_outer_faces(
     action: dict[str, Any],
     faces: dict[str, dict[str, Any]],
     tolerances: dict[str, float],
@@ -1149,7 +1149,7 @@ def _extend_column_to_room_faces(
         if _bounds_near_face(
             bounds,
             face,
-            face_key="room_face",
+            face_key="outer_face",
             snap=tolerances["relationship_face_snap_m"],
             minimum_overlap=tolerances["relationship_min_overlap_m"],
         )
@@ -1158,19 +1158,19 @@ def _extend_column_to_room_faces(
         return _relationship_review_item(
             action,
             "column",
-            f"expected two perpendicular room-face targets, found {len(targets)}",
+            f"expected two perpendicular outer-face targets, found {len(targets)}",
         )
 
     original = json.loads(json.dumps(geometry))
     minimum = list(bounds.minimum)
     maximum = list(bounds.maximum)
     for face in targets:
-        _snap_bounds_to_face(minimum, maximum, face, "room_face")
+        _snap_bounds_to_face(minimum, maximum, face, "outer_face")
     if any(maximum[index] <= minimum[index] for index in range(3)):
         return _relationship_review_item(
             action,
             "column",
-            "room-face snap produced invalid column bounds",
+            "outer-face snap produced invalid column bounds",
         )
 
     adjusted = Bounds(tuple(minimum), tuple(maximum))
@@ -1188,7 +1188,7 @@ def _extend_column_to_room_faces(
         return _relationship_review_item(
             action,
             "column",
-            "room-face snap produced a non-positive rounded section",
+            "outer-face snap produced a non-positive rounded section",
         )
 
     geometry["center"] = list(adjusted.center)
@@ -1203,9 +1203,9 @@ def _extend_column_to_room_faces(
     geometry["rounded_section_m"] = rounded
     _update_structural_family_match(action, "column", rounded)
     action["parameters"]["relationship_adjustment"] = {
-        "rule": "column_footprint_to_two_room_faces",
+        "rule": "column_footprint_to_two_outer_faces",
         "target_faces": [
-            f"wall:{face['side']}:room_face" for face in targets
+            f"wall:{face['side']}:outer_face" for face in targets
         ],
         "original_geometry": original,
     }
