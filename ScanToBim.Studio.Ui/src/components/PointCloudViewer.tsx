@@ -255,7 +255,7 @@ function Scene({
 
   return (
     <>
-      <gridHelper args={[20, 20, '#263535', '#1c2828']} rotation={[Math.PI / 2, 0, 0]} />
+      <gridHelper args={[20, 20, '#d0d0d0', '#ececec']} rotation={[Math.PI / 2, 0, 0]} />
       <axesHelper args={[1.2]} />
       <points geometry={geometry} visible={visible} onClick={onSegmentSelect ? selectPointSegment : undefined}>
         <pointsMaterial
@@ -268,7 +268,7 @@ function Scene({
       {highlightGeometry && (
         <points geometry={highlightGeometry} visible={visible} renderOrder={2}>
           <pointsMaterial
-            color="#ffffff"
+            color="#0066cc"
             size={Math.max(pointSize + 2, 4)}
             sizeAttenuation={false}
             toneMapped={false}
@@ -479,7 +479,7 @@ export function PointCloudViewer({
             dpr={[1, 2]}
             gl={{ antialias: true, alpha: false }}
           >
-            <color attach="background" args={['#0a0f0f']} />
+            <color attach="background" args={['#ffffff']} />
             <Scene
               cloud={cloud}
               pointSize={pointSize}

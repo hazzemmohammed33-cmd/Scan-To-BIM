@@ -31,10 +31,27 @@ builder.Services.AddCors(options =>
     options.AddPolicy(StudioCorsPolicy, policy =>
     {
         policy
-            .WithOrigins(
-                "http://localhost:5173",
-                "http://127.0.0.1:5173",
-                "https://scan-to-bim-studio.local")
+            .SetIsOriginAllowed(origin =>
+            {
+                if (string.Equals(origin, "https://scan-to-bim-studio.local", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out Uri? parsedOrigin))
+                {
+                    return false;
+                }
+
+                bool isLoopbackHost =
+                    string.Equals(parsedOrigin.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(parsedOrigin.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase);
+
+                return string.Equals(parsedOrigin.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                       isLoopbackHost &&
+                       parsedOrigin.Port >= 5173 &&
+                       parsedOrigin.Port <= 5199;
+            })
             .AllowAnyHeader()
             .AllowAnyMethod()
             .WithExposedHeaders("X-Scan-Source");
@@ -221,9 +238,10 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
 
     string inputExtension = Path.GetExtension(inputFile.FileName);
     if (!string.Equals(inputExtension, ".xyz", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(inputExtension, ".txt", StringComparison.OrdinalIgnoreCase))
+        !string.Equals(inputExtension, ".txt", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
     {
-        return Results.BadRequest(new { error = "Only .xyz or .txt upload jobs are supported by the current API." });
+        return Results.BadRequest(new { error = "Only .xyz, .txt, or .e57 upload jobs are supported by the current API." });
     }
 
     CreateJobRequest request = CreateJobRequest.FromForm(form);

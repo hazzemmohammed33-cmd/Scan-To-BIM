@@ -101,7 +101,7 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
       <header>
         <span>ROOMS / SCANS</span>
         <button type="button" title="Add folder" onClick={addFolder} data-tour="add-folder">
-          <FolderPlus size={14} />
+          <FolderPlus size={16} />
         </button>
       </header>
       <div className="room-tree">
@@ -118,9 +118,9 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
             >
               <div className="scan-folder-row">
                 <button type="button" title="Expand folder" onClick={() => toggleFolder(folder.id)}>
-                  {folder.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  {folder.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                 </button>
-                <Folder size={13} />
+                <Folder size={15} />
                 <input
                   aria-label={`Rename ${folder.name}`}
                   data-tour="folder-name"
@@ -158,19 +158,19 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                           aria-label={`Delete ${room.name}`}
                           onClick={() => deleteRoom(room.id)}
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={15} />
                         </button>
                       </div>
 {(room.status === 'processed' || room.status === 'review') && (
                          <div className="room-artifacts">
                            <NavLink to={`/viewer/segmented/${room.id}`}>
-                             <Layers3 size={12} /> Segmented Elements
+                             <Layers3 size={14} /> Segmented Elements
                            </NavLink>
                            <NavLink to={`/viewer/classified/${room.id}`}>
-                             <Database size={12} /> Classified Elements
+                             <Database size={14} /> Classified Elements
                            </NavLink>
                            <NavLink to={`/review/${room.id}`}>
-                             <TriangleAlert size={12} /> Review BIM
+                             <TriangleAlert size={14} /> Review BIM
                            </NavLink>
                          </div>
                        )}
@@ -329,7 +329,7 @@ return (
     <div className="studio-app" style={shellStyle}>
       <header className="top-bar">
         <div className="brand">
-          <ScanLine size={18} />
+          <ScanLine size={28} />
           <strong>SCAN-TO-BIM</strong>
           <span>STUDIO</span>
         </div>
@@ -340,11 +340,11 @@ return (
         <div className="header-actions">
           <div className="backend-status-badge">
             {backendStatus === 'connected' ? (
-              <span style={{ color: 'var(--success)', fontSize: '10px' }}>BACKEND CONNECTED</span>
+              <span style={{ color: 'var(--success)', fontSize: '12px' }}>BACKEND CONNECTED</span>
             ) : backendStatus === 'checking' ? (
-              <span style={{ color: 'var(--warning)', fontSize: '10px' }}>BACKEND CHECKING</span>
+              <span style={{ color: 'var(--warning)', fontSize: '12px' }}>BACKEND CHECKING</span>
             ) : (
-              <span style={{ color: 'var(--danger)', fontSize: '10px' }}>BACKEND OFFLINE</span>
+              <span style={{ color: 'var(--danger)', fontSize: '12px' }}>BACKEND OFFLINE</span>
             )}
           </div>
           <button
@@ -356,7 +356,7 @@ return (
               setIsOpen(true)
             }}
           >
-            <HelpCircle size={14} />
+            <HelpCircle size={16} />
             <span>Walkthrough</span>
           </button>
           <div className="service-status-dropdown" ref={statusDropdownRef}>
@@ -375,9 +375,9 @@ return (
                 })
               }}
             >
-              <RefreshCcw size={14} />
+              <RefreshCcw size={16} />
               <span>Check Backend</span>
-              <ChevronDown size={12} />
+              <ChevronDown size={14} />
             </button>
             {showStatusDropdown && (
               <div className="status-dropdown-menu" role="menu" aria-label="System status">
@@ -389,20 +389,20 @@ return (
                     title="Refresh"
                     onClick={() => void checkAllServices()}
                   >
-                    <RefreshCcw size={12} />
+                    <RefreshCcw size={14} />
                   </button>
                 </div>
                 <strong className={`status-summary ${backendStatus}`}>{backendSummary}</strong>
                 <div className="status-row">
-                  <Check size={14} color="var(--success)" />
+                  <Check size={16} color="var(--success)" />
                   <span>Studio UI</span>
                   <strong>RUNNING</strong>
                 </div>
                 <div className="status-row">
                   {pipelineApiRunning ? (
-                    <Check size={14} color="var(--success)" />
+                    <Check size={16} color="var(--success)" />
                   ) : (
-                    <AlertCircle size={14} color="var(--danger)" />
+                    <AlertCircle size={16} color="var(--danger)" />
                   )}
                   <span>Pipeline API</span>
                   <strong className={pipelineApiRunning ? undefined : 'status-value-warning'}>
@@ -410,17 +410,17 @@ return (
                   </strong>
                 </div>
                 <div className="status-row">
-                  <Database size={14} color="var(--outline)" />
+                  <Database size={16} color="var(--outline)" />
                   <span>Endpoint</span>
                   <strong title={backendEndpoint}>{backendEndpoint}</strong>
                 </div>
                 <div className="status-row">
-                  <RefreshCcw size={14} color="var(--outline)" />
+                  <RefreshCcw size={16} color="var(--outline)" />
                   <span>Active jobs</span>
                   <strong>{activeJobCount}</strong>
                 </div>
                 <div className="status-row">
-                  <TriangleAlert size={14} color={reviewJobCount > 0 ? 'var(--warning)' : 'var(--success)'} />
+                  <TriangleAlert size={16} color={reviewJobCount > 0 ? 'var(--warning)' : 'var(--success)'} />
                   <span>Review / failed jobs</span>
                   <strong className={reviewJobCount > 0 ? 'status-value-warning' : undefined}>{reviewJobCount}</strong>
                 </div>
@@ -441,7 +441,7 @@ return (
               title={leftCollapsed ? 'Expand left panel' : 'Collapse left panel'}
               onClick={() => setLeftCollapsed((collapsed) => !collapsed)}
             >
-              {leftCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              {leftCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
           </div>
           <div className="panel-scroll-body">
@@ -463,7 +463,7 @@ return (
                             : 'review-tab'
                       }
                     >
-                      <Icon size={15} />
+                      <Icon size={17} />
                       {label}
                     </NavLink>
                   )
@@ -479,7 +479,7 @@ return (
           aria-label="Resize left panel"
           onPointerDown={(event) => startResize('left', event)}
         >
-          <GripVertical size={12} />
+          <GripVertical size={14} />
         </button>
         <main className="screen-content">{children}</main>
         <button
@@ -489,7 +489,7 @@ return (
           aria-label="Resize inspector panel"
           onPointerDown={(event) => startResize('right', event)}
         >
-          <GripVertical size={12} />
+          <GripVertical size={14} />
         </button>
         <aside className={rightCollapsed ? 'right-panel panel-collapsed' : 'right-panel'}>
           <button
@@ -498,7 +498,7 @@ return (
             title={rightCollapsed ? 'Expand inspector panel' : 'Collapse inspector panel'}
             onClick={() => setRightCollapsed((collapsed) => !collapsed)}
           >
-            {rightCollapsed ? <PanelRightOpen size={15} /> : <PanelRightClose size={15} />}
+            {rightCollapsed ? <PanelRightOpen size={18} /> : <PanelRightClose size={18} />}
           </button>
           <div className="panel-scroll-body">
             {inspector ?? (
@@ -535,7 +535,7 @@ return (
                 <strong>{selectedActivity.level.toUpperCase()}</strong>
               </div>
               <button type="button" title="Close activity detail" onClick={() => setSelectedActivityId(null)}>
-                <X size={13} />
+                <X size={15} />
               </button>
             </header>
             <p>{selectedActivity.message}</p>

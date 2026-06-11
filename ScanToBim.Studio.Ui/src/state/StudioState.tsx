@@ -549,7 +549,9 @@ void (async () => {
          const file = await source.createRawJobFile(roomId)
          const room = roomsRef.current.find((entry) => entry.id === roomId)
          const folder = folders.find((entry) => entry.id === room?.folderId)
-         const inputFormat = file.name.toLowerCase().endsWith('.txt') ? 'txt' : 'auto'
+         const lowerFileName = file.name.toLowerCase()
+         const inputFormat =
+           lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
          const created = await pipelineApiClient.createUploadJob(file, {
            runSegmentClassification: true,
            writeFeatureCsv: true,

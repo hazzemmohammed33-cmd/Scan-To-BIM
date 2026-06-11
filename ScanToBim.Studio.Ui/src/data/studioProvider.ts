@@ -14,7 +14,7 @@ export const demoProject: StudioProject = {
   name: 'Scan-to-BIM Studio',
   location: 'North Tower / Level 01',
   coordinateSystem: 'Local survey origin',
-  inputFormats: ['XYZ', 'TXT', 'E57 (adapter pending)', 'LAS/LAZ (adapter pending)'],
+  inputFormats: ['XYZ', 'TXT', 'E57', 'LAS/LAZ (adapter pending)'],
 }
 
 export const demoFolders: ScanFolder[] = [

@@ -53,7 +53,7 @@ export function createStudioTourSteps(): StudioTourStep[] {
     {
       selector: '[data-tour="import-dropzone"]',
       route: 'import',
-      content: 'Drop the point cloud here, or browse for an XYZ/TXT source in this build.',
+      content: 'Drop the point cloud here, or browse for an XYZ, TXT, or E57 source in this build.',
       position: 'bottom',
       stepInteraction: true,
     },
@@ -67,7 +67,7 @@ export function createStudioTourSteps(): StudioTourStep[] {
     {
       selector: '[data-tour="preview-raw"]',
       route: 'import',
-      content: 'Preview Raw Scan moves the selected scan into the workspace viewer.',
+      content: 'Continue with local preview for XYZ/TXT, or send E57 directly into backend processing.',
       position: 'top',
       stepInteraction: true,
     },

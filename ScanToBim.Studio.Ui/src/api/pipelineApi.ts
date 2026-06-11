@@ -38,7 +38,7 @@ export interface PipelineJobUploadOptions {
   runSegmentClassification?: boolean
   writeFeatureCsv?: boolean
   force?: boolean
-  inputFormat?: 'auto' | 'xyz' | 'txt'
+  inputFormat?: 'auto' | 'xyz' | 'txt' | 'e57'
   areaName?: string
   roomName?: string
   classificationMode?: 'integration' | 'geometry' | 'model'

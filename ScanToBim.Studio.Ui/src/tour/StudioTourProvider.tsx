@@ -23,17 +23,17 @@ export function StudioTourProvider({ children }: PropsWithChildren) {
       styles={{
         popover: (base) => ({
           ...base,
-          backgroundColor: '#152020',
-          border: '1px solid #2b3d3d',
+          backgroundColor: 'var(--surface-lowest)',
+          border: '1px solid var(--outline-dim)',
           borderRadius: 8,
-          color: '#eef6f4',
+          color: 'var(--text)',
           maxWidth: 'min(21rem, calc(100vw - 2rem))',
           padding: '1rem',
         }),
         badge: (base) => ({
           ...base,
-          backgroundColor: '#6ee7b7',
-          color: '#071110',
+          backgroundColor: 'var(--primary)',
+          color: '#ffffff',
           fontWeight: 700,
         }),
         controls: (base) => ({
@@ -43,17 +43,17 @@ export function StudioTourProvider({ children }: PropsWithChildren) {
         }),
         button: (base) => ({
           ...base,
-          color: '#dff8ef',
+          color: 'var(--text)',
           minWidth: 44,
           minHeight: 36,
         }),
         dot: (base, state) => ({
           ...base,
-          backgroundColor: state?.current ? '#6ee7b7' : '#526565',
+          backgroundColor: state?.current ? 'var(--primary)' : 'var(--outline-dim)',
         }),
         close: (base) => ({
           ...base,
-          color: '#c8d8d4',
+          color: 'var(--text-muted)',
           minWidth: 28,
           minHeight: 28,
         }),

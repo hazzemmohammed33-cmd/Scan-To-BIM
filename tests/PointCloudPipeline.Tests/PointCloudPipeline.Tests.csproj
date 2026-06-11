@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\PointCloudPipeline.Api\PointCloudPipeline.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Fixtures\e57\bunnyFloat.e57" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

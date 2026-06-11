@@ -59,6 +59,10 @@ function sourceFileName(sourceName: string, roomId: string) {
   return `${roomId}.xyz`
 }
 
+function isLocallyPreviewableFile(fileName: string) {
+  return /\.(xyz|txt)$/i.test(fileName)
+}
+
 export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
   private readonly rawUploads = new Map<string, File>()
   private readonly rawLoaders = new Map<string, RawPreviewLoader>()
@@ -66,6 +70,15 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
 
   attachRawUpload(roomId: string, file: File) {
     this.rawUploads.set(roomId, file)
+    if (!isLocallyPreviewableFile(file.name)) {
+      try {
+        window.localStorage.removeItem(rawUploadStorageKey(roomId))
+      } catch {
+        // localStorage may be unavailable in restricted browser profiles.
+      }
+      return
+    }
+
     void file
       .text()
       .then((text) => {
@@ -133,6 +146,10 @@ async createRawJobFile(roomId: string) {
   async loadRaw(roomId: string) {
     const uploaded = this.getRawUpload(roomId)
     if (uploaded) {
+      if (!isLocallyPreviewableFile(uploaded.name)) {
+        return null
+      }
+
       return parseXyzPreview(await uploaded.text(), { name: uploaded.name })
     }
 

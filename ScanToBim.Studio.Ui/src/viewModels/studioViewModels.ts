@@ -23,6 +23,37 @@ export function validXyzFile(file: File | undefined): file is File {
   return Boolean(file?.name.toLowerCase().match(/\.(xyz|txt)$/))
 }
 
+export function validBackendUploadFile(file: File | undefined): file is File {
+  return Boolean(file?.name.toLowerCase().match(/\.(xyz|txt|e57)$/))
+}
+
+export type ImportFormatOption = 'auto' | 'xyz' | 'txt' | 'e57'
+
+export function detectImportFormat(file: File | undefined): ImportFormatOption {
+  const lowerName = file?.name.toLowerCase() ?? ''
+  if (lowerName.endsWith('.e57')) {
+    return 'e57'
+  }
+
+  if (lowerName.endsWith('.txt')) {
+    return 'txt'
+  }
+
+  if (lowerName.endsWith('.xyz')) {
+    return 'xyz'
+  }
+
+  return 'auto'
+}
+
+function matchesSelectedImportFormat(file: File, format: ImportFormatOption) {
+  if (format === 'auto') {
+    return true
+  }
+
+  return file.name.toLowerCase().endsWith(`.${format}`)
+}
+
 function artifactJobId(artifact: PipelineArtifact) {
   const suffix = `-${artifact.kind}`
   return artifact.id.endsWith(suffix) ? artifact.id.slice(0, -suffix.length) : null
@@ -844,15 +875,29 @@ export function useImportViewModel() {
   const [folderId, setFolderId] = useState(folders[0]?.id ?? 'existing-conditions')
   const [importedRoomId, setImportedRoomId] = useState('')
   const [fileName, setFileName] = useState('')
+  const [selectedFormat, setSelectedFormat] = useState<ImportFormatOption>('auto')
+  const [importedFormat, setImportedFormat] = useState<ImportFormatOption>('auto')
 
   const acceptFile = (file: File | undefined) => {
-    if (!validXyzFile(file)) {
-      addActivity('E57 and LAS/LAZ require a future backend adapter; select an XYZ or TXT file now', 'warning')
+    if (!validBackendUploadFile(file)) {
+      addActivity('Select an XYZ, TXT, or E57 source file', 'warning')
       return
     }
+
+    if (!matchesSelectedImportFormat(file, selectedFormat)) {
+      addActivity(`Selected format is ${selectedFormat.toUpperCase()}, but ${file.name} does not match it`, 'warning')
+      return
+    }
+
+    const nextFormat = detectImportFormat(file)
     const nextRoomId = uploadRaw('__new__', file, folderId)
     setImportedRoomId(nextRoomId)
     setFileName(file.name)
+    setImportedFormat(nextFormat)
+
+    if (nextFormat === 'e57') {
+      addActivity('E57 source assigned. Continue to send it to backend processing.', 'info')
+    }
   }
 
   const dropFile = (event: DragEvent) => {
@@ -862,15 +907,28 @@ export function useImportViewModel() {
 
   const previewRawScan = () => {
     if (importedRoomId) {
-      navigate(`/workspace/${importedRoomId}`)
+      navigate(importedFormat === 'e57' ? `/processing/${importedRoomId}` : `/workspace/${importedRoomId}`)
     }
   }
+
+  const fileAccept =
+    selectedFormat === 'xyz'
+      ? '.xyz'
+      : selectedFormat === 'txt'
+        ? '.txt'
+        : selectedFormat === 'e57'
+          ? '.e57'
+          : '.xyz,.txt,.e57'
 
   return {
     folders,
     folderId,
     setFolderId,
     fileName,
+    selectedFormat,
+    setSelectedFormat,
+    importedFormat,
+    fileAccept,
     acceptFile,
     dropFile,
     previewRawScan,

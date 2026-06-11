@@ -164,7 +164,20 @@ export function ViewerPage({ mode, workspace = false }: { mode: ViewerMode; work
 }
 
 export function ImportPage() {
-  const { folders, folderId, setFolderId, fileName, acceptFile, dropFile, previewRawScan, previewDisabled } =
+  const {
+    folders,
+    folderId,
+    setFolderId,
+    fileName,
+    selectedFormat,
+    setSelectedFormat,
+    importedFormat,
+    fileAccept,
+    acceptFile,
+    dropFile,
+    previewRawScan,
+    previewDisabled,
+  } =
     useImportViewModel()
 
   return (
@@ -201,23 +214,41 @@ export function ImportPage() {
       >
         <Upload size={32} />
         <h2>Drop point cloud source</h2>
-        <p>XYZ / TXT preview is active in this standalone build.</p>
+        <p>
+          XYZ and TXT can be previewed locally. E57 is available as an industry-standard input and routes to backend
+          processing.
+        </p>
+        <label className="field">
+          Source format
+          <select value={selectedFormat} onChange={(event) => setSelectedFormat(event.target.value as 'auto' | 'xyz' | 'txt' | 'e57')}>
+            <option value="auto">Auto detect</option>
+            <option value="xyz">XYZ</option>
+            <option value="txt">TXT</option>
+            <option value="e57">E57</option>
+          </select>
+        </label>
         <label className="primary-action">
-          <FileInput size={14} /> Browse XYZ / TXT
-          <input hidden type="file" accept=".xyz,.txt" onChange={(event) => acceptFile(event.target.files?.[0])} />
+          <FileInput size={14} /> Browse Scan Source
+          <input hidden type="file" accept={fileAccept} onChange={(event) => acceptFile(event.target.files?.[0])} />
         </label>
         <div className="format-row">
           <strong>XYZ</strong>
           <strong>TXT</strong>
-          <span>E57 / backend pending</span>
+          <strong>E57</strong>
           <span>LAS / LAZ / backend pending</span>
         </div>
       </section>
       <section className="source-summary">
         <p className="panel-label">FILE SUMMARY</p>
         <div>
-          <span>{fileName || 'Select an XYZ / TXT source'}</span>
-          <span>{fileName ? 'Ready for local preview' : '12,000 points / demo asset'}</span>
+          <span>{fileName || 'Select an XYZ, TXT, or E57 source'}</span>
+          <span>
+            {fileName
+              ? importedFormat === 'e57'
+                ? 'Ready for backend processing'
+                : 'Ready for local preview'
+              : '12,000 points / demo asset'}
+          </span>
           <button
             className="primary-action"
             type="button"
@@ -225,7 +256,7 @@ export function ImportPage() {
             disabled={previewDisabled}
             data-tour="preview-raw"
           >
-            Preview Raw Scan <ArrowRight size={14} />
+            {importedFormat === 'e57' ? 'Start Backend Processing' : 'Preview Raw Scan'} <ArrowRight size={14} />
           </button>
         </div>
       </section>
