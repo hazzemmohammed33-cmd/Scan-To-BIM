@@ -199,6 +199,17 @@ def _build_normalized_preview(
         if approval.get("required") is True and approval.get("state") != "approved":
             reviews.append(_preserved_action(action))
             continue
+        if coordinate_rejection is not None:
+            if (
+                action_name == "place_hosted_family"
+                and action.get("parameters", {}).get("execution_state") != "ready"
+            ):
+                deferred.append(_preserved_action(action))
+                continue
+            if action_name == "create_wall_opening" and action_id in ready_family_openings:
+                continue
+            rejected.append(_rejection(action_id, coordinate_rejection))
+            continue
         if room_blocked:
             continue
         if action_name == "place_hosted_family":

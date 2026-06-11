@@ -160,6 +160,15 @@ namespace ScanToBIMStudio.ScanToBim
 
         public static string Write(string actionPlanPath, RevitExecutionResult result)
         {
+            string outputPath = ResultPathFor(actionPlanPath);
+            File.WriteAllText(
+                outputPath,
+                Serialize(result));
+            return outputPath;
+        }
+
+        public static string ResultPathFor(string actionPlanPath)
+        {
             string[] suffixes =
             {
                 "_ai_revit_action_plan.json",
@@ -176,9 +185,6 @@ namespace ScanToBIMStudio.ScanToBim
                     Path.GetDirectoryName(actionPlanPath) ?? string.Empty,
                     Path.GetFileNameWithoutExtension(actionPlanPath) +
                     "_revit_execution_result.json");
-            File.WriteAllText(
-                outputPath,
-                Serialize(result));
             return outputPath;
         }
     }

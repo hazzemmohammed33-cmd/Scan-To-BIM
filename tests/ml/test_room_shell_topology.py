@@ -678,6 +678,132 @@ def test_consolidation_uses_transitive_overlap_components():
     assert len(records) == 1
 
 
+def test_relationship_cleanup_extends_corner_column_to_room_faces():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "corner_column",
+            "Column",
+            [0.25, 3.55, 0.0],
+            [0.55, 3.85, 3.0],
+        )
+    )
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    column = next(
+        item for item in result["actions"]
+        if item["action"] == "create_column"
+    )
+    geometry = column["parameters"]["geometry_for_revit"]
+
+    assert geometry["footprint_bounds"]["min"][0] == pytest.approx(0.10)
+    assert geometry["footprint_bounds"]["max"][1] == pytest.approx(3.90)
+    assert geometry["center"] == pytest.approx([0.325, 3.725, 1.5])
+    assert geometry["estimated_section_m"] == pytest.approx([0.45, 0.35])
+    assert geometry["rounded_section_m"] == pytest.approx([0.45, 0.35])
+    assert column["parameters"]["family_match"][
+        "generated_type_name"
+    ] == "ScanToBIM_Column_450x350mm"
+    assert column["parameters"]["relationship_adjustment"]["rule"] == (
+        "column_footprint_to_two_room_faces"
+    )
+
+
+def test_relationship_cleanup_keeps_ambiguous_column_review_only():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "wall_only_column",
+            "Column",
+            [0.25, 1.5, 0.0],
+            [0.55, 1.8, 3.0],
+        )
+    )
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    column = next(
+        item for item in result["actions"]
+        if item["action"] == "create_column"
+    )
+    geometry = column["parameters"]["geometry_for_revit"]
+    diagnostics = [
+        item for item in result["diagnostics"]
+        if item["action_id"] == "review_relationship_column_01"
+    ]
+
+    assert geometry["footprint_bounds"]["min"] == [0.25, 1.5, 0.0]
+    assert geometry["footprint_bounds"]["max"] == [0.55, 1.8, 3.0]
+    assert diagnostics
+    assert "expected two perpendicular room-face targets" in diagnostics[0]["reason"]
+
+
+def test_relationship_cleanup_extends_shell_wall_endpoints_to_outer_faces():
+    result = _build()
+    walls = {
+        item["parameters"]["host_key"]: item
+        for item in result["actions"]
+        if item["action"] == "create_wall"
+    }
+
+    south = walls["wall:south"]["parameters"]["geometry_for_revit"]["centerline"]
+    east = walls["wall:east"]["parameters"]["geometry_for_revit"]["centerline"]
+
+    assert south[0] == pytest.approx([-0.10, 0.0, 0.0])
+    assert south[1] == pytest.approx([5.10, 0.0, 0.0])
+    assert east[0] == pytest.approx([5.0, -0.10, 0.0])
+    assert east[1] == pytest.approx([5.0, 4.10, 0.0])
+    assert walls["wall:south"]["parameters"]["relationship_adjustment"]["rule"] == (
+        "wall_endpoints_to_adjacent_outer_faces"
+    )
+
+
+def test_relationship_cleanup_extends_beam_to_perpendicular_outer_faces():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "edge_beam",
+            "Beam",
+            [0.05, 2.0, 2.75],
+            [4.95, 2.20, 3.10],
+        )
+    )
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    beam = next(
+        item for item in result["actions"]
+        if item["action"] == "create_beam"
+    )
+    geometry = beam["parameters"]["geometry_for_revit"]
+
+    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 2.925])
+    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 2.925])
+    assert geometry["length_m"] == pytest.approx(5.20)
+    assert beam["parameters"]["relationship_adjustment"]["rule"] == (
+        "beam_centerline_to_two_outer_faces"
+    )
+
+
 def test_normalizes_metadata_matrix_and_rejects_non_invertible_transform():
     plan = create_action_plan()
     plan["coordinate_status"] = fixtures.create_schema_11_coordinate_status(
@@ -708,6 +834,47 @@ def test_normalizes_metadata_matrix_and_rejects_non_invertible_transform():
             action_plan_identity="a",
             review_handoff_identity="b",
         )
+
+
+def test_project_context_transform_repairs_missing_upstream_coordinate_status():
+    plan = create_action_plan()
+    plan["coordinate_status"] = {
+        "status": "missing",
+        "source": "project_transform_pending",
+        "local_to_project": [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+        ],
+        "allow_local_placement_for_demo": False,
+    }
+    project_context = {
+        "coordinates": {
+            "source": "configured",
+            "local_to_project": [
+                [1, 0, 0, 12],
+                [0, 1, 0, -3],
+                [0, 0, 1, 0],
+                [0, 0, 0, 1],
+            ],
+            "allow_local_placement_for_demo": False,
+        }
+    }
+
+    result = topology.build_normalized_plan(
+        plan,
+        create_review_handoff(),
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+        project_context=project_context,
+    )
+
+    assert result["coordinate_status"]["status"] == "configured"
+    assert result["coordinate_status"]["local_to_project"][3] == 12
+    assert result["coordinate_status"]["local_to_project"][7] == -3
 
 
 def test_normalized_plan_completes_within_ten_seconds():

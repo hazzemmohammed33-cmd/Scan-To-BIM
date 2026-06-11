@@ -88,7 +88,7 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal("Packaged", settings.StudioUi.Mode);
             Assert.Equal("scan-to-bim-studio.local", settings.StudioUi.VirtualHostName);
             Assert.False(settings.StudioUi.UseDeveloperServer);
-            Assert.Equal("http://127.0.0.1:5207", settings.Services.PipelineApi.Endpoint);
+            Assert.Equal("http://localhost:5055", settings.Services.PipelineApi.Endpoint);
             Assert.Equal("/health/ready", settings.Services.PipelineApi.HealthPath);
         }
     }

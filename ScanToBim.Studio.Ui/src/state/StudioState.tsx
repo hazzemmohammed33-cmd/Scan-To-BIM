@@ -691,7 +691,7 @@ addActivity(
     })
     setReviewedPlansByRoom((entries) => ({ ...entries, [roomId]: response }))
 
-const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
+    const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
     const artifacts: PipelineArtifact[] = []
     for (const artifact of artifactRecords) {
       const kind = toKnownArtifactKind(artifact.kind)
@@ -709,7 +709,10 @@ const artifactRecords = await pipelineApiClient.getArtifacts(jobId)
 
     setArtifactsByRoom((entries) => ({ ...entries, [roomId]: artifacts }))
     setArtifactRevision((value) => value + 1)
-    addActivity(`Review decisions saved to reviewed action plan: ${response.reviewed_action_plan_path}`, 'success')
+    addActivity(
+      `Review decisions saved to reviewed draw plan: ${response.reviewed_normalized_room_shell_plan_path}`,
+      'success',
+    )
     return response
   }, [addActivity, backendJobIdsByRoom])
 

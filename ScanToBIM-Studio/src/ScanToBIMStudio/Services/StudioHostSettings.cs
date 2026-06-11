@@ -104,7 +104,7 @@ namespace ScanToBIMStudio.Services
             HealthPath = "/health/ready"
         };
 
-public LocalServiceSettings OllamaRevitSidecar { get; set; } = new LocalServiceSettings
+        public LocalServiceSettings OllamaRevitSidecar { get; set; } = new LocalServiceSettings
         {
             Endpoint = "http://127.0.0.1:8765",
             HealthPath = "/health",

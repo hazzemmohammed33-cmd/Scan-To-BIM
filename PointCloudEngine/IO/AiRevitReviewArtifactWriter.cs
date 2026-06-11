@@ -161,32 +161,63 @@ namespace PointCloudEngine.IO
                     allow_local_placement_for_demo = false
                 };
             }
-            bool identity = string.Equals(
-                projectContext.Coordinates.LocalToProject,
-                "identity",
+            bool hasConfiguredProjectTransform =
+                projectContext.Coordinates.TryGetLocalToProjectMatrix(
+                    out double[] projectMatrix);
+            bool projectTransformPending = string.Equals(
+                projectContext.Coordinates.Source,
+                "project_transform_pending",
                 StringComparison.OrdinalIgnoreCase);
+            double[] effectiveMatrix =
+                hasConfiguredProjectTransform || projectContext.Coordinates.AllowLocalPlacementForDemo
+                    ? hasConfiguredProjectTransform
+                        ? projectMatrix
+                        : RevitCoordinateContext.IdentityMatrix()
+                    : Array.Empty<double>();
+            string status;
+            string matrixIdentity = string.Empty;
+            if (projectTransformPending)
+            {
+                status = projectContext.Coordinates.AllowLocalPlacementForDemo
+                    ? "demo-local-placement"
+                    : "missing";
+            }
+            else if (hasConfiguredProjectTransform)
+            {
+                var projectTransform = new ProjectLocalTransform
+                {
+                    Matrix4x4 = projectMatrix
+                };
+                projectTransform.Validate();
+                matrixIdentity = projectTransform.ComputeIdentity();
+                status = projectMatrix.SequenceEqual(RevitCoordinateContext.IdentityMatrix())
+                    ? "identity"
+                    : "configured";
+            }
+            else
+            {
+                status = projectContext.Coordinates.AllowLocalPlacementForDemo
+                    ? "demo-local-placement"
+                    : "missing";
+            }
+
+            if (effectiveMatrix.Length > 0 && string.IsNullOrEmpty(matrixIdentity))
+            {
+                var effectiveTransform = new ProjectLocalTransform
+                {
+                    Matrix4x4 = effectiveMatrix
+                };
+                effectiveTransform.Validate();
+                matrixIdentity = effectiveTransform.ComputeIdentity();
+            }
+
             return new
             {
-                status = projectContext.Coordinates.Source ==
-                    "project_transform_pending"
-                    ? projectContext.Coordinates.AllowLocalPlacementForDemo
-                        ? "demo-local-placement"
-                        : "missing"
-                    : identity ? "identity" : "configured",
+                status,
                 source_kind = "project_context_fallback",
                 source_metadata = projectContext.Coordinates.Source,
-                local_to_project = identity
-                    ? new double[]
-                    {
-                        1, 0, 0, 0,
-                        0, 1, 0, 0,
-                        0, 0, 1, 0,
-                        0, 0, 0, 1
-                    }
-                    : Array.Empty<double>(),
-                matrix_identity = identity
-                    ? new ProjectLocalTransform().ComputeIdentity()
-                    : string.Empty,
+                local_to_project = effectiveMatrix,
+                matrix_identity = matrixIdentity,
                 allow_local_placement_for_demo =
                     projectContext.Coordinates.AllowLocalPlacementForDemo
             };

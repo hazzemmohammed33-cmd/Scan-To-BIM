@@ -25,7 +25,8 @@ namespace PointCloudEngine.Bim
 
         public static RevitProjectContext LoadOrDefault(string? filePath, string fallbackProjectName)
         {
-            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            string? resolvedPath = ResolveExistingPath(filePath);
+            if (resolvedPath == null)
             {
                 return CreateDefault(fallbackProjectName, usedDemoDefaults: true);
             }
@@ -38,14 +39,51 @@ namespace PointCloudEngine.Bim
                 AllowTrailingCommas = true
             };
 
-            string json = File.ReadAllText(filePath);
+            string json = File.ReadAllText(resolvedPath);
             RevitProjectContext? parsed = JsonSerializer.Deserialize<RevitProjectContext>(json, options);
             if (parsed == null)
             {
-                throw new InvalidOperationException($"Project context is empty or invalid: {filePath}");
+                throw new InvalidOperationException($"Project context is empty or invalid: {resolvedPath}");
             }
 
             return parsed.Normalize(fallbackProjectName, usedDemoDefaults: false);
+        }
+
+        private static string? ResolveExistingPath(string? filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return null;
+            }
+
+            if (Path.IsPathRooted(filePath))
+            {
+                return File.Exists(filePath) ? Path.GetFullPath(filePath) : null;
+            }
+
+            foreach (string root in CandidateRoots())
+            {
+                string candidate = Path.GetFullPath(Path.Combine(root, filePath));
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private static IEnumerable<string> CandidateRoots()
+        {
+            foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            {
+                DirectoryInfo? directory = new DirectoryInfo(start);
+                while (directory != null)
+                {
+                    yield return directory.FullName;
+                    directory = directory.Parent;
+                }
+            }
         }
 
         private static RevitProjectContext CreateDefault(string fallbackProjectName, bool usedDemoDefaults) =>
@@ -166,9 +204,104 @@ namespace PointCloudEngine.Bim
     public sealed class RevitCoordinateContext
     {
         public string CoordinateSystem { get; init; } = "local_survey_origin";
-        public string LocalToProject { get; init; } = "identity";
+        public JsonElement LocalToProject { get; init; }
         public string Source { get; init; } = "project_transform_pending";
         public bool AllowLocalPlacementForDemo { get; init; }
+
+        public bool TryGetLocalToProjectMatrix(out double[] matrix)
+        {
+            matrix = Array.Empty<double>();
+            if (LocalToProject.ValueKind == JsonValueKind.Undefined ||
+                LocalToProject.ValueKind == JsonValueKind.Null)
+            {
+                return false;
+            }
+
+            if (LocalToProject.ValueKind == JsonValueKind.String)
+            {
+                string? value = LocalToProject.GetString();
+                if (string.Equals(value, "identity", StringComparison.OrdinalIgnoreCase))
+                {
+                    matrix = IdentityMatrix();
+                    return true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    matrix = ParseMatrixText(value);
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (LocalToProject.ValueKind == JsonValueKind.Array)
+            {
+                var values = new List<double>();
+                FlattenMatrixArray(LocalToProject, values);
+                matrix = values.ToArray();
+                return matrix.Length > 0;
+            }
+
+            return false;
+        }
+
+        public static double[] IdentityMatrix() =>
+        [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1
+        ];
+
+        private static void FlattenMatrixArray(JsonElement element, List<double> values)
+        {
+            foreach (JsonElement item in element.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Array)
+                {
+                    FlattenMatrixArray(item, values);
+                    continue;
+                }
+
+                if (item.ValueKind != JsonValueKind.Number ||
+                    !item.TryGetDouble(out double value) ||
+                    !double.IsFinite(value))
+                {
+                    throw new InvalidOperationException(
+                        "coordinates.local_to_project must contain finite numeric values.");
+                }
+
+                values.Add(value);
+            }
+        }
+
+        private static double[] ParseMatrixText(string value)
+        {
+            string trimmed = value.Trim();
+            if (trimmed.StartsWith("[", StringComparison.Ordinal))
+            {
+                JsonElement parsed = JsonSerializer.Deserialize<JsonElement>(trimmed);
+                if (parsed.ValueKind != JsonValueKind.Array)
+                {
+                    throw new InvalidOperationException(
+                        "coordinates.local_to_project matrix text must be a JSON array.");
+                }
+
+                var values = new List<double>();
+                FlattenMatrixArray(parsed, values);
+                return values.ToArray();
+            }
+
+            return Array.ConvertAll(
+                trimmed.Split(
+                    new[] { ',', ';', ' ' },
+                    StringSplitOptions.RemoveEmptyEntries),
+                token => double.Parse(
+                    token,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
     public sealed class RevitTopologyTolerances

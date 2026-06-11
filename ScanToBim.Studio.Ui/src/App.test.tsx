@@ -48,6 +48,153 @@ function seedStoredRoom() {
   )
 }
 
+function seedReviewedPlan(
+  drawEligible = false,
+  normalizedPlanPath = 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+) {
+  window.localStorage.setItem(
+    'scan-to-bim.studio.backendJobIdsByRoom',
+    JSON.stringify({
+      'room-101': 'job-101',
+    }),
+  )
+  window.localStorage.setItem(
+    'scan-to-bim.studio.reviewedPlansByRoom',
+    JSON.stringify({
+      'room-101': {
+        schema_version: '1.0',
+        status: 'reviewed_action_plan_ready',
+        job_id: 'job-101',
+        reviewed_action_plan_path: 'D:\\jobs\\room_ai_revit_action_plan_reviewed.json',
+        reviewed_action_plan_identity: 'abc123',
+        reviewed_review_handoff_path: 'D:\\jobs\\room_ai_revit_review_reviewed.json',
+        reviewed_normalized_room_shell_plan_path: normalizedPlanPath,
+        reviewed_execution_preview_path: 'D:\\jobs\\room_revit_execution_preview_reviewed.json',
+        counts: {
+          approved: 1,
+          rejected: 0,
+          reclassified: 0,
+          remaining_review: 7,
+          draw_ready: drawEligible,
+        },
+        unresolved_required_count: 7,
+        draw_eligible: drawEligible,
+        warnings: [],
+      },
+    }),
+  )
+}
+
+function seedReviewedDrawPlanArtifact(path = 'D:\\jobs\\latest_normalized_room_shell_plan_reviewed.json') {
+  window.localStorage.setItem(
+    'scan-to-bim.studio.artifactsByRoom',
+    JSON.stringify({
+      'room-101': [
+        {
+          id: 'job-101-normalized_room_shell_plan_reviewed.json',
+          roomId: 'room-101',
+          kind: 'normalized_room_shell_plan_reviewed.json',
+          state: 'available',
+          path,
+        },
+      ],
+    }),
+  )
+}
+
+function seedReviewableClassificationArtifact() {
+  window.localStorage.setItem(
+    'scan-to-bim.studio.backendJobIdsByRoom',
+    JSON.stringify({
+      'room-101': 'job-101',
+    }),
+  )
+  window.localStorage.setItem(
+    'scan-to-bim.studio.artifactsByRoom',
+    JSON.stringify({
+      'room-101': [
+        {
+          id: 'job-101-segment_classifications.csv',
+          roomId: 'room-101',
+          kind: 'segment_classifications.csv',
+          state: 'available',
+          path: 'D:\\jobs\\room_segment_classifications.csv',
+        },
+      ],
+    }),
+  )
+}
+
+function mockReviewSaveFetch() {
+  const classificationCsv = [
+    'segment_index,label,confidence,fusion_outcome,fallback_reason,evidence_summary,palette_r,palette_g,palette_b',
+    '1,Wall,0.42,accepted,,Low confidence wall,255,0,0',
+  ].join('\n')
+
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/health/ready')) {
+      return new Response(JSON.stringify({ status: 'ready' }), { status: 200 })
+    }
+    if (url.endsWith('/health/services')) {
+      return Response.json({
+        api: { status: 'ok', endpoint: 'http://localhost:5055' },
+        ollama: { status: 'ok', endpoint: 'http://127.0.0.1:11434' },
+        sidecar: { status: 'ok', endpoint: 'http://127.0.0.1:8765', model: 'gemma3:12b-it-qat' },
+      })
+    }
+    if (url.includes('/v1/scan-storage/artifact') && url.includes('segment_classifications.csv')) {
+      return new Response(classificationCsv, { status: 200 })
+    }
+    if (url.endsWith('/v1/jobs/job-101/review/confirm') && init?.method === 'POST') {
+      return Response.json({
+        schema_version: '1.0',
+        status: 'reviewed_action_plan_ready',
+        job_id: 'job-101',
+        reviewed_action_plan_path: 'D:\\jobs\\room_ai_revit_action_plan_reviewed.json',
+        reviewed_action_plan_identity: 'reviewed123',
+        reviewed_review_handoff_path: 'D:\\jobs\\room_ai_revit_review_reviewed.json',
+        reviewed_normalized_room_shell_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+        reviewed_execution_preview_path: 'D:\\jobs\\room_revit_execution_preview_reviewed.json',
+        counts: {
+          approved: 1,
+          rejected: 0,
+          reclassified: 0,
+          remaining_review: 0,
+          draw_ready: true,
+        },
+        unresolved_required_count: 0,
+        draw_eligible: true,
+        warnings: [],
+      })
+    }
+    if (url.endsWith('/v1/jobs/job-101/artifacts')) {
+      return Response.json([
+        {
+          kind: 'segment_classifications.csv',
+          identity: 'classifications123',
+          path: 'D:\\jobs\\room_segment_classifications.csv',
+        },
+        {
+          kind: 'normalized_room_shell_plan_reviewed.json',
+          identity: 'reviewed123',
+          path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+        },
+        {
+          kind: 'revit_execution_preview_reviewed.json',
+          identity: 'preview123',
+          path: 'D:\\jobs\\room_revit_execution_preview_reviewed.json',
+        },
+      ])
+    }
+    if (url.endsWith('/demo/conferenceRoom_2_preview.txt')) {
+      return new Response(demoScanText, { status: 200 })
+    }
+
+    throw new Error(`Unexpected backend call in this test: ${url}`)
+  })
+}
+
 function seedStoredPipelineJobs() {
   window.localStorage.setItem(
     'scan-to-bim.studio.pipelineJobs',
@@ -75,6 +222,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  delete (window as unknown as { chrome?: unknown }).chrome
   window.history.pushState({}, '', '/')
 })
 
@@ -100,6 +248,71 @@ describe('Studio navigation and mock actions', () => {
     expect(screen.getByRole('button', { name: 'Create Revit Elements' })).toBeInTheDocument()
 
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
+  })
+
+  it('enables Create Revit Elements for a persisted reviewed plan even when old draw_eligible is false', async () => {
+    mockHealthFetch()
+    seedStoredRoom()
+    seedReviewedPlan(false)
+    window.history.pushState({}, '', '/review')
+    render(<App />)
+
+    const drawButton = await screen.findByRole('button', { name: 'Create Revit Elements' })
+
+    expect(drawButton).toBeEnabled()
+  })
+
+  it('posts the reviewed normalized shell plan artifact when saved review state contains a stale path', async () => {
+    mockHealthFetch()
+    seedStoredRoom()
+    seedReviewedPlan(true, 'D:\\jobs\\room_normalized_room_shell_plan.json')
+    seedReviewedDrawPlanArtifact('D:\\jobs\\room_normalized_room_shell_plan_reviewed.json')
+    const postMessage = vi.fn()
+    ;(window as unknown as { chrome: { webview: { postMessage: typeof postMessage } } }).chrome = {
+      webview: { postMessage },
+    }
+    window.history.pushState({}, '', '/review')
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Revit Elements' }))
+
+    await waitFor(() => expect(postMessage).toHaveBeenCalled())
+    expect(postMessage.mock.calls[0][0].payload.action_plan_path).toBe(
+      'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+    )
+  })
+
+  it('enables drawing after saving review decisions and posts the reviewed normalized shell plan', async () => {
+    mockReviewSaveFetch()
+    seedStoredRoom()
+    seedReviewableClassificationArtifact()
+    const postMessage = vi.fn()
+    ;(window as unknown as { chrome: { webview: { postMessage: typeof postMessage } } }).chrome = {
+      webview: { postMessage },
+    }
+    window.history.pushState({}, '', '/review')
+    render(<App />)
+
+    const drawButton = await screen.findByRole('button', { name: 'Create Revit Elements' })
+    expect(drawButton).toBeDisabled()
+
+    fireEvent.click(await screen.findByLabelText('Confirm Wall 01'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Review Decisions' }))
+
+    await waitFor(() => expect(screen.getByText(/Reviewed draw plan ready:/)).toBeInTheDocument())
+    await waitFor(() => expect(drawButton).toBeEnabled())
+
+    fireEvent.click(drawButton)
+
+    await waitFor(() => expect(postMessage).toHaveBeenCalled())
+    expect(postMessage.mock.calls[0][0]).toMatchObject({
+      schema_version: '1.0',
+      type: 'draw_action_plan',
+      job_id: 'job-101',
+      payload: {
+        action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      },
+    })
   })
 
   it('assigns a local XYZ file on the import screen without creating a job', async () => {

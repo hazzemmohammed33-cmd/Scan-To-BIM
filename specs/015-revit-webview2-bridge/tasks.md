@@ -135,23 +135,23 @@ request prevention.
 ### Tests for User Story 3
 
 - [ ] T046 [P] [US3] Write shared-executor regression tests for identity, preflight, duplicate ledger, rollback, optional deferral, metadata, and result writing in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/RevitActionPlanExecutionServiceTests.cs`
-- [ ] T047 [P] [US3] Write single-slot queue tests for enqueue, duplicate rejection, consume, completion, and cancellation in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/DrawActionPlanRequestQueueTests.cs`
+- [X] T047 [P] [US3] Write single-slot queue tests for enqueue, duplicate rejection, consume, completion, and cancellation in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/DrawActionPlanRequestQueueTests.cs`
 - [ ] T048 [P] [US3] Write host-router tests for exact origin, strict schema/type, canonical job-root path, malformed JSON, and unknown messages in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/StudioHostMessageRouterTests.cs`
 - [ ] T049 [P] [US3] Write external-event tests for active-document mismatch, changed exact bytes, unresolved approvals, invalid coordinates, and pre-transaction rejection in `ScanToBIM-Studio/src/ScanToBIMStudio.Tests/DrawActionPlanExternalEventHandlerTests.cs`
-- [ ] T050 [P] [US3] Add browser-bridge tests proving only `draw_action_plan` is posted and host notifications update Draw/result state in `ScanToBim.Studio.Ui/src/bridge/revitHostBridge.test.ts`
+- [X] T050 [P] [US3] Add browser-bridge tests proving only `draw_action_plan` is posted and host notifications update Draw/result state in `ScanToBim.Studio.Ui/src/bridge/revitHostBridge.test.ts`
 
 ### Implementation for User Story 3
 
 - [ ] T051 [US3] Extract existing 014 validation, duplicate confirmation, transaction, rollback, optional subtransactions, metadata, ledger, and result logic into `ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitActionPlanExecutionService.cs`
-- [ ] T052 [US3] Reduce the legacy create command to session loading/confirmation plus the shared executor call in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`
-- [ ] T053 [P] [US3] Define strict draw request/response envelopes and host notification DTOs in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/StudioHostMessages.cs`
-- [ ] T054 [P] [US3] Implement the thread-safe capacity-one request lifecycle and exact-byte snapshot in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/DrawActionPlanRequestQueue.cs`
-- [ ] T055 [US3] Implement origin, schema, message-type, canonical path, jobs-root, and request-state validation without Revit modification in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/StudioHostMessageRouter.cs`
-- [ ] T056 [US3] Implement active-document and exact-plan revalidation plus shared-executor invocation in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/DrawActionPlanExternalEventHandler.cs`
-- [ ] T057 [US3] Create and dispose the `ExternalEvent`, connect the router/queue/window manager, and invalidate sessions on document activation/change in `ScanToBIM-Studio/src/ScanToBIMStudio/App.cs`
-- [ ] T058 [US3] Connect `WebMessageReceived`, `ExternalEvent.Raise`, and host-to-web notifications while keeping document modification out of WPF callbacks in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml.cs`
-- [ ] T059 [P] [US3] Implement WebView2 detection, one `draw_action_plan` sender, and typed host notification listeners in `ScanToBim.Studio.Ui/src/bridge/revitHostBridge.ts`
-- [ ] T060 [US3] Gate Draw on reviewed identity/document eligibility and display queued, executing, rejected, succeeded, and failed states in `ScanToBim.Studio.Ui/src/pages/StudioPages.tsx`
+- [X] T052 [US3] Reduce the legacy create command to session loading/confirmation plus the shared executor call in `ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs`
+- [X] T053 [P] [US3] Define strict draw request/response envelopes and host notification DTOs in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/StudioHostMessages.cs`
+- [X] T054 [P] [US3] Implement the thread-safe capacity-one request lifecycle and exact-byte snapshot in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/DrawActionPlanRequestQueue.cs`
+- [X] T055 [US3] Implement origin, schema, message-type, canonical path, jobs-root, and request-state validation without Revit modification in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/StudioHostMessageRouter.cs`
+- [X] T056 [US3] Implement active-document and exact-plan revalidation plus shared-executor invocation in `ScanToBIM-Studio/src/ScanToBIMStudio/Bridge/DrawActionPlanExternalEventHandler.cs`
+- [X] T057 [US3] Create and dispose the `ExternalEvent`, connect the router/queue/window manager, and invalidate sessions on document activation/change in `ScanToBIM-Studio/src/ScanToBIMStudio/App.cs`
+- [X] T058 [US3] Connect `WebMessageReceived`, `ExternalEvent.Raise`, and host-to-web notifications while keeping document modification out of WPF callbacks in `ScanToBIM-Studio/src/ScanToBIMStudio/Views/ScanToBimStudioWindow.xaml.cs`
+- [X] T059 [P] [US3] Implement WebView2 detection, one `draw_action_plan` sender, and typed host notification listeners in `ScanToBim.Studio.Ui/src/bridge/revitHostBridge.ts`
+- [X] T060 [US3] Gate Draw on reviewed identity/document eligibility and display queued, executing, rejected, succeeded, and failed states in `ScanToBim.Studio.Ui/src/pages/StudioPages.tsx`
 - [ ] T061 [US3] Refresh and display created, skipped, deferred, failed, and result-path outcomes after host completion in `ScanToBim.Studio.Ui/src/state/StudioState.tsx`
 - [ ] T062 [US3] Validate the full US3 ExternalEvent, stale-byte, active-document-change, double-click, rollback, deferral, and execution-result scenarios from `specs/015-revit-webview2-bridge/quickstart.md`
 
@@ -229,7 +229,7 @@ local recovery path.
 branch-safety checks across all stories.
 
 - [ ] T085 [P] Add final host-message, review API, chat API, service-state, and artifact examples to `specs/015-revit-webview2-bridge/contracts/`
-- [ ] T086 Update `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` with packaged WebView2 hosting, service ownership, API artifact orchestration, reviewed-plan/chat boundaries, document binding, and ExternalEvent execution
+- [X] T086 Update `plans/Scan-to-BIM_Pipeline_â€”_Master_Architecture.md` with packaged WebView2 hosting, service ownership, API artifact orchestration, reviewed-plan/chat boundaries, document binding, and ExternalEvent execution
 - [ ] T087 Reconcile host/API/sidecar defaults and precedence across `ScanToBIM-Studio/src/ScanToBIMStudio/StudioHostSettings.json`, `PointCloudPipeline.Api/appsettings.json`, `ml/ollama_revit_sidecar.py`, and `specs/015-revit-webview2-bridge/contracts/local-service-supervision-contract.md`
 - [ ] T088 Run React lint/tests/build from `ScanToBim.Studio.Ui/package.json` and record final results in `specs/015-revit-webview2-bridge/quickstart.md`
 - [ ] T089 Run the complete Python contract/regression suite under `tests/ml/` and record final results in `specs/015-revit-webview2-bridge/quickstart.md`

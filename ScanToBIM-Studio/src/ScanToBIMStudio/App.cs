@@ -1,6 +1,9 @@
-﻿using System.Reflection;
+using System;
+using System.Reflection;
 using System.Windows.Interop;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
+using ScanToBIMStudio.Bridge;
 using ScanToBIMStudio.Services;
 using ScanToBIMStudio.Views;
 
@@ -9,13 +12,32 @@ namespace ScanToBIMStudio;
 public sealed class App : IExternalApplication
 {
     private static readonly StudioWindowManager StudioWindows = new();
+    private static readonly DrawActionPlanRequestQueue DrawQueue = new();
+    private static DrawActionPlanExternalEventHandler? DrawHandler;
+    private static ExternalEvent? DrawExternalEvent;
+    private static int? ActiveDocumentRuntimeId;
 
     public static void OpenStudioWindow(UIApplication application)
     {
+        BindActiveDocument(application);
+        if (DrawExternalEvent == null)
+        {
+            throw new InvalidOperationException("The Revit draw bridge is not initialized.");
+        }
+
         StudioWindows.ShowOrFocus(
             () =>
             {
-                var window = new ScanToBimStudioWindow();
+                StudioHostSettings settings = StudioHostSettings.Load();
+                var router = new StudioHostMessageRouter(
+                    settings,
+                    DrawQueue,
+                    DrawExternalEvent,
+                    () => ActiveDocumentRuntimeId);
+                var window = new ScanToBimStudioWindow(
+                    settings,
+                    router,
+                    DrawHandler);
                 var helper = new WindowInteropHelper(window);
                 helper.Owner = application.MainWindowHandle;
                 return window;
@@ -26,6 +48,10 @@ public sealed class App : IExternalApplication
     {
         try
         {
+            DrawHandler = new DrawActionPlanExternalEventHandler(DrawQueue);
+            DrawExternalEvent = ExternalEvent.Create(DrawHandler);
+            application.ViewActivated += OnViewActivated;
+
             const string tabName = "ScanToBIM Studio";
             try
             {
@@ -80,7 +106,24 @@ public sealed class App : IExternalApplication
 
     public Result OnShutdown(UIControlledApplication application)
     {
+        application.ViewActivated -= OnViewActivated;
         StudioWindows.Close();
+        DrawQueue.Clear();
+        DrawExternalEvent?.Dispose();
+        DrawExternalEvent = null;
+        DrawHandler = null;
         return Result.Succeeded;
+    }
+
+    private static void OnViewActivated(object? sender, ViewActivatedEventArgs e)
+    {
+        ActiveDocumentRuntimeId = e.CurrentActiveView?.Document?.GetHashCode();
+        DrawQueue.Clear();
+    }
+
+    private static void BindActiveDocument(UIApplication application)
+    {
+        ActiveDocumentRuntimeId =
+            application.ActiveUIDocument?.Document?.GetHashCode();
     }
 }

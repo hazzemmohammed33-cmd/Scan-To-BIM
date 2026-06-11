@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using ScanToBIMStudio.Bridge;
 using ScanToBIMStudio.Services;
 
 namespace ScanToBIMStudio.Views
@@ -20,6 +21,8 @@ namespace ScanToBIMStudio.Views
         private readonly StudioHostSettings _settings;
         private readonly StudioUiLocator _locator;
         private readonly LocalServiceSupervisor _serviceSupervisor;
+        private readonly StudioHostMessageRouter? _hostMessageRouter;
+        private readonly DrawActionPlanExternalEventHandler? _drawHandler;
         private Task? _initializationTask;
         private bool _initializationStarted;
         private int _initializationAttemptCount;
@@ -36,13 +39,36 @@ namespace ScanToBIMStudio.Views
         }
 
         public ScanToBimStudioWindow(StudioHostSettings settings)
+            : this(settings, null, null)
+        {
+        }
+
+        public ScanToBimStudioWindow(
+            StudioHostSettings settings,
+            StudioHostMessageRouter? hostMessageRouter,
+            DrawActionPlanExternalEventHandler? drawHandler)
         {
             _settings = settings;
             _locator = new StudioUiLocator(settings);
             _serviceSupervisor = new LocalServiceSupervisor(settings);
+            _hostMessageRouter = hostMessageRouter;
+            _drawHandler = drawHandler;
             InitializeComponent();
             Loaded += OnLoaded;
-            Closed += (_, _) => _serviceSupervisor.StopOwnedProcesses();
+            if (_drawHandler != null)
+            {
+                _drawHandler.NotificationReady += OnDrawNotificationReady;
+            }
+
+            Closed += (_, _) =>
+            {
+                if (_drawHandler != null)
+                {
+                    _drawHandler.NotificationReady -= OnDrawNotificationReady;
+                }
+
+                _serviceSupervisor.StopOwnedProcesses();
+            };
         }
 
         void IStudioWindow.Show() => Show();
@@ -272,6 +298,19 @@ namespace ScanToBIMStudio.Views
         private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
         {
             TraceStartup("WebView2 message: " + args.WebMessageAsJson);
+            if (_hostMessageRouter == null)
+            {
+                _ = PostHostNotificationAsync(HostNotifications.DrawState(
+                    string.Empty,
+                    "rejected",
+                    "bridge_unavailable",
+                    "The Revit draw bridge is unavailable."));
+                return;
+            }
+
+            HostNotification notification =
+                _hostMessageRouter.Route(args.WebMessageAsJson, args.Source);
+            _ = PostHostNotificationAsync(notification);
         }
 
         private async Task<bool> IsDocumentAppearsBlankAsync()
@@ -405,6 +444,28 @@ private async Task PublishServiceStateAsync()
                     services = BuildServicePayload(services)
                 }
             };
+            string json = JsonSerializer.Serialize(notification);
+            string script =
+                "window.dispatchEvent(new CustomEvent('scanToBimHostNotification', { detail: " +
+                json +
+                " }));";
+            await StudioWebView.CoreWebView2.ExecuteScriptAsync(script);
+        }
+
+        private async void OnDrawNotificationReady(HostNotification notification)
+        {
+            await Dispatcher.InvokeAsync(
+                () => { _ = PostHostNotificationAsync(notification); },
+                DispatcherPriority.Background);
+        }
+
+        private async Task PostHostNotificationAsync(HostNotification notification)
+        {
+            if (StudioWebView.CoreWebView2 == null)
+            {
+                return;
+            }
+
             string json = JsonSerializer.Serialize(notification);
             string script =
                 "window.dispatchEvent(new CustomEvent('scanToBimHostNotification', { detail: " +

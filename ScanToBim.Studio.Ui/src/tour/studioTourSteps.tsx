@@ -174,7 +174,7 @@ export function createStudioTourSteps(): StudioTourStep[] {
     {
       selector: '[data-tour="save-review"]',
       route: 'review',
-      content: 'Save Review Decisions writes the reviewed action plan required before drawing.',
+      content: 'Save Review Decisions writes the reviewed normalized shell plan required before drawing.',
       position: 'bottom',
       stepInteraction: true,
     },

@@ -480,6 +480,12 @@ namespace ScanToBIMStudio.ScanToBim
 
         [JsonPropertyName("element_consolidation_overlap_m")]
         public double ElementConsolidationOverlapM { get; set; }
+
+        [JsonPropertyName("relationship_face_snap_m")]
+        public double RelationshipFaceSnapM { get; set; }
+
+        [JsonPropertyName("relationship_min_overlap_m")]
+        public double RelationshipMinOverlapM { get; set; }
     }
 
     public sealed class DominantSurfacePair

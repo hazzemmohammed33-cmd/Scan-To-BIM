@@ -113,6 +113,19 @@ when those files exist beside the integrated run:
 `revit_execution_preview.json`, and `revit_execution_result.json`. The Studio
 inspector may summarize the execution preview, but it does not generate,
 rewrite, approve, or execute an action plan.
+Saving Review BIM decisions calls the authenticated review-confirm endpoint,
+which writes `*_ai_revit_action_plan_reviewed.json`,
+`*_ai_revit_review_reviewed.json`,
+`*_normalized_room_shell_plan_reviewed.json`, and
+`*_revit_execution_preview_reviewed.json` under the job output directory.
+Approved actions that were previously review-only are hydrated from their
+candidate metadata and promoted to creatable Revit actions before unresolved
+review counts are computed. `draw_eligible` is true when the latest reviewed
+AI action plan contains at least one concrete `create_*` action, the reviewed
+normalized room-shell plan exists, and the reviewed execution preview exists.
+Remaining non-executable `review` actions stay visible for operator follow-up
+but do not keep the Draw button disabled; the native executor creates from the
+reviewed normalized room-shell plan.
 When normalized room-shell preview preparation encounters missing project
 coordinates with local demo placement disabled, `revit_execution_preview.json`
 is still written. Executable normalized actions are reported as
@@ -197,9 +210,9 @@ IFC export is now published by the backend, not mocked in the Studio export
 screen. After a room finishes backend processing, the UI stores the backend job
 id and downloads `building.ifc` through
 `/v1/jobs/{id}/artifacts/building.ifc/content`. The WPF shell still hosts the
-React Studio surface. Native creation is intentionally not implemented in the
-WebView UI; users execute validated plans through the separate Revit add-in
-ribbon commands described below.
+React Studio surface. Native creation from the Studio Review BIM button is
+implemented only through the Revit WebView2 host bridge described below; the
+browser UI never modifies a Revit document directly.
 
 The backend also publishes `ai_revit_review.json` for local AI/Revit add-in
 handoff. This artifact is intentionally different from `bim_handoff.json`: it is
@@ -288,6 +301,17 @@ surface, the observed width and centerline remain evidence while an unobserved
 depth defaults to `0.30 m`, requires explicit approval, and shifts the beam
 location line upward by half that depth. An observed width that rounds to a
 non-positive dimension remains review-only.
+After the four normalized shell walls and structural actions are built, a
+deterministic relationship cleanup pass uses only the normalized shell walls as
+face targets. Wall endpoints extend to adjacent wall outer faces for execution
+geometry. Corner columns snap their footprint bounds to two perpendicular
+room-facing wall faces when both targets are unambiguous. Beams snap their
+centerline endpoints to the outer faces of two perpendicular shell walls when
+both endpoint relationships are unambiguous. Ambiguous or incomplete
+relationships do not block the room shell; they remain unchanged and are emitted
+as review-only diagnostics. The pass records optional
+`relationship_adjustment` provenance with the rule, target faces, and original
+geometry.
 
 Before preview or creation, compatible overlapping actions are consolidated
 into one canonical action. Category, target type, level, room, host, and
@@ -302,10 +326,16 @@ authoritative point-cloud metadata. Origin/orientation/scale metadata and
 explicit matrices normalize to one finite, invertible, row-major 4x4 matrix
 stored in project context and the normalized artifact. Preview and Revit
 projection use the same matrix before unit conversion. A configured identity
-matrix reports `identity`; missing metadata blocks non-demo execution. TXT
-inputs under the S3DIS `*_Aligned_Version/Area_*` layout declare their existing
-XYZ values as the authoritative shared Area frame, so identity preserves
-multi-room relative placement instead of resetting rooms to a local origin.
+matrix reports `identity`; missing metadata blocks non-demo execution. Project
+context loading accepts `local_to_project` as `"identity"`, a flat 16-value
+matrix, or a nested 4x4 JSON matrix, and relative context paths are resolved
+from the active working directory or repository ancestors. During topology
+normalization, a configured project-context transform overrides stale upstream
+`missing` coordinate placeholders so API-produced Revit artifacts do not block
+execution after a valid context is supplied. TXT inputs under the S3DIS
+`*_Aligned_Version/Area_*` layout declare their existing XYZ values as the
+authoritative shared Area frame, so identity preserves multi-room relative
+placement instead of resetting rooms to a local origin.
 
 The Revit add-in workspace at
 `D:\ITI\PCO project\PointCloudPipeline\ScanToBIM-Studio` provides native Load,
@@ -338,17 +368,38 @@ approved origin, and stops only processes it owns on shutdown. The web UI
 handles point-cloud upload/drop, progress, preview, review, AI-unavailable
 warning, fallback processing, and confirmation. It never
 receives direct Revit document-modification authority: Draw is a controlled
-host message that WPF must route through `ExternalEvent`, revalidate against the
-current document and exact reviewed action-plan bytes, and execute only through
-the current validated 014 Revit API executor. Arbitrary browser geometry editing
-remains out of scope.
+host message. The web client posts only the v1 `draw_action_plan` envelope with
+`schema_version`, `request_id`, `job_id`, and
+`payload.action_plan_path` pointing at the latest
+`*_normalized_room_shell_plan_reviewed.json`. The reviewed AI action plan
+remains the user-visible decision artifact and source input for topology
+normalization, but the native WebView draw source is the reviewed normalized
+room-shell plan. WPF accepts that message only from the configured packaged or
+developer Studio origin, rejects reviewed AI action-plan and unreviewed paths,
+requires the reviewed normalized shell file to stay inside the jobs root,
+requires it to be the newest reviewed normalized shell file in its output
+folder, queues one draw request at a time, and raises `ExternalEvent`.
+The `ExternalEvent` handler revalidates the active document, exact reviewed
+bytes, schema, unresolved approvals, coordinate/preflight gates, and duplicate
+ledger before executing through the shared native action-plan executor. WebView
+draw requests skip the modal confirmation dialog and return rejection/failure
+text through host notifications instead of native popups; ribbon execution may
+still ask for explicit confirmation. Host notifications report queued,
+executing, succeeded, rejected, or failed draw state back to the web UI,
+including the execution-result path after success. Arbitrary browser geometry
+editing remains out of scope.
 
 The add-in computes a SHA-256 identity from the exact saved action-plan bytes
 plus canonical approval states for normalized plans,
 binds loaded state to the active document, verifies that the file has not
-changed, and resolves all required Revit levels and types. If the execution
-identity already exists in the active document, the user may cancel or
-explicitly confirm drawing another copy. After explicit confirmation and
+changed, and resolves all required Revit levels and types. WebView draw
+requests temporarily target every level-bound create/place action to the
+lowest available Revit level before preflight and transaction execution so
+reviewed plans that still say `Level 1` do not fail in projects whose lowest
+level has a different name. If the execution identity already exists in the
+active document, the ribbon user may cancel or explicitly confirm drawing
+another copy; WebView requests reject duplicate identities without showing a
+native dialog. After explicit confirmation for ribbon runs and
 immediately before transaction start, it recomputes the SHA-256 identity from
 the current exact file bytes, approval states, consolidation provenance, and
 the same transform identity used at load time; it rejects a mismatch with the loaded identity, and
@@ -368,7 +419,7 @@ required shell work remains eligible to commit.
 The v1 action-plan aliases `Basic Wall`, `Generic Floor`, and
 `Generic Ceiling` resolve explicitly to the active document's default
 compatible category type. Other type names require an exact project match,
-and levels never use a fallback.
+and ribbon-created levels never use a fallback.
 Legacy created elements store authoritative structured audit data in Revit
 Extensible Storage schema `efc17d67-574d-4a1d-96fe-5262c9088edc`. Normalized
 schema `1.0` room-shell elements use `ScanToBimElementAuditV3`, schema

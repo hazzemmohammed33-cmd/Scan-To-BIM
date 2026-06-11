@@ -28,6 +28,12 @@ function artifactJobId(artifact: PipelineArtifact) {
   return artifact.id.endsWith(suffix) ? artifact.id.slice(0, -suffix.length) : null
 }
 
+const reviewedDrawPlanSuffix = '_normalized_room_shell_plan_reviewed.json'
+
+export function isReviewedRevitDrawPlanPath(path: string | undefined | null) {
+  return Boolean(path?.trim().toLowerCase().endsWith(reviewedDrawPlanSuffix))
+}
+
 function parseCsvLine(line: string) {
   const values: string[] = []
   let current = ''
@@ -909,7 +915,7 @@ export function useProcessingViewModel() {
 
 export function useReviewViewModel() {
   const { roomId: paramRoomId } = useParams()
-  const { rooms, artifactsByRoom, reviewedPlansByRoom, processingDirectivesByRoom, saveReviewDecisions, addActivity } = useStudioState()
+  const { rooms, artifactsByRoom, reviewedPlansByRoom, processingDirectivesByRoom, backendJobIdsByRoom, saveReviewDecisions, addActivity } = useStudioState()
   const navigate = useNavigate()
   const hasRooms = rooms.length > 0
   // Use roomId from params if provided, otherwise fall back to auto-selection
@@ -941,6 +947,14 @@ export function useReviewViewModel() {
     ? parseClassificationReviewItems(classificationCsv, classificationReviewConfidenceThreshold, directives.excludedElements)
     : []
   const filteredCloud = filterPointCloudByExcludedSegments(pointCloud.cloud, excludedSegmentIndexes)
+  const reviewedPlan = reviewedPlansByRoom[roomId ?? '']
+  const reviewedDrawPlanArtifactPath = artifactsByRoom[roomId ?? '']?.find((artifact) =>
+    artifact.kind === 'normalized_room_shell_plan_reviewed.json' &&
+    isReviewedRevitDrawPlanPath(artifact.path),
+  )?.path
+  const reviewedDrawPlanPath = isReviewedRevitDrawPlanPath(reviewedPlan?.reviewed_normalized_room_shell_plan_path)
+    ? reviewedPlan.reviewed_normalized_room_shell_plan_path
+    : reviewedDrawPlanArtifactPath
 
   const recordManualClassification = (segmentIndex: number, label: string) => {
     addActivity(`Segment ${segmentIndex} manually re-classified as ${label}`, 'success')
@@ -952,8 +966,11 @@ export function useReviewViewModel() {
     colorLegend,
     reviewItems,
     reviewThreshold: classificationReviewConfidenceThreshold,
-    reviewedPlan: reviewedPlansByRoom[roomId],
+    reviewedPlan,
+    reviewedDrawPlanPath: reviewedDrawPlanPath ?? '',
+    backendJobId: backendJobIdsByRoom[roomId ?? ''] ?? '',
     saveReviewDecisions,
+    addActivity,
     recordManualClassification,
     ...pointCloud,
     cloud: filteredCloud,

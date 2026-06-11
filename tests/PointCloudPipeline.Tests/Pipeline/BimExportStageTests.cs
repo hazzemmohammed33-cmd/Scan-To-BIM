@@ -106,9 +106,35 @@ public sealed class BimExportStageTests
             Assert.Contains("\"rule_status\": \"strong_wall_candidate\"", aiReview);
             Assert.Contains("\"kind\": \"wall_centerline_from_box\"", aiReview);
             Assert.Contains("\"needs_user_confirmation\"", aiReview);
-            Assert.Contains("\"status\": \"missing\"", aiReview);
+            Assert.Contains("\"status\": \"identity\"", aiReview);
+            Assert.DoesNotContain("\"status\": \"missing\"", aiReview);
             Assert.Contains("\"local_to_project\": [", aiReview);
             Assert.Contains("\"matrix_identity\":", aiReview);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RevitProjectContext_LoadsNestedLocalToProjectMatrix()
+    {
+        string outputDirectory = CreateTempDirectory();
+        string contextPath = WriteProjectContext(
+            outputDirectory,
+            wallType: "Interior Partition",
+            wallCreate: true,
+            wallThickness: 0.15f);
+        try
+        {
+            RevitProjectContext context = RevitProjectContext.LoadOrDefault(
+                contextPath,
+                "fallback");
+
+            Assert.True(context.Coordinates.TryGetLocalToProjectMatrix(out double[] matrix));
+            Assert.Equal(16, matrix.Length);
+            Assert.Equal(RevitCoordinateContext.IdentityMatrix(), matrix);
         }
         finally
         {
@@ -240,6 +266,13 @@ public sealed class BimExportStageTests
             Assert.Equal(
                 "Context Test",
                 root.GetProperty("project_context").GetProperty("project_name").GetString());
+            JsonElement coordinates = root.GetProperty("coordinate_status");
+            Assert.Equal("identity", coordinates.GetProperty("status").GetString());
+            Assert.Equal(16, coordinates.GetProperty("local_to_project").GetArrayLength());
+            Assert.False(
+                coordinates
+                    .GetProperty("allow_local_placement_for_demo")
+                    .GetBoolean());
         }
         finally
         {
@@ -447,9 +480,9 @@ public sealed class BimExportStageTests
               },
               "coordinates": {
                 "coordinate_system": "local_survey_origin",
-                "local_to_project": "identity",
-                "source": "project_transform_pending",
-                "allow_local_placement_for_demo": true
+                "local_to_project": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+                "source": "configured",
+                "allow_local_placement_for_demo": false
               }
             }
             """);

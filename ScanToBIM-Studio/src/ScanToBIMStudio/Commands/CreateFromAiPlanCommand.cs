@@ -34,15 +34,42 @@ namespace ScanToBIMStudio.Commands
             ElementSet elements)
         {
             Document? document = commandData.Application.ActiveUIDocument?.Document;
+            if (document == null)
+            {
+                TaskDialog.Show("Scan to BIM", "Open a Revit document first.");
+                return Result.Cancelled;
+            }
+
+            return new RevitActionPlanExecutionService()
+                .ExecuteLoadedSession(document, ref message);
+        }
+
+        internal static Result ExecuteLoadedSession(
+            Document document,
+            ref string message)
+        {
+            return ExecuteLoadedSession(
+                document,
+                ref message,
+                new RevitActionPlanExecutionOptions());
+        }
+
+        internal static Result ExecuteLoadedSession(
+            Document document,
+            ref string message,
+            RevitActionPlanExecutionOptions options)
+        {
             AiRevitActionPlan? plan = ScanToBimSession.ActionPlan;
             string? planPath = ScanToBimSession.ActionPlanPath;
             string? executionIdentity = ScanToBimSession.ExecutionIdentity;
-            if (document == null ||
-                plan == null ||
+            if (plan == null ||
                 string.IsNullOrWhiteSpace(planPath) ||
                 string.IsNullOrWhiteSpace(executionIdentity))
             {
-                TaskDialog.Show("Scan to BIM", "Load and validate an action plan first.");
+                ShowDialog(
+                    options,
+                    "Scan to BIM",
+                    "Load and validate an action plan first.");
                 return Result.Cancelled;
             }
             string sourcePlanPath = planPath!;
@@ -53,7 +80,8 @@ namespace ScanToBIMStudio.Commands
             if (ScanToBimSession.DocumentRuntimeId != document.GetHashCode())
             {
                 ScanToBimSession.Clear();
-                TaskDialog.Show(
+                ShowDialog(
+                    options,
                     "Scan to BIM",
                     "The active document changed. Load the action plan again.");
                 return Result.Cancelled;
@@ -65,17 +93,34 @@ namespace ScanToBIMStudio.Commands
                     : ActionPlanExecutionIdentity.ComputeFile(sourcePlanPath) != loadedIdentity))
             {
                 ScanToBimSession.Clear();
-                TaskDialog.Show(
+                ShowDialog(
+                    options,
                     "Scan to BIM",
                     "The loaded action-plan file changed. Load and validate it again.");
                 return Result.Cancelled;
+            }
+
+            if (options.UseLowestAvailableLevel)
+            {
+                try
+                {
+                    RevitActionPlanExecutionService.ApplyLowestAvailableLevel(
+                        document,
+                        plan);
+                }
+                catch (Exception ex)
+                {
+                    message = ex.Message;
+                    ShowDialog(options, "Scan to BIM", message);
+                    return Result.Cancelled;
+                }
             }
 
             ActionPlanValidationResult validation = new RevitActionPlanValidator().Validate(plan);
             if (!validation.IsValid)
             {
                 message = string.Join(Environment.NewLine, validation.Errors);
-                TaskDialog.Show("Scan to BIM", message);
+                ShowDialog(options, "Scan to BIM", message);
                 return Result.Cancelled;
             }
 
@@ -96,7 +141,8 @@ namespace ScanToBIMStudio.Commands
                 }
                 if (approvedSnapshot == null || approvedSnapshot.RoomBlocked)
                 {
-                    TaskDialog.Show(
+                    ShowDialog(
+                        options,
                         "Scan to BIM",
                         "The reviewed room shell is incomplete. Load and review it again.");
                     return Result.Cancelled;
@@ -110,6 +156,12 @@ namespace ScanToBIMStudio.Commands
             bool redrawApproved = false;
             if (ledger.HasSuccessfulExecution(document, loadedIdentity))
             {
+                if (!options.ShowDialogs)
+                {
+                    message =
+                        "This action plan has already been created in the active document.";
+                    return Result.Cancelled;
+                }
                 TaskDialogResult redraw = TaskDialog.Show(
                     "Redraw Scan to BIM Elements",
                     "This action plan has already been created in the active document.\n\n" +
@@ -127,26 +179,32 @@ namespace ScanToBIMStudio.Commands
             if (preflightErrors.Count > 0)
             {
                 message = string.Join(Environment.NewLine, preflightErrors);
-                TaskDialog.Show("Scan to BIM", "Creation preflight failed:\n" + message);
+                ShowDialog(
+                    options,
+                    "Scan to BIM",
+                    "Creation preflight failed:\n" + message);
                 return Result.Cancelled;
             }
 
-            RevitPlanPreview preview = new RevitPlanPreviewService().Build(plan);
-            TaskDialogResult confirmation = TaskDialog.Show(
-                "Confirm Scan to BIM Creation",
-                preview.ToDisplayText(plan.MessageToUser) +
-                "\n\nCreate all listed native elements in one atomic transaction?",
-                TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
-            if (confirmation != TaskDialogResult.Yes)
+            if (options.RequireUserConfirmation)
             {
-                return Result.Cancelled;
+                RevitPlanPreview preview = new RevitPlanPreviewService().Build(plan);
+                TaskDialogResult confirmation = TaskDialog.Show(
+                    "Confirm Scan to BIM Creation",
+                    preview.ToDisplayText(plan.MessageToUser) +
+                    "\n\nCreate all listed native elements in one atomic transaction?",
+                    TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No);
+                if (confirmation != TaskDialogResult.Yes)
+                {
+                    return Result.Cancelled;
+                }
             }
 
             var result = new RevitExecutionResult
             {
                 SourceActionPlan = sourcePlanPath,
                 ExecutionIdentity = loadedIdentity,
-                ConfirmedByUser = true,
+                ConfirmedByUser = options.RequireUserConfirmation,
                 RoomId = plan.RoomId,
                 ShellStatus = approvedSnapshot?.ShellStatus,
                 ApprovedActions = approvedSnapshot?.ApprovedActionIds.ToList() ??
@@ -167,7 +225,8 @@ namespace ScanToBIMStudio.Commands
                 if (!File.Exists(sourcePlanPath))
                 {
                     ScanToBimSession.Clear();
-                    TaskDialog.Show(
+                    ShowDialog(
+                        options,
                         "Scan to BIM",
                         "The loaded action-plan file no longer exists. Load it again.");
                     return Result.Cancelled;
@@ -182,7 +241,8 @@ namespace ScanToBIMStudio.Commands
                 if (!string.Equals(currentIdentity, loadedIdentity, StringComparison.Ordinal))
                 {
                     ScanToBimSession.Clear();
-                    TaskDialog.Show(
+                    ShowDialog(
+                        options,
                         "Scan to BIM",
                         "The action-plan file changed while confirmation was open. " +
                         "Load and validate it again.");
@@ -191,6 +251,12 @@ namespace ScanToBIMStudio.Commands
                 if (ledger.HasSuccessfulExecution(document, loadedIdentity) &&
                     !redrawApproved)
                 {
+                    if (!options.ShowDialogs)
+                    {
+                        message =
+                            "This action plan was executed before this request completed.";
+                        return Result.Cancelled;
+                    }
                     TaskDialogResult redraw = TaskDialog.Show(
                         "Redraw Scan to BIM Elements",
                         "This action plan was executed while confirmation was open.\n\n" +
@@ -253,7 +319,8 @@ namespace ScanToBIMStudio.Commands
                 {
                     string resultPath =
                         RevitExecutionResultWriter.Write(sourcePlanPath, result);
-                    TaskDialog.Show(
+                    ShowDialog(
+                        options,
                         "Scan to BIM",
                         $"Created {result.CreatedElements.Count} elements.\nResult: {resultPath}");
                 }
@@ -262,7 +329,7 @@ namespace ScanToBIMStudio.Commands
                     message =
                         "Elements were committed, but the execution-result JSON " +
                         "could not be written: " + writeException.Message;
-                    TaskDialog.Show("Scan to BIM", message);
+                    ShowDialog(options, "Scan to BIM", message);
                 }
                 return Result.Succeeded;
             }
@@ -304,12 +371,26 @@ namespace ScanToBIMStudio.Commands
                         "Could not write rollback result: " + writeException.Message);
                 }
                 message = ex.Message;
-                TaskDialog.Show("Scan to BIM", "Creation failed and was rolled back:\n" + ex.Message);
+                ShowDialog(
+                    options,
+                    "Scan to BIM",
+                    "Creation failed and was rolled back:\n" + ex.Message);
                 return Result.Cancelled;
             }
             finally
             {
                 transaction?.Dispose();
+            }
+        }
+
+        private static void ShowDialog(
+            RevitActionPlanExecutionOptions options,
+            string title,
+            string text)
+        {
+            if (options.ShowDialogs)
+            {
+                TaskDialog.Show(title, text);
             }
         }
 

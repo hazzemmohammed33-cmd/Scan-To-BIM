@@ -30,6 +30,8 @@ DEFAULT_TOLERANCES = {
     "beam_unobserved_depth_m": 0.30,
     "type_dimension_verify_m": 0.005,
     "element_consolidation_overlap_m": 0.02,
+    "relationship_face_snap_m": 0.40,
+    "relationship_min_overlap_m": 0.05,
 }
 
 
@@ -171,6 +173,11 @@ def build_normalized_plan(
         level=level,
         tolerances=tolerances,
     )
+    relationship_review_items = _apply_relationship_cleanup(
+        wall_actions,
+        structural_actions,
+        tolerances,
+    )
     actions = [
         surface_actions[0],
         *wall_actions,
@@ -201,6 +208,7 @@ def build_normalized_plan(
     diagnostics = [
         *opening_review_items,
         *structural_review_items,
+        *relationship_review_items,
         *_partial_partition_review_items(candidates),
     ]
     approval_count = sum(
@@ -1003,6 +1011,322 @@ def _structural_review_item(
     }
 
 
+def _relationship_review_item(
+    action: dict[str, Any],
+    kind: str,
+    reason: str,
+) -> dict[str, Any]:
+    return {
+        "action_id": f"review_relationship_{action.get('action_id', kind)}",
+        "item_kind": kind,
+        "reason": f"{kind.title()} relationship cleanup is review-only: {reason}.",
+        "source_ids": list(action.get("source_ids", [])),
+        "confidence": float(action.get("confidence", 0.0)),
+        "provenance": "relationship_cleanup",
+        "approval": {"required": False, "state": "review_only"},
+    }
+
+
+def _apply_relationship_cleanup(
+    wall_actions: list[dict[str, Any]],
+    structural_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    faces = _wall_face_references(wall_actions)
+    diagnostics: list[dict[str, Any]] = []
+    _extend_shell_walls_to_outer_faces(wall_actions, faces)
+    for action in structural_actions:
+        if action.get("action") == "create_column":
+            diagnostic = _extend_column_to_room_faces(action, faces, tolerances)
+        elif action.get("action") == "create_beam":
+            diagnostic = _extend_beam_to_outer_faces(action, faces, tolerances)
+        else:
+            diagnostic = None
+        if diagnostic is not None:
+            diagnostics.append(diagnostic)
+    return diagnostics
+
+
+def _wall_face_references(
+    wall_actions: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    interior_normals = {
+        "south": (0, 1),
+        "east": (-1, 0),
+        "north": (0, -1),
+        "west": (1, 0),
+    }
+    for action in wall_actions:
+        parameters = action.get("parameters", {})
+        host_key = str(parameters.get("host_key", ""))
+        if not host_key.startswith("wall:"):
+            continue
+        side = host_key.split(":", 1)[1]
+        if side not in interior_normals:
+            continue
+        geometry = parameters.get("geometry_for_revit", {})
+        line = geometry.get("centerline", [])
+        if len(line) != 2:
+            continue
+        thickness = float(geometry.get("thickness_m", 0.2))
+        if side in {"south", "north"}:
+            normal_axis = 1
+            span_axis = 0
+        else:
+            normal_axis = 0
+            span_axis = 1
+        normal = interior_normals[side]
+        normal_sign = normal[normal_axis]
+        center_coord = float(line[0][normal_axis])
+        span_values = [float(line[0][span_axis]), float(line[1][span_axis])]
+        result[side] = {
+            "side": side,
+            "host_key": host_key,
+            "normal_axis": normal_axis,
+            "span_axis": span_axis,
+            "interior_sign": normal_sign,
+            "center_coord": center_coord,
+            "room_face": center_coord + normal_sign * thickness / 2.0,
+            "outer_face": center_coord - normal_sign * thickness / 2.0,
+            "span_min": min(span_values),
+            "span_max": max(span_values),
+        }
+    return result
+
+
+def _extend_shell_walls_to_outer_faces(
+    wall_actions: list[dict[str, Any]],
+    faces: dict[str, dict[str, Any]],
+) -> None:
+    required = {"south", "east", "north", "west"}
+    if set(faces) != required:
+        return
+    x_west = faces["west"]["outer_face"]
+    x_east = faces["east"]["outer_face"]
+    y_south = faces["south"]["outer_face"]
+    y_north = faces["north"]["outer_face"]
+    target_lines = {
+        "south": lambda line: [[x_west, line[0][1], line[0][2]], [x_east, line[1][1], line[1][2]]],
+        "east": lambda line: [[line[0][0], y_south, line[0][2]], [line[1][0], y_north, line[1][2]]],
+        "north": lambda line: [[x_east, line[0][1], line[0][2]], [x_west, line[1][1], line[1][2]]],
+        "west": lambda line: [[line[0][0], y_north, line[0][2]], [line[1][0], y_south, line[1][2]]],
+    }
+    for action in wall_actions:
+        parameters = action.get("parameters", {})
+        side = str(parameters.get("host_key", "")).split(":", 1)[-1]
+        if side not in target_lines:
+            continue
+        geometry = parameters.get("geometry_for_revit", {})
+        line = geometry.get("centerline", [])
+        if len(line) != 2:
+            continue
+        original = json.loads(json.dumps(geometry))
+        geometry["centerline"] = target_lines[side](line)
+        parameters["relationship_adjustment"] = {
+            "rule": "wall_endpoints_to_adjacent_outer_faces",
+            "target_faces": [
+                f"wall:{'west' if side in {'south', 'north'} else 'south'}:outer_face",
+                f"wall:{'east' if side in {'south', 'north'} else 'north'}:outer_face",
+            ],
+            "original_geometry": original,
+        }
+
+
+def _extend_column_to_room_faces(
+    action: dict[str, Any],
+    faces: dict[str, dict[str, Any]],
+    tolerances: dict[str, float],
+) -> dict[str, Any] | None:
+    geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+    try:
+        bounds = _geometry_bounds(geometry)
+    except TopologyValidationError:
+        return _relationship_review_item(action, "column", "missing footprint bounds")
+    targets = [
+        face
+        for face in faces.values()
+        if _bounds_near_face(
+            bounds,
+            face,
+            face_key="room_face",
+            snap=tolerances["relationship_face_snap_m"],
+            minimum_overlap=tolerances["relationship_min_overlap_m"],
+        )
+    ]
+    if len(targets) != 2 or {item["normal_axis"] for item in targets} != {0, 1}:
+        return _relationship_review_item(
+            action,
+            "column",
+            f"expected two perpendicular room-face targets, found {len(targets)}",
+        )
+
+    original = json.loads(json.dumps(geometry))
+    minimum = list(bounds.minimum)
+    maximum = list(bounds.maximum)
+    for face in targets:
+        _snap_bounds_to_face(minimum, maximum, face, "room_face")
+    if any(maximum[index] <= minimum[index] for index in range(3)):
+        return _relationship_review_item(
+            action,
+            "column",
+            "room-face snap produced invalid column bounds",
+        )
+
+    adjusted = Bounds(tuple(minimum), tuple(maximum))
+    rounded = [
+        _round_to_step(
+            adjusted.width,
+            tolerances["structural_section_rounding_m"],
+        ),
+        _round_to_step(
+            adjusted.depth,
+            tolerances["structural_section_rounding_m"],
+        ),
+    ]
+    if any(value <= 0 for value in rounded):
+        return _relationship_review_item(
+            action,
+            "column",
+            "room-face snap produced a non-positive rounded section",
+        )
+
+    geometry["center"] = list(adjusted.center)
+    geometry["base_elevation_m"] = adjusted.minimum[2]
+    geometry["top_elevation_m"] = adjusted.maximum[2]
+    geometry["height_m"] = adjusted.height
+    geometry["footprint_bounds"] = {
+        "min": list(adjusted.minimum),
+        "max": list(adjusted.maximum),
+    }
+    geometry["estimated_section_m"] = [adjusted.width, adjusted.depth]
+    geometry["rounded_section_m"] = rounded
+    _update_structural_family_match(action, "column", rounded)
+    action["parameters"]["relationship_adjustment"] = {
+        "rule": "column_footprint_to_two_room_faces",
+        "target_faces": [
+            f"wall:{face['side']}:room_face" for face in targets
+        ],
+        "original_geometry": original,
+    }
+    return None
+
+
+def _extend_beam_to_outer_faces(
+    action: dict[str, Any],
+    faces: dict[str, dict[str, Any]],
+    tolerances: dict[str, float],
+) -> dict[str, Any] | None:
+    geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+    line = geometry.get("centerline", [])
+    if len(line) != 2:
+        return _relationship_review_item(action, "beam", "missing centerline")
+    horizontal_x = abs(line[1][0] - line[0][0]) >= abs(line[1][1] - line[0][1])
+    axis = 0 if horizontal_x else 1
+    side_names = ("west", "east") if axis == 0 else ("south", "north")
+    available = [faces[name] for name in side_names if name in faces]
+    targets = [
+        face
+        for face in available
+        if _beam_near_face(
+            line,
+            axis,
+            face,
+            tolerances["relationship_face_snap_m"],
+        )
+    ]
+    if len(targets) != 2:
+        return _relationship_review_item(
+            action,
+            "beam",
+            f"expected two perpendicular outer-face targets, found {len(targets)}",
+        )
+
+    original = json.loads(json.dumps(geometry))
+    lower_target = min(float(face["outer_face"]) for face in targets)
+    upper_target = max(float(face["outer_face"]) for face in targets)
+    adjusted_line = json.loads(json.dumps(line))
+    if float(adjusted_line[0][axis]) <= float(adjusted_line[1][axis]):
+        adjusted_line[0][axis] = lower_target
+        adjusted_line[1][axis] = upper_target
+    else:
+        adjusted_line[0][axis] = upper_target
+        adjusted_line[1][axis] = lower_target
+    geometry["centerline"] = adjusted_line
+    geometry["length_m"] = abs(upper_target - lower_target)
+    action["parameters"]["relationship_adjustment"] = {
+        "rule": "beam_centerline_to_two_outer_faces",
+        "target_faces": [
+            f"wall:{face['side']}:outer_face" for face in targets
+        ],
+        "original_geometry": original,
+    }
+    return None
+
+
+def _bounds_near_face(
+    bounds: Bounds,
+    face: dict[str, Any],
+    *,
+    face_key: str,
+    snap: float,
+    minimum_overlap: float,
+) -> bool:
+    axis = int(face["normal_axis"])
+    span_axis = int(face["span_axis"])
+    coord = float(face[face_key])
+    edge = bounds.minimum[axis] if face["interior_sign"] > 0 else bounds.maximum[axis]
+    overlap = min(bounds.maximum[span_axis], face["span_max"]) - max(
+        bounds.minimum[span_axis],
+        face["span_min"],
+    )
+    return abs(edge - coord) <= snap and overlap >= minimum_overlap
+
+
+def _snap_bounds_to_face(
+    minimum: list[float],
+    maximum: list[float],
+    face: dict[str, Any],
+    face_key: str,
+) -> None:
+    axis = int(face["normal_axis"])
+    coord = float(face[face_key])
+    if face["interior_sign"] > 0:
+        minimum[axis] = coord
+    else:
+        maximum[axis] = coord
+
+
+def _beam_near_face(
+    line: list[list[float]],
+    axis: int,
+    face: dict[str, Any],
+    snap: float,
+) -> bool:
+    coords = [float(point[axis]) for point in line]
+    coord = float(face["outer_face"])
+    return min(abs(value - coord) for value in coords) <= snap
+
+
+def _update_structural_family_match(
+    action: dict[str, Any],
+    kind: str,
+    rounded: list[float],
+) -> None:
+    match = action.get("parameters", {}).get("family_match", {})
+    if not isinstance(match, dict):
+        return
+    match["estimated_dimensions_m"] = action["parameters"]["geometry_for_revit"][
+        "estimated_section_m"
+    ]
+    match["rounded_target_dimensions_m"] = rounded
+    match["generated_type_name"] = _generated_type_name(
+        kind,
+        rounded[0],
+        rounded[1],
+    )
+
+
 def _group_column_candidates(
     candidates: list[dict[str, Any]],
     maximum_distance: float,
@@ -1393,18 +1717,19 @@ def _canonical_coordinate_status(
         review_handoff.get("coordinate_status"),
         (project_context or {}).get("coordinates"),
     ]
-    source = next((item for item in candidates if isinstance(item, dict)), {})
-    matrix = source.get("local_to_project")
-    if matrix == "identity":
+    sources = [item for item in candidates if isinstance(item, dict)]
+    source = max(sources, key=_coordinate_source_score, default={})
+    matrix = _coerce_transform_matrix(source.get("local_to_project"))
+    if matrix is None:
         matrix = _identity_matrix()
-    if not isinstance(matrix, list):
-        matrix = _identity_matrix()
-    matrix = [float(value) for value in matrix]
     _validate_transform_matrix(matrix)
     legacy_source = source.get("source")
     allow_demo = bool(source.get("allow_local_placement_for_demo", False))
-    configured = legacy_source not in {None, "", "project_transform_pending"}
+    transform_pending = legacy_source in {None, "", "project_transform_pending"}
+    configured = bool(matrix) and not transform_pending
     status = source.get("status")
+    if status == "missing" and configured:
+        status = None
     if not status:
         if matrix == _identity_matrix() and configured:
             status = "identity"
@@ -1423,6 +1748,44 @@ def _canonical_coordinate_status(
         "matrix_identity": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
         "allow_local_placement_for_demo": allow_demo,
     }
+
+
+def _coordinate_source_score(source: dict[str, Any]) -> tuple[int, int]:
+    matrix = _coerce_transform_matrix(source.get("local_to_project"))
+    has_matrix = matrix is not None and len(matrix) == 16
+    status = str(source.get("status", "")).lower()
+    legacy_source = source.get("source")
+    transform_pending = legacy_source in {None, "", "project_transform_pending"}
+    if status in {"configured", "identity"} and has_matrix:
+        return (4, 1)
+    if has_matrix and not transform_pending:
+        return (3, 1)
+    if status == "demo-local-placement" or source.get("allow_local_placement_for_demo") is True:
+        return (2, 1 if has_matrix else 0)
+    if status == "missing":
+        return (0, 1 if has_matrix else 0)
+    return (1, 1 if has_matrix else 0)
+
+
+def _coerce_transform_matrix(raw_matrix: Any) -> list[float] | None:
+    if raw_matrix == "identity":
+        return _identity_matrix()
+    if not isinstance(raw_matrix, list):
+        return None
+    flattened: list[float] = []
+    for item in raw_matrix:
+        if isinstance(item, list):
+            nested = _coerce_transform_matrix(item)
+            if nested is None:
+                return None
+            flattened.extend(nested)
+        else:
+            try:
+                value = float(item)
+            except (TypeError, ValueError):
+                return None
+            flattened.append(value)
+    return flattened
 
 
 def _identity_matrix() -> list[float]:

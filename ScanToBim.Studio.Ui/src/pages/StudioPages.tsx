@@ -6,13 +6,13 @@ import {
   TriangleAlert,
   Upload,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AIChatPanel } from '../components/AIChatPanel.tsx'
-import { drawActionPlan } from '../bridge/revitHostBridge.ts'
+import { addHostNotificationListener, drawActionPlan } from '../bridge/revitHostBridge.ts'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
-import type { RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type { HostNotification, RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
 import {
   roomLabel,
   useImportViewModel,
@@ -315,7 +315,10 @@ export function ReviewPage() {
     reviewItems,
     reviewThreshold,
     reviewedPlan,
+    reviewedDrawPlanPath,
+    backendJobId,
     saveReviewDecisions,
+    addActivity,
     recordManualClassification,
   } = useReviewViewModel()
   const [focusedSegmentIndex, setFocusedSegmentIndex] = useState<number | null>(null)
@@ -325,6 +328,9 @@ export function ReviewPage() {
   const [confirmedSegments, setConfirmedSegments] = useState<Set<number>>(new Set())
   const [savingReview, setSavingReview] = useState(false)
   const [reviewSaveError, setReviewSaveError] = useState<string | null>(null)
+  const [drawState, setDrawState] = useState<'idle' | 'queued' | 'executing' | 'succeeded' | 'rejected' | 'failed'>('idle')
+  const [drawRequestId, setDrawRequestId] = useState<string | null>(null)
+  const [drawMessage, setDrawMessage] = useState<string | null>(null)
   const reviewLabelOptions = [
     'Wall',
     'Floor',
@@ -380,6 +386,55 @@ export function ReviewPage() {
     ]),
   ].filter((segmentIndex) => !confirmedSegments.has(segmentIndex))
   const visibleReviewItems = reviewItems.filter((item) => !confirmedSegments.has(item.segmentIndex))
+  const drawBusy = drawState === 'queued' || drawState === 'executing'
+  const hasReviewedActionPlan = Boolean(reviewedDrawPlanPath.trim())
+  const hasReviewedPreview = Boolean(reviewedPlan?.reviewed_execution_preview_path?.trim())
+  const drawReady = hasReviewedActionPlan && Boolean(reviewedPlan?.draw_eligible || hasReviewedPreview)
+  const drawDisabled = !drawReady || !backendJobId || drawBusy
+  const drawButtonLabel = drawState === 'queued'
+    ? 'Queued in Revit...'
+    : drawState === 'executing'
+      ? 'Creating Revit Elements...'
+      : 'Create Revit Elements'
+
+  useEffect(() => addHostNotificationListener((notification: HostNotification) => {
+    if (notification.type !== 'draw_state_changed') {
+      return
+    }
+    if (drawRequestId && notification.request_id && notification.request_id !== drawRequestId) {
+      return
+    }
+
+    const state = String(notification.payload.state ?? '')
+    if (
+      state !== 'queued' &&
+      state !== 'executing' &&
+      state !== 'succeeded' &&
+      state !== 'rejected' &&
+      state !== 'failed'
+    ) {
+      return
+    }
+
+    const message = String(notification.payload.message ?? '')
+    setDrawState(state)
+    setDrawMessage(message || null)
+    if (notification.request_id) {
+      setDrawRequestId(notification.request_id)
+    }
+    if (state === 'succeeded') {
+      const resultPath = String(notification.payload.result_path ?? '')
+      addActivity(
+        resultPath
+          ? `Revit elements created. Result: ${resultPath}`
+          : 'Revit elements created from reviewed normalized shell plan.',
+        'success',
+      )
+    } else if (state === 'rejected' || state === 'failed') {
+      addActivity(message || 'Revit element creation did not complete.', 'warning')
+    }
+  }), [addActivity, drawRequestId])
+
   const confirmResolvedElements = async () => {
     if (!pendingResolvedSegments.length) {
       return
@@ -433,14 +488,27 @@ export function ReviewPage() {
   }
 
   const createRevitElements = () => {
-    if (!reviewedPlan?.reviewed_action_plan_path) {
+    if (!reviewedDrawPlanPath || !backendJobId || drawBusy) {
+      if (reviewedPlan?.reviewed_normalized_room_shell_plan_path && !reviewedDrawPlanPath) {
+        setReviewSaveError(
+          'Create Revit Elements requires the saved *_normalized_room_shell_plan_reviewed.json artifact.',
+        )
+      }
       return
     }
 
     try {
-      drawActionPlan(reviewedPlan.reviewed_action_plan_path)
+      setReviewSaveError(null)
+      setDrawMessage(null)
+      const requestId = drawActionPlan(
+        reviewedDrawPlanPath,
+        { jobId: backendJobId },
+      )
+      setDrawRequestId(requestId)
+      setDrawState('queued')
     } catch (error) {
-      setReviewSaveError(error instanceof Error ? error.message : 'Could not send reviewed action plan to Revit.')
+      setReviewSaveError(error instanceof Error ? error.message : 'Could not send reviewed draw plan to Revit.')
+      setDrawState('failed')
     }
   }
 
@@ -469,11 +537,11 @@ export function ReviewPage() {
           <button
             className="primary-action"
             type="button"
-            disabled={!reviewedPlan?.draw_eligible}
+            disabled={drawDisabled}
             onClick={createRevitElements}
             data-tour="draw-revit"
           >
-            Create Revit Elements
+            {drawButtonLabel}
           </button>
         </div>
       </header>
@@ -520,9 +588,10 @@ export function ReviewPage() {
             <span>{pendingResolvedSegments.length} resolved pending confirmation</span>
           </div>
           {reviewSaveError && <p className="inline-error">{reviewSaveError}</p>}
+          {drawMessage && <p className="inline-error">{drawMessage}</p>}
           {reviewedPlan && (
             <p className="review-saved-note">
-              Reviewed action plan ready: {reviewedPlan.reviewed_action_plan_path}
+              Reviewed draw plan ready: {reviewedDrawPlanPath || reviewedPlan.reviewed_normalized_room_shell_plan_path}
             </p>
           )}
           {visibleReviewItems.length === 0 && (

@@ -87,6 +87,7 @@ namespace PointCloudPipeline.Api.RevitReview
                 if (normalizedDecision == "approve" || normalizedDecision == "approved")
                 {
                     HydrateActionFromCandidate(action, candidate);
+                    PromoteApprovedReviewAction(action, candidate, decision);
                     MarkApproved(action, decision, timestamp);
                     approved++;
                     continue;
@@ -119,7 +120,10 @@ namespace PointCloudPipeline.Api.RevitReview
 
             string reviewedIdentity = ComputeIdentity(reviewedActionPlanPath);
             int remainingReview = CountRemainingReview(actionPlan);
-            bool drawReady = remainingReview == 0 && File.Exists(reviewedPreviewPath);
+            bool drawReady =
+                HasCreatableActions(actionPlan) &&
+                File.Exists(reviewedNormalizedPath) &&
+                File.Exists(reviewedPreviewPath);
 
             UpsertArtifact(job, "ai_revit_review_reviewed.json", reviewedReviewPath);
             UpsertArtifact(job, "ai_revit_action_plan_reviewed.json", reviewedActionPlanPath, reviewedIdentity);
@@ -475,6 +479,50 @@ namespace PointCloudPipeline.Api.RevitReview
             });
         }
 
+        private static void PromoteApprovedReviewAction(
+            JsonObject action,
+            JsonObject? candidate,
+            RevitReviewDecision decision)
+        {
+            string actionName = action["action"]?.GetValue<string>() ?? string.Empty;
+            if (!string.Equals(actionName, "review", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            JsonObject parameters = Parameters(action);
+            string label =
+                FirstNonBlank(
+                    decision.NewLabel,
+                    parameters["category"]?.GetValue<string>(),
+                    candidate?["category"]?.GetValue<string>(),
+                    candidate?["label"]?.GetValue<string>());
+            string promotedAction = LabelToAction(label);
+            if (string.Equals(promotedAction, "ignore", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            action["action"] = promotedAction;
+            if (string.IsNullOrWhiteSpace(parameters["category"]?.GetValue<string>()))
+            {
+                parameters["category"] = label;
+            }
+        }
+
+        private static string FirstNonBlank(params string?[] values)
+        {
+            foreach (string? value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value.Trim();
+                }
+            }
+
+            return string.Empty;
+        }
+
         private static void MarkApproved(JsonObject action, RevitReviewDecision decision, string timestamp)
         {
             Parameters(action)["approval"] = new JsonObject
@@ -640,6 +688,46 @@ namespace PointCloudPipeline.Api.RevitReview
             }
 
             return count;
+        }
+
+        private static bool HasCreatableActions(JsonObject actionPlan)
+        {
+            if (actionPlan["actions"] is not JsonArray actions)
+            {
+                return false;
+            }
+
+            foreach (JsonNode? node in actions)
+            {
+                if (node is not JsonObject action)
+                {
+                    continue;
+                }
+
+                string actionName = action["action"]?.GetValue<string>() ?? string.Empty;
+                if (actionName.StartsWith("create_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static int CountRemainingReviewForTesting(JsonObject actionPlan) =>
+            CountRemainingReview(actionPlan);
+
+        internal static bool HasCreatableActionsForTesting(JsonObject actionPlan) =>
+            HasCreatableActions(actionPlan);
+
+        internal static void ApplyApprovedDecisionForTesting(
+            JsonObject action,
+            JsonObject? candidate,
+            RevitReviewDecision decision)
+        {
+            HydrateActionFromCandidate(action, candidate);
+            PromoteApprovedReviewAction(action, candidate, decision);
+            MarkApproved(action, decision, "2026-06-10T00:00:00.0000000+00:00");
         }
 
         private static string ActionId(JsonObject action) => action["action_id"]?.GetValue<string>() ?? "unknown";
