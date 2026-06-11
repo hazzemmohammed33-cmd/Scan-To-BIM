@@ -59,17 +59,17 @@ namespace ScanToBIMStudio.ScanToBim
                 ? "review_required_incomplete_shell"
                 : "closed_host_ready";
 
-            HashSet<string> approvedOpeningIds = plan.Actions
+            HashSet<string> executableOpeningIds = plan.Actions
                 .Where(item =>
                     item.Action == "create_wall_opening" &&
-                    IsApproved(item.Parameters.Approval))
+                    IsExecutable(item))
                 .Select(item => item.ActionId)
                 .ToHashSet(StringComparer.Ordinal);
             foreach (AiRevitAction action in plan.Actions)
             {
-                bool familyDependencyApproved =
+                bool familyDependencyExecutable =
                     action.Action != "place_hosted_family" ||
-                    approvedOpeningIds.Contains(
+                    executableOpeningIds.Contains(
                         action.Parameters.OpeningActionId ?? string.Empty);
                 bool familyReady =
                     action.Action != "place_hosted_family" ||
@@ -77,26 +77,19 @@ namespace ScanToBIMStudio.ScanToBim
                         action.Parameters.ExecutionState,
                         "ready",
                         StringComparison.OrdinalIgnoreCase);
-                if (action.Parameters.Approval.Required)
+                if (IsExplicitlyRejected(action.Parameters.Approval))
                 {
-                    if (IsApproved(action.Parameters.Approval))
-                    {
-                        snapshot.ApprovedActionIds.Add(action.ActionId);
-                    }
-                    else
-                    {
-                        snapshot.RejectedActionIds.Add(action.ActionId);
-                    }
+                    snapshot.RejectedActionIds.Add(action.ActionId);
                 }
                 else if (IsExecutableAction(action.Action) &&
-                         familyDependencyApproved &&
+                         familyDependencyExecutable &&
                          familyReady)
                 {
                     snapshot.ApprovedActionIds.Add(action.ActionId);
                 }
 
                 if (action.Action == "place_hosted_family" &&
-                    (!familyDependencyApproved ||
+                    (!familyDependencyExecutable ||
                      !familyReady))
                 {
                     snapshot.DeferredActionIds.Add(action.ActionId);
@@ -109,7 +102,7 @@ namespace ScanToBIMStudio.ScanToBim
                     .Where(item =>
                         IsExecutable(item) &&
                         (item.Action != "place_hosted_family" ||
-                         approvedOpeningIds.Contains(
+                         executableOpeningIds.Contains(
                              item.Parameters.OpeningActionId ?? string.Empty)))
                     .OrderBy(item => ActionOrder.TryGetValue(item.Action, out int order) ? order : 99)
                     .ThenBy(item => item.ActionId, StringComparer.Ordinal)
@@ -127,6 +120,12 @@ namespace ScanToBIMStudio.ScanToBim
             string.Equals(
                 approval.State,
                 "approved",
+                StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsExplicitlyRejected(InferenceApproval approval) =>
+            string.Equals(
+                approval.State,
+                "rejected",
                 StringComparison.OrdinalIgnoreCase);
 
         public static string ComputeSnapshotIdentity(
@@ -171,7 +170,7 @@ namespace ScanToBIMStudio.ScanToBim
         private static bool IsExecutable(AiRevitAction action)
         {
             if (!IsExecutableAction(action.Action) ||
-                !IsApproved(action.Parameters.Approval))
+                IsExplicitlyRejected(action.Parameters.Approval))
             {
                 return false;
             }

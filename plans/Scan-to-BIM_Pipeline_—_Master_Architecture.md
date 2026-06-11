@@ -256,7 +256,10 @@ coordinate and inferred-geometry policy, projects wall centerlines and
 floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
 opening Revit. It also accepts `*_normalized_room_shell_plan.json`, reports
 room blocking, pending approvals, approved openings, and deferred hosted
-families, while preserving the legacy preview contract.
+families, while preserving the legacy preview contract. The native execution
+snapshot treats explicit `rejected` approval states as rejected, but pending
+optional door, window, column, and beam actions remain executable after user
+draw confirmation; only unresolved required closure walls block the room.
 
 `execution/room_shell_topology.py` is the deterministic normalization stage
 between the hydrated action plan and native Revit execution. It requires both
@@ -349,6 +352,9 @@ columns, beams, generated/reused family types, approved fallback openings,
 pending approvals, review-only items, and coordinate status from the current
 action-plan contract. Rejecting a
 required closure wall blocks the room; rejecting an optional opening does not.
+Pending optional openings, hosted families, columns, and beams are still drawn
+when their geometry and dependencies are executable; explicit rejection is the
+only approval state that suppresses them.
 The final confirmation reports concise category, approval, generated-type,
 fallback, consolidation, deferral, and coordinate counts without rendering a
 detailed warning dump.
@@ -404,12 +410,13 @@ immediately before transaction start, it recomputes the SHA-256 identity from
 the current exact file bytes, approval states, consolidation provenance, and
 the same transform identity used at load time; it rejects a mismatch with the loaded identity, and
 repeats duplicate detection. Normalized execution creates the shared floor,
-four host walls, hosted doors/windows, columns, beams, approved fallback
+four host walls, executable hosted doors/windows, columns, beams, approved fallback
 openings, and the ceiling in dependency order. Floor and ceiling profiles use the same normalized
 footprint, and both receive an explicit height-above-level parameter; wall
-bases use the same resolved level and floor offset. An approved opening is
+bases use the same resolved level and floor offset. An executable opening is
 realized at most once through the ordered existing/reused/generated family
-policy and then grouped-evidence raw fallback. All required shell creation,
+policy; raw grouped-evidence fallback still requires explicit fallback approval
+or candidate approval authorization. All required shell creation,
 coordinate projection, metadata, and the successful execution-ledger record
 share one outer manual transaction; any required failure rolls back the entire
 run. Each optional door, window, column, or beam realization uses a

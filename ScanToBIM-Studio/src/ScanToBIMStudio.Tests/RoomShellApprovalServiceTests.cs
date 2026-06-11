@@ -23,11 +23,14 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
-        public void BuildSnapshot_ExcludesPendingOpeningAndDefersFamily()
+        public void BuildSnapshot_IncludesPendingOptionalOpeningAndReadyFamily()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
             AiRevitAction west = plan.Actions.Single(item => item.ActionId == "wall_west");
             west.Parameters.Approval.State = "approved";
+            AiRevitAction family =
+                plan.Actions.Single(item => item.ActionId == "family_door");
+            family.Parameters.ExecutionState = "ready";
 
             ApprovedExecutionSnapshot snapshot =
                 new RoomShellApprovalService().BuildSnapshot(
@@ -35,10 +38,16 @@ namespace ScanToBIMStudio.Tests
                     Encoding.UTF8.GetBytes("{}"));
 
             Assert.False(snapshot.RoomBlocked);
-            Assert.DoesNotContain(
+            Assert.Contains(
                 snapshot.ExecutableActions,
                 item => item.ActionId == "opening_door");
-            Assert.Contains("family_door", snapshot.DeferredActionIds);
+            Assert.Contains(
+                snapshot.ExecutableActions,
+                item => item.ActionId == "family_door");
+            Assert.Contains("opening_door", snapshot.ApprovedActionIds);
+            Assert.Contains("family_door", snapshot.ApprovedActionIds);
+            Assert.DoesNotContain("opening_door", snapshot.RejectedActionIds);
+            Assert.DoesNotContain("family_door", snapshot.DeferredActionIds);
         }
 
         [Fact]
@@ -83,7 +92,7 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
-        public void BuildSnapshot_IncludesReadyFamilyOnlyAfterOpeningApproval()
+        public void BuildSnapshot_IncludesReadyFamilyForPendingExecutableOpening()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
             plan.Actions.Single(item => item.ActionId == "wall_west")
@@ -96,7 +105,7 @@ namespace ScanToBIMStudio.Tests
                 new RoomShellApprovalService().BuildSnapshot(
                     plan,
                     Encoding.UTF8.GetBytes("{}"));
-            Assert.DoesNotContain(
+            Assert.Contains(
                 pending.ExecutableActions,
                 item => item.ActionId == "family_door");
 
@@ -111,6 +120,33 @@ namespace ScanToBIMStudio.Tests
                 approved.ExecutableActions,
                 item => item.ActionId == "family_door");
             Assert.DoesNotContain("family_door", approved.DeferredActionIds);
+        }
+
+        [Fact]
+        public void BuildSnapshot_RejectsExplicitlyRejectedOpeningAndDefersFamily()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.Actions.Single(item => item.ActionId == "wall_west")
+                .Parameters.Approval.State = "approved";
+            plan.Actions.Single(item => item.ActionId == "opening_door")
+                .Parameters.Approval.State = "rejected";
+            AiRevitAction family =
+                plan.Actions.Single(item => item.ActionId == "family_door");
+            family.Parameters.ExecutionState = "ready";
+
+            ApprovedExecutionSnapshot snapshot =
+                new RoomShellApprovalService().BuildSnapshot(
+                    plan,
+                    Encoding.UTF8.GetBytes("{}"));
+
+            Assert.DoesNotContain(
+                snapshot.ExecutableActions,
+                item => item.ActionId == "opening_door");
+            Assert.DoesNotContain(
+                snapshot.ExecutableActions,
+                item => item.ActionId == "family_door");
+            Assert.Contains("opening_door", snapshot.RejectedActionIds);
+            Assert.Contains("family_door", snapshot.DeferredActionIds);
         }
 
         [Fact]
