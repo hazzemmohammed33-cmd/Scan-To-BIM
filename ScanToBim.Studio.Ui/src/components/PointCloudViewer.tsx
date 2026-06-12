@@ -495,7 +495,19 @@ export function PointCloudViewer({
           orientation={orientation}
           onOrientationChange={updateOrientation}
         />
-        {loading && <div className="viewer-message">LOADING XYZ PREVIEW</div>}
+        {loading && (
+          <div className="viewer-message viewer-loading" role="status" aria-live="polite">
+            <div className="viewer-loading-card">
+              <div className="spinner" />
+              <strong>{mode === 'raw' ? 'CONVERTING E57 TO XYZ' : 'LOADING XYZ PREVIEW'}</strong>
+              <span>
+                {mode === 'raw'
+                  ? 'The raw scan will appear as soon as conversion finishes.'
+                  : 'Preparing the point cloud preview.'}
+              </span>
+            </div>
+          </div>
+        )}
         {!loading && !cloud && <div className="viewer-message">NO XYZ PREVIEW AVAILABLE</div>}
       </div>
       <footer className="viewer-metrics">

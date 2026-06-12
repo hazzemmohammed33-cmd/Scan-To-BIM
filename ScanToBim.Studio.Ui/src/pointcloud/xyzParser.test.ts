@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LocalDemoPointCloudSource } from './previewSources.ts'
 import { parseXyzText } from './xyzParser.ts'
 
@@ -55,5 +55,34 @@ describe('parseXyzText', () => {
 
     await expect(source.loadSegmented('room-102')).rejects.toThrow('Processed segmented XYZ')
     await expect(source.loadClassified('room-102')).rejects.toThrow('Processed classified XYZ')
+  })
+
+  it('keeps polling E57 raw previews until the converted XYZ appears', async () => {
+    vi.useFakeTimers()
+    try {
+      const source = new LocalDemoPointCloudSource()
+      source.attachRawUpload('room-e57', new File(['binary'], 'office_1 - Cloud.e57'))
+
+      let attempts = 0
+      source.attachRawLoader('room-e57', async () => {
+        attempts += 1
+        if (attempts < 3) {
+          throw new Error('conversion still running')
+        }
+
+        return { text: '0 0 0 255 128 0', sourceName: 'office_1 - Cloud.xyz' }
+      })
+
+      const loadPromise = source.loadRaw('room-e57')
+      await vi.advanceTimersByTimeAsync(1500)
+
+      const cloud = await loadPromise
+      expect(attempts).toBe(3)
+      expect(cloud).not.toBeNull()
+      expect(cloud?.hasRgb).toBe(true)
+      expect([...cloud?.colors.slice(0, 3) ?? []]).toEqual([1, 0.501960813999176, 0])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

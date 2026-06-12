@@ -157,8 +157,13 @@ async createRawJobFile(roomId: string) {
 
     const rawLoader = this.rawLoaders.get(roomId)
     if (rawLoader) {
-      // Retry a few times for E57 conversion latency
-      for (let attempt = 0; attempt < 8; attempt += 1) {
+      const uploadedName = uploaded?.name?.toLowerCase() ?? ''
+      const isE57Upload = uploadedName.endsWith('.e57')
+      let attempt = 0
+
+      // E57 preview conversion is asynchronous; keep the viewer in loading
+      // state until the converted XYZ is actually available.
+      while (true) {
         try {
           const raw = await rawLoader()
           if (raw?.text) {
@@ -166,12 +171,17 @@ async createRawJobFile(roomId: string) {
             return parseXyzPreview(raw.text, { name: raw.sourceName })
           }
         } catch (error) {
-          // Wait and retry for E57 conversion
-          if (attempt < 7) {
-            console.log(`[previewSources] Retry ${attempt + 1} for room ${roomId}, error: ${error instanceof Error ? error.message : 'unknown'}`)
-            await new Promise((resolve) => window.setTimeout(resolve, 500))
+          if (!isE57Upload && attempt >= 7) {
+            break
           }
+
+          console.log(
+            `[previewSources] Retry ${attempt + 1} for room ${roomId}, error: ${error instanceof Error ? error.message : 'unknown'}`,
+          )
         }
+
+        attempt += 1
+        await new Promise((resolve) => window.setTimeout(resolve, isE57Upload ? 750 : 500))
       }
     }
 
