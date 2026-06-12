@@ -54,6 +54,7 @@ interface StudioState {
   deleteRoom: (roomId: string) => void
   uploadRaw: (roomId: string, file: File, folderId?: string) => string
   beginProcessing: (roomId: string, directives?: ProcessingDirectives) => void
+  uploadForPreview: (roomId: string) => Promise<void>
   completeProcessing: (roomId: string) => void
   saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
   addActivity: (message: string, level?: ActivityEntry['level']) => void
@@ -144,7 +145,7 @@ function writeStoredState(key: string, value: unknown) {
 }
 
 function fileStem(fileName: string) {
-  return fileName.replace(/\.(xyz|txt)$/i, '')
+  return fileName.replace(/\.(xyz|txt|e57)$/i, '')
 }
 
 function artifactJobId(artifact: PipelineArtifact) {
@@ -488,6 +489,8 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     const scanName = fileStem(file.name)
     const existingRoom = roomsRef.current.find((room) => room.id === roomId)
     const targetRoomId = existingRoom ? roomId : uniqueRoomId(scanName, roomsRef.current)
+    const isE57 = file.name.toLowerCase().endsWith('.e57')
+    const targetFolderId = folderId ?? folders[0]?.id ?? 'existing-conditions'
     setRooms((entries) =>
       existingRoom
         ? entries.map((room) =>
@@ -496,7 +499,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
                   ...room,
                   name: scanName,
                   source: file.name,
-                  folderId: folderId ?? room.folderId,
+                  folderId: targetFolderId,
                   status: 'uploaded',
                   points: null,
                   confidence: null,
@@ -510,7 +513,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
                 id: targetRoomId,
                 name: scanName,
                 floor: 'Level 01',
-                folderId: folderId ?? folders[0]?.id ?? 'existing-conditions',
+                folderId: targetFolderId,
                 status: 'uploaded',
                 source: file.name,
                 points: null,
@@ -519,11 +522,75 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
             ]
           })(),
     )
+
+    // For E57 files, attach a backend loader immediately so preview can work after conversion
+    if (isE57) {
+      const targetFolder = folders.find((f) => f.id === targetFolderId)
+      source.attachRawLoader(targetRoomId, () =>
+        pipelineApiClient.getScanInputText(targetFolder?.name.trim() ?? 'Area', scanName),
+      )
+    }
+
     source.attachRawUpload(targetRoomId, file)
     setRevision((value) => value + 1)
-    addActivity(`${file.name} assigned to ${targetRoomId}; backend upload will occur on processing`, 'success')
+    addActivity(
+      isE57
+        ? `${file.name} assigned to ${targetRoomId}; will upload to backend on processing`
+        : `${file.name} assigned to ${targetRoomId}; backend upload will occur on processing`,
+      'success',
+    )
     return targetRoomId
   }, [addActivity, folders, source])
+
+  // Upload-only function for E57 preview - converts E57 to XYZ without full processing
+  const uploadForPreview = useCallback(async (roomId: string) => {
+    const room = roomsRef.current.find((entry) => entry.id === roomId)
+    const roomUpload = source.getRawUpload(roomId)
+    if (!room || !roomUpload) {
+      return
+    }
+
+    const folder = folders.find((entry) => entry.id === room.folderId)
+    const areaName = folder?.name.trim() || room.floor || 'Area'
+    const roomName = room.name || roomId
+
+    // If already uploaded, skip
+    if (room.status === 'uploaded' && source.hasRawLoader(roomId)) {
+      return
+    }
+
+    try {
+      const lowerFileName = roomUpload.name.toLowerCase()
+      const inputFormat =
+        lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
+      const created = await pipelineApiClient.createUploadJob(roomUpload, {
+        runSegmentClassification: false,
+        writeFeatureCsv: false,
+        force: true,
+        inputFormat,
+        classificationMode: 'integration',
+        exportMode: 'revit',
+        projectContextPath: 'config/project_context.json',
+        segmentPlaneBoundary: true,
+        segmentPlaneOffsetThreshold: 0.05,
+        scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
+        randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
+        randLaMinCoverage: 0.5,
+        randLaMinVote: 0.55,
+        randLaMinConfidence: 0.6,
+        processingDirectives: fullSceneDirectives,
+        areaName,
+        roomName,
+      })
+
+      // Attach loader after successful upload (E57 will be converted to XYZ by API)
+      source.attachRawLoader(roomId, () =>
+        pipelineApiClient.getScanInputText(areaName, roomName),
+      )
+    } catch (error) {
+      addActivity(`Preview upload failed: ${error instanceof Error ? error.message : 'unknown'}`, 'warning')
+    }
+  }, [folders, source])
 
   const beginProcessing = useCallback((roomId: string, directives: ProcessingDirectives = fullSceneDirectives) => {
     if (activeProcessing.current.has(roomId)) {
@@ -543,39 +610,47 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     addActivity(`Submitting ${roomId} to backend pipeline`, 'info')
 
 void (async () => {
-       let jobSubmitted = false
-       let finalStatusFailureCode: string | undefined
-       try {
-         const file = await source.createRawJobFile(roomId)
-         const room = roomsRef.current.find((entry) => entry.id === roomId)
-         const folder = folders.find((entry) => entry.id === room?.folderId)
-         const lowerFileName = file.name.toLowerCase()
-         const inputFormat =
-           lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
-         const created = await pipelineApiClient.createUploadJob(file, {
-           runSegmentClassification: true,
-           writeFeatureCsv: true,
-           force: true,
-           inputFormat,
-           classificationMode: 'integration',
-           exportMode: 'revit',
-           projectContextPath: 'config/project_context.json',
-           segmentPlaneBoundary: true,
-           segmentPlaneOffsetThreshold: 0.05,
-           scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
-           randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
-           randLaMinCoverage: 0.5,
-           randLaMinVote: 0.55,
-           randLaMinConfidence: 0.6,
-           processingDirectives: directives,
-           areaName: folder?.name.trim() || room?.floor || 'Area',
-           roomName: room?.name ?? roomId,
-         })
-         jobSubmitted = true
-         setBackendStatus('connected')
-         setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
-         addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
-         addActivity(`Output folder: ${created.outputDirectory}`, 'info')
+        let jobSubmitted = false
+        let finalStatusFailureCode: string | undefined
+        try {
+          const file = await source.createRawJobFile(roomId)
+          const room = roomsRef.current.find((entry) => entry.id === roomId)
+          const folder = folders.find((entry) => entry.id === room?.folderId)
+          const lowerFileName = file.name.toLowerCase()
+          const inputFormat =
+            lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
+          const areaName = folder?.name.trim() || room?.floor || 'Area'
+          const roomNameFromFolder = room?.name ?? roomId
+          const created = await pipelineApiClient.createUploadJob(file, {
+            runSegmentClassification: true,
+            writeFeatureCsv: true,
+            force: true,
+            inputFormat,
+            classificationMode: 'integration',
+            exportMode: 'revit',
+            projectContextPath: 'config/project_context.json',
+            segmentPlaneBoundary: true,
+            segmentPlaneOffsetThreshold: 0.05,
+            scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
+            randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
+            randLaMinCoverage: 0.5,
+            randLaMinVote: 0.55,
+            randLaMinConfidence: 0.6,
+            processingDirectives: directives,
+            areaName,
+            roomName: roomNameFromFolder,
+          })
+
+          // Attach raw loader for E57/XYZ preview after successful upload
+          source.attachRawLoader(roomId, () =>
+            pipelineApiClient.getScanInputText(areaName, roomNameFromFolder),
+          )
+
+          jobSubmitted = true
+          setBackendStatus('connected')
+          setBackendJobIdsByRoom((entries) => ({ ...entries, [roomId]: created.id }))
+          addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
+          addActivity(`Output folder: ${created.outputDirectory}`, 'info')
 
          let finalStatus = await pipelineApiClient.getJob(created.id)
          for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -744,6 +819,7 @@ addActivity(
         deleteRoom,
         uploadRaw,
         beginProcessing,
+        uploadForPreview,
         completeProcessing,
         saveReviewDecisions,
         addActivity,

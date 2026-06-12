@@ -60,7 +60,7 @@ function sourceFileName(sourceName: string, roomId: string) {
 }
 
 function isLocallyPreviewableFile(fileName: string) {
-  return /\.(xyz|txt|e57)$/i.test(fileName)
+  return /\.(xyz|txt)$/i.test(fileName)
 }
 
 export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
@@ -96,6 +96,10 @@ export class LocalDemoPointCloudSource implements PointCloudPreviewSource {
     }
 
     return upload
+  }
+
+  hasRawLoader(roomId: string) {
+    return this.rawLoaders.has(roomId)
   }
 
   hasRawUpload(roomId: string) {

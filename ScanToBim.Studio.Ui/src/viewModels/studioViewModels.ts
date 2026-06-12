@@ -863,7 +863,7 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
 
 export function useImportViewModel() {
   const navigate = useNavigate()
-  const { folders, uploadRaw, addActivity } = useStudioState()
+  const { folders, uploadRaw, addActivity, uploadForPreview } = useStudioState()
   const [folderId, setFolderId] = useState(folders[0]?.id ?? 'existing-conditions')
   const [importedRoomId, setImportedRoomId] = useState('')
   const [fileName, setFileName] = useState('')
@@ -882,7 +882,7 @@ export function useImportViewModel() {
     setImportedFormat(nextFormat)
 
     if (nextFormat === 'e57') {
-      addActivity('E57 source assigned. Continue to send it to backend processing.', 'info')
+      addActivity('E57 source assigned. Click Preview to convert and view.', 'info')
     }
   }
 
@@ -893,8 +893,7 @@ export function useImportViewModel() {
 
   const previewRawScan = () => {
     if (importedRoomId) {
-      // E57 files are converted to XYZ on upload, so we can preview them directly
-      navigate(`/workspace/${importedRoomId}`)
+      navigate(importedFormat === 'e57' ? `/processing/${importedRoomId}` : `/workspace/${importedRoomId}`)
     }
   }
 
