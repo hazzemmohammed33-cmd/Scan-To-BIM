@@ -181,7 +181,7 @@ export class PipelineApiClient {
     form.append('UserDirectiveExcludedElements', directives.excludedElements.join(','))
     form.append('UserDirectiveIsFullScene', String(directives.isFullScene))
     form.append('AreaName', options.areaName ?? 'Area')
-    form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt)$/i, ''))
+    form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt|e57)$/i, ''))
 
     const response = await fetch(`${this.baseUrl}/v1/jobs/upload`, {
       method: 'POST',

@@ -39,18 +39,22 @@ html {
 }
 
 body {
-  margin: 0;
-  height: 100%;
-  min-width: 320px;
-  overflow: hidden;
-  background: var(--surface-lowest);
-}
+   margin: 0;
+   height: 100%;
+   min-width: 320px;
+   overflow: hidden;
+   background: var(--surface-lowest);
+ }
 
 body,
 button,
 input,
 select {
-  font: 14px/1.4 "Segoe UI", Tahoma, Arial, sans-serif;
+  font:
+    14px/1.4 "Segoe UI",
+    Tahoma,
+    Arial,
+    sans-serif;
   color: var(--text);
 }
 
@@ -147,9 +151,6 @@ h2 {
    width: 100vw;
    height: 100vh;
    height: 100dvh;
-   max-width: 100vw;
-   max-height: 100vh;
-   max-height: 100dvh;
    min-height: 0;
    display: grid;
    grid-template-rows: 44px minmax(0, 1fr) minmax(64px, 96px) 24px;
@@ -157,19 +158,19 @@ h2 {
    background: var(--surface-lowest);
  }
 
- .top-bar {
-   position: relative;
-   z-index: 10;
-   border-bottom: 1px solid var(--outline-dim);
-   background: var(--surface);
-   display: grid;
-   grid-template-columns:
-     minmax(44px, min(var(--left-panel-width), 28vw))
-     minmax(0, 1fr)
-     minmax(44px, min(var(--right-panel-width), 24vw));
-   align-items: center;
-   min-width: 0;
- }
+.top-bar {
+  position: relative;
+  z-index: 10;
+  border-bottom: 1px solid var(--outline-dim);
+  background: var(--surface);
+  display: grid;
+  grid-template-columns:
+    minmax(44px, min(var(--left-panel-width), 28vw))
+    minmax(0, 1fr)
+    minmax(44px, min(var(--right-panel-width), 24vw));
+  align-items: center;
+  min-width: 0;
+}
 
 .brand,
 .project-title {
@@ -317,7 +318,12 @@ h2 {
   padding: 0;
   color: var(--outline);
   background:
-    linear-gradient(90deg, transparent 0 3px, var(--outline-dim) 3px 4px, transparent 4px 100%),
+    linear-gradient(
+      90deg,
+      transparent 0 3px,
+      var(--outline-dim) 3px 4px,
+      transparent 4px 100%
+    ),
     var(--surface-lowest);
   border: 0;
   border-radius: 0;
@@ -328,7 +334,12 @@ h2 {
 .resize-handle:focus-visible {
   color: var(--primary);
   background:
-    linear-gradient(90deg, transparent 0 3px, var(--primary-deep) 3px 4px, transparent 4px 100%),
+    linear-gradient(
+      90deg,
+      transparent 0 3px,
+      var(--primary-deep) 3px 4px,
+      transparent 4px 100%
+    ),
     rgb(var(--primary-rgb) / 8%);
   outline: 0;
 }
@@ -459,11 +470,11 @@ h2 {
   padding: 4px 0;
 }
 
-.room[draggable='true'] {
+.room[draggable="true"] {
   cursor: grab;
 }
 
-.room[draggable='true']:active {
+.room[draggable="true"]:active {
   cursor: grabbing;
 }
 
@@ -734,7 +745,7 @@ h2 {
   font-size: 11px;
 }
 
-input[type='range'] {
+input[type="range"] {
   accent-color: var(--primary);
   width: 58px;
 }
@@ -1382,6 +1393,7 @@ input[type='range'] {
 }
 
 .processing-modal {
+  max-width: min(500px, 90vw);
   width: min(430px, calc(100% - 32px));
   max-height: calc(100% - 32px);
   padding: 27px 28px;
@@ -1562,7 +1574,10 @@ progress {
 .review-change-summary div {
   min-height: 30px;
   display: grid;
-  grid-template-columns: minmax(110px, 0.9fr) minmax(82px, 0.5fr) 18px minmax(82px, 0.5fr);
+  grid-template-columns: minmax(110px, 0.9fr) minmax(82px, 0.5fr) 18px minmax(
+      82px,
+      0.5fr
+    );
   gap: 8px;
   align-items: center;
   padding: 0 10px;
@@ -1589,7 +1604,10 @@ progress {
 
 .issue-row {
   display: grid;
-  grid-template-columns: 18px minmax(120px, 0.72fr) minmax(160px, 1fr) 58px minmax(128px, 150px);
+  grid-template-columns: 18px minmax(120px, 0.72fr) minmax(
+      160px,
+      1fr
+    ) 58px minmax(128px, 150px);
   gap: 10px;
   align-items: center;
   min-height: 42px;
@@ -1608,7 +1626,7 @@ progress {
   box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.issue-row input[type='checkbox'] {
+.issue-row input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--primary);
@@ -1807,11 +1825,11 @@ progress {
 }
 
 .header-actions {
-   position: relative;
-   display: flex;
-   align-items: center;
-   gap: 8px;
-  }
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .header-actions .secondary-action {
   display: flex;
@@ -2080,11 +2098,17 @@ progress {
   }
 
   .top-bar {
-    grid-template-columns: minmax(44px, 224px) minmax(0, 1fr) minmax(44px, 180px);
+    grid-template-columns: minmax(44px, 224px) minmax(0, 1fr) minmax(
+        44px,
+        180px
+      );
   }
 
   .studio-grid {
-    grid-template-columns: minmax(44px, 224px) 6px minmax(0, 1fr) 6px minmax(44px, 180px);
+    grid-template-columns: minmax(44px, 224px) 6px minmax(0, 1fr) 6px minmax(
+        44px,
+        180px
+      );
   }
 
   .resize-handle {
@@ -2165,9 +2189,9 @@ progress {
     align-items: stretch;
   }
 
-.heading-actions {
-   width: 100%;
- }
+  .heading-actions {
+    width: 100%;
+  }
 
   .heading-actions > * {
     flex: 1;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,7 @@ namespace ScanToBIMStudio.Views
     public partial class ScanToBimStudioWindow : Window, IStudioWindow
     {
         private const int WebViewInitTimeoutSeconds = 20;
+        private const int WaitForVisibleTimeoutMs = 3000;
 
         private readonly StudioHostSettings _settings;
         private readonly StudioUiLocator _locator;
@@ -31,6 +33,8 @@ namespace ScanToBIMStudio.Views
         private string _currentStartupStage = string.Empty;
         private bool _bootstrapNavigationPending;
         private bool _initialNavigationReloaded;
+        private bool _startupReloadAttempted;
+        private bool _startupFinalized;
         private UiSourceResolution? _uiSourceResolution;
 
         public ScanToBimStudioWindow()
@@ -80,7 +84,27 @@ namespace ScanToBIMStudio.Views
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
             Loaded -= OnLoaded;
+            TraceStartup("Window OnLoaded fired. Waiting for visibility...");
+            
+            // Wait for the window to actually become visible before starting WebView2 initialization
+            // This prevents the black screen caused by navigating before render
+            await WaitForWindowVisibilityAsync();
+            
             await StartInitializationAsync();
+        }
+
+        private async Task WaitForWindowVisibilityAsync()
+        {
+            // Wait until the window is truly visible and rendered
+            const int maxWaitMs = 5000;
+            int waited = 0;
+            while (!IsVisible && waited < maxWaitMs)
+            {
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                await Task.Delay(50);
+                waited += 50;
+            }
+            TraceStartup($"WaitForWindowVisibilityAsync completed. IsVisible={IsVisible}, waitedMs={waited}");
         }
 
         private async Task StartInitializationAsync()
@@ -144,6 +168,18 @@ namespace ScanToBIMStudio.Views
 
                 ConfigureWebView();
                 SubscribeWebViewEvents();
+
+                // Validate that the UI source is reachable before navigating
+                if (_uiSourceResolution?.SourceMode != "dev_server")
+                {
+                    await SetStartupStageAsync("Validating packaged UI accessibility...");
+                    ValidatePackagedIndexFile(_uiSourceResolution);
+                }
+                else
+                {
+                    await SetStartupStageAsync("Validating developer server accessibility...");
+                    await ValidateDeveloperServerAsync(_uiSourceResolution.SourceUri);
+                }
 
                 await SetStartupStageAsync("Navigating to minimal WebView2 test page...");
                 _bootstrapNavigationPending = true;
@@ -217,15 +253,17 @@ namespace ScanToBIMStudio.Views
         {
             StudioWebView.CoreWebView2.NavigationStarting -= CoreWebView2_NavigationStarting;
             StudioWebView.CoreWebView2.NavigationCompleted -= CoreWebView2_NavigationCompleted;
+            StudioWebView.CoreWebView2.DOMContentLoaded -= CoreWebView2_DOMContentLoaded;
             StudioWebView.CoreWebView2.WebMessageReceived -= CoreWebView2_WebMessageReceived;
             StudioWebView.CoreWebView2.NavigationStarting += CoreWebView2_NavigationStarting;
             StudioWebView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
+            StudioWebView.CoreWebView2.DOMContentLoaded += CoreWebView2_DOMContentLoaded;
             StudioWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
         }
 
         private void CoreWebView2_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
         {
-            TraceStartup("Navigation start: " + args.Uri);
+            TraceStartup("NavigationStarting: " + args.Uri);
             if (!IsAllowedNavigation(args.Uri))
             {
                 args.Cancel = true;
@@ -233,11 +271,21 @@ namespace ScanToBIMStudio.Views
             }
         }
 
+        private void CoreWebView2_DOMContentLoaded(object? sender, CoreWebView2DOMContentLoadedEventArgs args)
+        {
+            // DOM content loaded - the document has finished parsing but scripts/stylesheets may still load
+            TraceStartup("DOMContentLoaded: source=" + (sender as CoreWebView2)?.Source);
+        }
+
         private async void CoreWebView2_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
         {
-            TraceStartup("Navigation completed. IsSuccess=" + args.IsSuccess);
+            CoreWebView2? webView = sender as CoreWebView2;
+            string currentSource = webView?.Source ?? "(null)";
+            TraceStartup($"NavigationCompleted: Source={currentSource}, IsSuccess={args.IsSuccess}, WebErrorStatus={args.WebErrorStatus}");
+            
             if (!args.IsSuccess)
             {
+                ShowRecovery("Navigation failed.", new Exception($"WebErrorStatus: {args.WebErrorStatus} for {currentSource}"));
                 return;
             }
 
@@ -245,7 +293,7 @@ namespace ScanToBIMStudio.Views
             {
                 _bootstrapNavigationPending = false;
                 await SetStartupStageAsync("Minimal WebView2 test loaded.");
-                TraceStartup("Minimal WebView2 test loaded.");
+                TraceStartup("Minimal WebView2 test loaded. Proceeding to navigate to Studio UI.");
 
                 if (_uiSourceResolution?.SourceMode == "packaged")
                 {
@@ -256,6 +304,9 @@ namespace ScanToBIMStudio.Views
                     TraceStartup("Mapped packaged UI root to virtual host: " + _locator.VirtualHostName);
                 }
 
+                // Navigate only after ensuring window is visible
+                await EnsureVisibleBeforeNavigationAsync();
+                
                 await SetStartupStageAsync("Navigating to Studio UI...");
                 StudioWebView.CoreWebView2.Navigate(_uiSourceResolution?.SourceUri.ToString() ?? "about:blank");
                 return;
@@ -265,34 +316,33 @@ namespace ScanToBIMStudio.Views
             {
                 _initialNavigationReloaded = true;
                 TraceStartup("Initial Studio UI navigation completed; checking for blank first paint.");
-                await Task.Delay(2000);
+                
+                // Wait for DOM content to load (React hydration might take longer)
+                await WaitForDomStableAsync();
+                
                 bool blank = await IsDocumentAppearsBlankAsync();
                 TraceStartup("Initial Studio UI blank check: " + blank);
-                if (blank)
+                
+                if (blank && !_startupReloadAttempted)
                 {
-                    TraceStartup("Performing one-time startup reload.");
+                    _startupReloadAttempted = true;
+                    TraceStartup("Performing one-time startup reload after blank detection.");
                     StudioWebView.CoreWebView2.Reload();
                     return;
                 }
 
-                // Additional wait and secondary check for hydration issues
-                await Task.Delay(1000);
-                blank = await IsDocumentAppearsBlankAsync();
-                if (blank)
-                {
-                    TraceStartup("Secondary blank check still blank; reloading again.");
-                    StudioWebView.CoreWebView2.Reload();
-                    return;
-                }
-
-                TraceStartup("Startup reload not needed; Studio UI already painted.");
-                return;
+                TraceStartup("Startup navigation complete; proceeding to service state publish.");
             }
 
-            TraceStartup("Startup reload completed.");
-            await SetStartupStageAsync("Loaded");
-            RecoveryPanel.Visibility = Visibility.Collapsed;
-            await PublishServiceStateAsync();
+            // Finalize: hide recovery panel and publish service state only once
+            if (!_startupFinalized)
+            {
+                _startupFinalized = true;
+                TraceStartup("Hiding recovery panel and publishing service state.");
+                await SetStartupStageAsync("Loaded");
+                RecoveryPanel.Visibility = Visibility.Collapsed;
+                await PublishServiceStateAsync();
+            }
         }
 
         private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
@@ -368,6 +418,82 @@ namespace ScanToBIMStudio.Views
             return string.Equals(uri.Host, _locator.VirtualHostName, StringComparison.OrdinalIgnoreCase);
         }
 
+        private void ValidatePackagedIndexFile(UiSourceResolution? resolution)
+        {
+            if (resolution?.SourceMode != "packaged")
+            {
+                return;
+            }
+
+            if (!File.Exists(resolution.SelectedPath))
+            {
+                throw new FileNotFoundException(
+                    "Packaged index.html not found at expected path.", 
+                    resolution.SelectedPath);
+            }
+
+            TraceStartup($"Packaged index.html validated at: {resolution.SelectedPath}");
+        }
+
+        private async Task ValidateDeveloperServerAsync(Uri sourceUri)
+        {
+            try
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromMilliseconds(1500) };
+                using var response = await client.GetAsync(sourceUri, HttpCompletionOption.ResponseHeadersRead);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new InvalidOperationException(
+                        $"Developer server returned status {response.StatusCode}: {sourceUri}");
+                }
+                TraceStartup($"Developer server validated: {sourceUri}");
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"Developer server not reachable: {sourceUri}", ex);
+            }
+        }
+
+        private async Task EnsureVisibleBeforeNavigationAsync()
+        {
+            // Ensure the window is actually visible before navigating to the main UI
+            int waited = 0;
+            while (!IsVisible && waited < WaitForVisibleTimeoutMs)
+            {
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                await Task.Delay(50);
+                waited += 50;
+            }
+            TraceStartup($"EnsureVisibleBeforeNavigationAsync: IsVisible={IsVisible}, waitedMs={waited}");
+        }
+
+        private async Task WaitForDomStableAsync()
+        {
+            // Wait for DOM to stabilize after React hydration
+            const int maxWaitMs = 3000;
+            int waited = 0;
+            while (waited < maxWaitMs)
+            {
+                try
+                {
+                    string readyState = await StudioWebView.CoreWebView2.ExecuteScriptAsync(
+                        "document.readyState");
+                    if (string.Equals(readyState.Trim('\"'), "complete", StringComparison.OrdinalIgnoreCase))
+                    {
+                        TraceStartup($"waitForDomStable: document.readyState=complete after {waited}ms");
+                        break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    TraceStartup($"waitForDomStable: script error {ex.Message}");
+                }
+                await Task.Delay(100);
+                waited += 100;
+            }
+        }
+
 private async Task PublishServiceStateAsync()
         {
             try
@@ -422,7 +548,7 @@ private async Task PublishServiceStateAsync()
                     break;
                 }
 
-                current = parent;
+                current = parent!;
             }
 
             return Environment.CurrentDirectory;

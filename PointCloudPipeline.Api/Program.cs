@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using PointCloudEngine.IO;
+using PointCloudEngine.Models;
 using PointCloudPipeline.Api.Auth;
 using PointCloudPipeline.Api.Chat;
 using PointCloudPipeline.Api.Jobs;
@@ -265,6 +267,21 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         await inputFile.CopyToAsync(output, cancellationToken);
     }
 
+    // If E57, convert to XYZ for Studio viewing
+    if (string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
+    {
+        try
+        {
+            PointCloud cloud = E57PointCloudReader.Read(uploadPath);
+            string xyzPath = Path.Combine(inputDirectory, SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + ".xyz");
+            XyzFileHandler.WriteXyz(xyzPath, cloud);
+        }
+        catch
+        {
+            // Pipeline can still process the E57 directly
+        }
+    }
+
     request = CreateJobRequest.FromForm(form, uploadPath);
     var config = request.ToPipelineConfig(uploadPath, outputDirectory);
 
@@ -337,14 +354,15 @@ app.MapGet("/v1/scan-storage/input", [Authorize] (
         .EnumerateFiles(inputDirectory)
         .Where(path =>
             string.Equals(Path.GetExtension(path), ".xyz", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase))
+            string.Equals(Path.GetExtension(path), ".txt", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetExtension(path), ".e57", StringComparison.OrdinalIgnoreCase))
         .OrderBy(path => string.Equals(Path.GetExtension(path), ".xyz", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
         .ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
         .FirstOrDefault();
 
     if (inputPath is null)
     {
-        return Results.NotFound(new { error = "No XYZ or TXT input file is available for this scan." });
+        return Results.NotFound(new { error = "No XYZ, TXT, or E57 input file is available for this scan." });
     }
 
     response.Headers["X-Scan-Source"] = $"{safeAreaName}/{safeRoomName}/Input/{Path.GetFileName(inputPath)}";
@@ -710,6 +728,7 @@ static string ContentTypeForArtifactPath(string artifactPath)
         ".csv" => "text/csv",
         ".xyz" => "text/plain",
         ".txt" => "text/plain",
+        ".e57" => "application/octet-stream",
         ".ifc" => "application/x-step",
         _ => "application/octet-stream"
     };

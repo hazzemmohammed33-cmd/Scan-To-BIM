@@ -893,7 +893,8 @@ export function useImportViewModel() {
 
   const previewRawScan = () => {
     if (importedRoomId) {
-      navigate(importedFormat === 'e57' ? `/processing/${importedRoomId}` : `/workspace/${importedRoomId}`)
+      // E57 files are converted to XYZ on upload, so we can preview them directly
+      navigate(`/workspace/${importedRoomId}`)
     }
   }
 

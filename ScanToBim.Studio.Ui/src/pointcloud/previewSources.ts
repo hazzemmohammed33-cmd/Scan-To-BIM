@@ -60,7 +60,7 @@ function sourceFileName(sourceName: string, roomId: string) {
 }
 
 function isLocallyPreviewableFile(fileName: string) {
-  return /\.(xyz|txt)$/i.test(fileName)
+  return /\.(xyz|txt|e57)$/i.test(fileName)
 }
 
 export class LocalDemoPointCloudSource implements PointCloudPreviewSource {

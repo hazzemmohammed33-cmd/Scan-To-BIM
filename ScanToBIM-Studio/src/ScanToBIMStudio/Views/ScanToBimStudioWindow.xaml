@@ -13,11 +13,11 @@
     <Grid>
         <wv2:WebView2 x:Name="StudioWebView" />
 
-<Border x:Name="RecoveryPanel"
-                 Padding="24"
-                 Background="#0A0F0F"
-                 Opacity="0.92"
-                 Visibility="Collapsed">
+        <Border x:Name="RecoveryPanel"
+                Padding="24"
+                Background="#0A0F0F"
+                Opacity="0.92"
+                Visibility="Visible">
             <StackPanel VerticalAlignment="Center"
                         HorizontalAlignment="Center"
                         MaxWidth="680">
