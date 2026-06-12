@@ -156,7 +156,12 @@ viewer can poll the API for the converted `.xyz` once it is written.
 The API performs that preview conversion from a short-lived temp copy in a
 background retry loop so a freshly uploaded E57 can still produce the preview
 XYZ without blocking job creation or surfacing transient Windows mapping-lock
-failures to the user.
+failures to the user. The preview writer preserves true RGB when the scan has
+meaningful color. If the E57 lacks RGB, the preview can still fall back to
+neutral grayscale intensity so the raw geometry remains readable without
+inventing false hues. E57 point-color channels are interleaved explicitly by
+the pipeline reader because the current third-party `ComputeColors()` helper
+overwrites adjacent channels instead of producing point-major RGB order.
 `CreateJobRequest.ToPipelineConfig` maps those form fields through the same
 `PipelineConfig.FromArgs` path used by CLI runs, so
 `config/pipeline_runtime.yaml` remains the runtime source of truth when a Studio

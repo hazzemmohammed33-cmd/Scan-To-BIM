@@ -97,7 +97,7 @@ namespace PointCloudEngine.IO
                     byte[]? colors = null;
                     if (chunk.HasColors)
                     {
-                        colors = chunk.ComputeColors();
+                        colors = ExtractColors(chunk);
                         hasRgb = true;
                     }
 
@@ -158,6 +158,40 @@ namespace PointCloudEngine.IO
             }
 
             return new PointCloud(points, metadata);
+        }
+
+        private static byte[] ExtractColors(Data3dChunk chunk)
+        {
+            byte[] red = GetColorChannel(chunk, "colorRed");
+            byte[] green = GetColorChannel(chunk, "colorGreen");
+            byte[] blue = GetColorChannel(chunk, "colorBlue");
+            var colors = new byte[chunk.ElementCount * 3];
+
+            for (int index = 0; index < chunk.ElementCount; index++)
+            {
+                int colorOffset = index * 3;
+                colors[colorOffset] = red[index];
+                colors[colorOffset + 1] = green[index];
+                colors[colorOffset + 2] = blue[index];
+            }
+
+            return colors;
+        }
+
+        private static byte[] GetColorChannel(Data3dChunk chunk, string semanticName)
+        {
+            if (!chunk.Semantics.TryGetValue(semanticName, out Semantic? semantic))
+            {
+                throw new InvalidDataException($"E57 color semantic is missing: {semanticName}");
+            }
+
+            if (chunk.Buffers[semantic.Index] is not GenericBuffer<byte> buffer)
+            {
+                throw new InvalidDataException(
+                    $"E57 color semantic {semanticName} is not an 8-bit channel.");
+            }
+
+            return buffer.Buffer.ToArray();
         }
 
         private static string GetScanSourceId(Data3d scan, int scanIndex)

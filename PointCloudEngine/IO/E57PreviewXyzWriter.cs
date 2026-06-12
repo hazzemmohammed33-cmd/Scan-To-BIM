@@ -21,7 +21,11 @@ namespace PointCloudEngine.IO
 
             foreach (Point3D point in cloud.Points)
             {
-                hasAnyRgb |= point.HasRgb;
+                if (point.HasRgb)
+                {
+                    hasAnyRgb = true;
+                }
+
                 if (point.Intensity is float intensity && float.IsFinite(intensity))
                 {
                     hasAnyIntensity = true;
@@ -30,7 +34,7 @@ namespace PointCloudEngine.IO
                 }
             }
 
-            bool colorizeIntensity = !hasAnyRgb && hasAnyIntensity;
+            bool grayscaleIntensity = !hasAnyRgb && hasAnyIntensity;
             float intensityRange = maxIntensity - minIntensity;
             if (!float.IsFinite(intensityRange) || intensityRange <= 0f)
             {
@@ -47,14 +51,15 @@ namespace PointCloudEngine.IO
                 if (point.HasRgb)
                 {
                     xyz += $" {point.R!.Value} {point.G!.Value} {point.B!.Value}";
+
                     if (point.HasIntensity)
                     {
                         xyz += $" {point.Intensity!.Value.ToString("F6", CultureInfo.InvariantCulture)}";
                     }
                 }
-                else if (colorizeIntensity && point.Intensity is float intensity && float.IsFinite(intensity))
+                else if (grayscaleIntensity && point.Intensity is float intensity && float.IsFinite(intensity))
                 {
-                    byte[] rgb = IntensityToRgb((intensity - minIntensity) / intensityRange);
+                    byte[] rgb = GrayscaleToRgb((intensity - minIntensity) / intensityRange);
                     xyz += $" {rgb[0]} {rgb[1]} {rgb[2]}";
                     xyz += $" {intensity.ToString("F6", CultureInfo.InvariantCulture)}";
                 }
@@ -67,22 +72,11 @@ namespace PointCloudEngine.IO
             }
         }
 
-        private static byte[] IntensityToRgb(float normalizedIntensity)
+        private static byte[] GrayscaleToRgb(float normalizedValue)
         {
-            float t = Math.Clamp(normalizedIntensity, 0f, 1f);
-
-            // A simple high-contrast palette keeps intensity-only scans readable
-            // without changing the underlying point geometry.
-            float r = Math.Clamp(1.5f - Math.Abs(4f * t - 3f), 0f, 1f);
-            float g = Math.Clamp(1.5f - Math.Abs(4f * t - 2f), 0f, 1f);
-            float b = Math.Clamp(1.5f - Math.Abs(4f * t - 1f), 0f, 1f);
-
-            return new[]
-            {
-                (byte)Math.Clamp((int)MathF.Round(r * 255f), 0, 255),
-                (byte)Math.Clamp((int)MathF.Round(g * 255f), 0, 255),
-                (byte)Math.Clamp((int)MathF.Round(b * 255f), 0, 255),
-            };
+            float t = Math.Clamp(normalizedValue, 0f, 1f);
+            byte value = (byte)Math.Clamp((int)MathF.Round(t * 255f), 0, 255);
+            return [value, value, value];
         }
     }
 }
