@@ -31,34 +31,36 @@ interface ActivityEntry {
 }
 
 interface StudioState {
-  rooms: RoomScan[]
-  folders: ScanFolder[]
-  source: LocalDemoPointCloudSource
-  revision: number
-  artifactRevision: number
-  pipelineJobs: Record<string, PipelineJob>
-  artifactsByRoom: Record<string, PipelineArtifact[]>
-  backendJobIdsByRoom: Record<string, string>
-  reviewedPlansByRoom: Record<string, RevitReviewResponse>
-  processingDirectivesByRoom: Record<string, ProcessingDirectives>
-  backendStatus: 'checking' | 'connected' | 'offline'
-  backendEndpoint: string
-  aiPlannerStatus: 'ready' | 'unavailable'
-  activity: ActivityEntry[]
-  checkBackendStatus: () => void
-  addFolder: () => string
-  renameFolder: (folderId: string, name: string) => void
-  finalizeFolderName: (folderId: string) => void
-  toggleFolder: (folderId: string) => void
-  moveRoomToFolder: (roomId: string, folderId: string) => void
-  deleteRoom: (roomId: string) => void
-  uploadRaw: (roomId: string, file: File, folderId?: string) => string
-  beginProcessing: (roomId: string, directives?: ProcessingDirectives) => void
-  uploadForPreview: (roomId: string) => Promise<void>
-  completeProcessing: (roomId: string) => void
-  saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
-  addActivity: (message: string, level?: ActivityEntry['level']) => void
-}
+   rooms: RoomScan[]
+   folders: ScanFolder[]
+   source: LocalDemoPointCloudSource
+   revision: number
+   artifactRevision: number
+   pipelineJobs: Record<string, PipelineJob>
+   artifactsByRoom: Record<string, PipelineArtifact[]>
+   backendJobIdsByRoom: Record<string, string>
+   reviewedPlansByRoom: Record<string, RevitReviewResponse>
+   processingDirectivesByRoom: Record<string, ProcessingDirectives>
+   backendStatus: 'checking' | 'connected' | 'offline'
+   backendEndpoint: string
+   aiPlannerStatus: 'ready' | 'unavailable'
+   activity: ActivityEntry[]
+   checkBackendStatus: () => void
+   addFolder: () => string
+   renameFolder: (folderId: string, name: string) => void
+   finalizeFolderName: (folderId: string) => void
+   toggleFolder: (folderId: string) => void
+   moveRoomToFolder: (roomId: string, folderId: string) => void
+   deleteRoom: (roomId: string) => void
+   deleteFolder: (folderId: string) => void
+   duplicateFolder: (folderId: string) => void
+   uploadRaw: (roomId: string, file: File, folderId?: string) => string
+   beginProcessing: (roomId: string, directives?: ProcessingDirectives) => void
+   uploadForPreview: (roomId: string) => Promise<void>
+   completeProcessing: (roomId: string) => void
+   saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
+   addActivity: (message: string, level?: ActivityEntry['level']) => void
+ }
 
 const StudioContext = createContext<StudioState | null>(null)
 
@@ -412,27 +414,67 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
       delete next[roomId]
       return next
     })
-    setProcessingDirectivesByRoom((entries) => {
-      const next = { ...entries }
-      delete next[roomId]
-      return next
-    })
-    setRevision((value) => value + 1)
-    setArtifactRevision((value) => value + 1)
-    addActivity(`${roomName} removed from workspace`, 'success')
+setProcessingDirectivesByRoom((entries) => {
+       const next = { ...entries }
+       delete next[roomId]
+       return next
+     })
+     setRevision((value) => value + 1)
+     setArtifactRevision((value) => value + 1)
+     addActivity(`${roomName} removed from workspace`, 'success')
 
-    void pipelineApiClient
-      .deleteScanStorage(areaName, roomName)
-      .then(() => addActivity(`Deleted .tmp storage for ${areaName} / ${roomName}`, 'success'))
-      .catch((error) =>
-        addActivity(
-          `Workspace entry deleted, but .tmp cleanup needs the backend online: ${
-            error instanceof Error ? error.message : 'unknown error'
-          }`,
-          'warning',
-        ),
-      )
-  }, [addActivity, folders, source])
+     void pipelineApiClient
+       .deleteScanStorage(areaName, roomName)
+       .then(() => addActivity(`Deleted .tmp storage for ${areaName} / ${roomName}`, 'success'))
+       .catch((error) =>
+         addActivity(
+           `Workspace entry deleted, but .tmp cleanup needs the backend online: ${
+             error instanceof Error ? error.message : 'unknown error'
+           }`,
+           'warning',
+         ),
+       )
+   }, [addActivity, folders, source])
+
+   const deleteFolder = useCallback((folderId: string) => {
+     const folder = folders.find((entry) => entry.id === folderId)
+     if (!folder) {
+       return
+     }
+
+     // Delete all rooms in the folder first
+     const roomsInFolder = roomsRef.current.filter((room) => room.folderId === folderId)
+     roomsInFolder.forEach((room) => {
+       deleteRoom(room.id)
+     })
+
+     // Delete the folder
+     setFolders((entries) => entries.filter((entry) => entry.id !== folderId))
+     addActivity(`Folder "${folder.name}" and its ${roomsInFolder.length} rooms deleted`, 'success')
+   }, [folders, deleteRoom])
+
+   const duplicateFolder = useCallback((folderId: string) => {
+     const sourceFolder = folders.find((entry) => entry.id === folderId)
+     if (!sourceFolder) {
+       return
+     }
+
+     // Generate unique name for duplicate
+     let duplicateName = `${sourceFolder.name} (1)`
+     const existingNames = new Set(folders.map((f) => f.name))
+     let counter = 1
+     while (existingNames.has(duplicateName)) {
+       counter += 1
+       duplicateName = `${sourceFolder.name} (${counter})`
+     }
+
+     const newFolderId = `folder-${Date.now()}`
+     setFolders((entries) => [
+       ...entries,
+       { id: newFolderId, name: duplicateName, expanded: true },
+     ])
+     addActivity(`Folder "${sourceFolder.name}" duplicated to "${duplicateName}"`, 'success')
+   }, [folders])
 
   const updatePipelineJob = useCallback((roomId: string, patch: Partial<PipelineJob>) => {
     setPipelineJobs((entries) => {
@@ -523,19 +565,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
           })(),
     )
 
-    // For E57 files, attach a backend loader immediately so preview can work after conversion
-    if (isE57) {
-      const targetFolder = folders.find((f) => f.id === targetFolderId)
-      source.attachRawLoader(targetRoomId, () =>
-        pipelineApiClient.getScanInputText(targetFolder?.name.trim() ?? 'Area', scanName),
-      )
-    }
-
     source.attachRawUpload(targetRoomId, file)
     setRevision((value) => value + 1)
     addActivity(
       isE57
-        ? `${file.name} assigned to ${targetRoomId}; will upload to backend on processing`
+        ? `${file.name} assigned to ${targetRoomId}; click Preview to convert to XYZ`
         : `${file.name} assigned to ${targetRoomId}; backend upload will occur on processing`,
       'success',
     )
@@ -547,23 +581,20 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     const room = roomsRef.current.find((entry) => entry.id === roomId)
     const roomUpload = source.getRawUpload(roomId)
     if (!room || !roomUpload) {
+      addActivity(`No room or upload found for ${roomId}`, 'warning')
       return
     }
 
     const folder = folders.find((entry) => entry.id === room.folderId)
     const areaName = folder?.name.trim() || room.floor || 'Area'
     const roomName = room.name || roomId
-
-    // If already uploaded, skip
-    if (room.status === 'uploaded' && source.hasRawLoader(roomId)) {
-      return
-    }
+    console.log(`[uploadForPreview] Uploading ${roomUpload.name} as area=${areaName}, room=${roomName}`)
 
     try {
       const lowerFileName = roomUpload.name.toLowerCase()
       const inputFormat =
         lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
-      const created = await pipelineApiClient.createUploadJob(roomUpload, {
+      await pipelineApiClient.createUploadJob(roomUpload, {
         runSegmentClassification: false,
         writeFeatureCsv: false,
         force: true,
@@ -582,15 +613,17 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
         areaName,
         roomName,
       })
+      console.log(`[uploadForPreview] Upload complete, attaching loader for area=${areaName}, room=${roomName}`)
 
       // Attach loader after successful upload (E57 will be converted to XYZ by API)
       source.attachRawLoader(roomId, () =>
         pipelineApiClient.getScanInputText(areaName, roomName),
       )
+      addActivity(`Converted to XYZ for preview`, 'success')
     } catch (error) {
       addActivity(`Preview upload failed: ${error instanceof Error ? error.message : 'unknown'}`, 'warning')
     }
-  }, [folders, source])
+  }, [folders, source, addActivity])
 
   const beginProcessing = useCallback((roomId: string, directives: ProcessingDirectives = fullSceneDirectives) => {
     if (activeProcessing.current.has(roomId)) {
@@ -793,38 +826,40 @@ addActivity(
     return response
   }, [addActivity, backendJobIdsByRoom])
 
-  return (
-    <StudioContext.Provider
-      value={{
-        rooms,
-        folders,
-        source,
-        revision,
-        artifactRevision,
-        pipelineJobs,
-        artifactsByRoom,
-        backendJobIdsByRoom,
-        reviewedPlansByRoom,
-        processingDirectivesByRoom,
-        backendStatus,
-        backendEndpoint: pipelineApiClient.endpoint,
-        aiPlannerStatus,
-        activity,
-        checkBackendStatus,
-        addFolder,
-        renameFolder,
-        finalizeFolderName,
-        toggleFolder,
-        moveRoomToFolder,
-        deleteRoom,
-        uploadRaw,
-        beginProcessing,
-        uploadForPreview,
-        completeProcessing,
-        saveReviewDecisions,
-        addActivity,
-      }}
-    >
+return (
+     <StudioContext.Provider
+       value={{
+         rooms,
+         folders,
+         source,
+         revision,
+         artifactRevision,
+         pipelineJobs,
+         artifactsByRoom,
+         backendJobIdsByRoom,
+         reviewedPlansByRoom,
+         processingDirectivesByRoom,
+         backendStatus,
+         backendEndpoint: pipelineApiClient.endpoint,
+         aiPlannerStatus,
+         activity,
+         checkBackendStatus,
+         addFolder,
+         renameFolder,
+         finalizeFolderName,
+         toggleFolder,
+         moveRoomToFolder,
+         deleteRoom,
+         deleteFolder,
+         duplicateFolder,
+         uploadRaw,
+         beginProcessing,
+         uploadForPreview,
+         completeProcessing,
+         saveReviewDecisions,
+         addActivity,
+       }}
+     >
       {children}
     </StudioContext.Provider>
   )

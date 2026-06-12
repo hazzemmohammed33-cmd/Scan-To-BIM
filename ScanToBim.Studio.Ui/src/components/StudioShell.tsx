@@ -69,12 +69,47 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
     rooms,
     addFolder,
     deleteRoom,
+    deleteFolder,
+    duplicateFolder,
     finalizeFolderName,
     moveRoomToFolder,
     renameFolder,
     toggleFolder,
   } = useStudioState()
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null)
+  const [folderContextMenu, setFolderContextMenu] = useState<{
+    folderId: string
+    x: number
+    y: number
+  } | null>(null)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null)
+  const contextMenuRef = useRef<HTMLDivElement>(null)
+
+  // Close context menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target as Node)) {
+        setFolderContextMenu(null)
+      }
+    }
+    if (folderContextMenu) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [folderContextMenu])
+
+  // Close context menu on escape key
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFolderContextMenu(null)
+      }
+    }
+    if (folderContextMenu) {
+      document.addEventListener('keydown', handleKeyDown)
+    }
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [folderContextMenu])
 
   const dragRoom = (roomId: string) => (event: DragEvent<HTMLElement>) => {
     event.dataTransfer.effectAllowed = 'move'
@@ -96,7 +131,7 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
     setDropTargetFolderId(null)
   }
 
-  return (
+return (
     <section className="room-section">
       <header>
         <span>ROOMS / SCANS</span>
@@ -116,7 +151,17 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
               onDragLeave={() => setDropTargetFolderId(null)}
               onDrop={dropRoomIntoFolder(folder.id)}
             >
-              <div className="scan-folder-row">
+              <div
+                className="scan-folder-row"
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setFolderContextMenu({
+                    folderId: folder.id,
+                    x: event.clientX,
+                    y: event.clientY,
+                  })
+                }}
+              >
                 <button type="button" title="Expand folder" onClick={() => toggleFolder(folder.id)}>
                   {folder.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                 </button>
@@ -131,6 +176,10 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                     if (event.key === 'Enter') {
                       event.currentTarget.blur()
                     }
+                  }}
+                  onContextMenu={(event) => {
+                    // Allow context menu on input for rename, but prevent folder context menu
+                    event.stopPropagation()
                   }}
                 />
                 <small>{folderRooms.length}</small>
@@ -162,18 +211,18 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
                         </button>
                       </div>
 {(room.status === 'processed' || room.status === 'review') && (
-                         <div className="room-artifacts">
-                           <NavLink to={`/viewer/segmented/${room.id}`}>
-                             <Layers3 size={14} /> Segmented Elements
-                           </NavLink>
-                           <NavLink to={`/viewer/classified/${room.id}`}>
-                             <Database size={14} /> Classified Elements
-                           </NavLink>
-                           <NavLink to={`/review/${room.id}`}>
-                             <TriangleAlert size={14} /> Review BIM
-                           </NavLink>
-                         </div>
-                       )}
+                        <div className="room-artifacts">
+                          <NavLink to={`/viewer/segmented/${room.id}`}>
+                            <Layers3 size={14} /> Segmented Elements
+                          </NavLink>
+                          <NavLink to={`/viewer/classified/${room.id}`}>
+                            <Database size={14} /> Classified Elements
+                          </NavLink>
+                          <NavLink to={`/review/${room.id}`}>
+                            <TriangleAlert size={14} /> Review BIM
+                          </NavLink>
+                        </div>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -181,6 +230,76 @@ function RoomList({ activeRoomId }: { activeRoomId?: string }) {
             </section>
           )
         })}
+        {folderContextMenu && (
+          <div
+            ref={contextMenuRef}
+            className="folder-context-menu"
+            style={{
+              position: 'fixed',
+              top: folderContextMenu.y,
+              left: folderContextMenu.x,
+              zIndex: 1100,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const folder = folders.find((f) => f.id === folderContextMenu.folderId)
+                if (folder) {
+                  renameFolder(folderContextMenu.folderId, folder.name)
+                  // Focus the input for inline rename
+                  const input = document.querySelector(`input[aria-label="Rename ${folder.name}"]`) as HTMLInputElement
+                  if (input) {
+                    input.focus()
+                  }
+                }
+                setFolderContextMenu(null)
+              }}
+            >
+              Rename Folder
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDeleteConfirm(folderContextMenu.folderId)
+                setFolderContextMenu(null)
+              }}
+            >
+              Delete Folder
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                duplicateFolder(folderContextMenu.folderId)
+                setFolderContextMenu(null)
+              }}
+            >
+              Duplicate Folder
+            </button>
+          </div>
+        )}
+        {showDeleteConfirm && (
+          <div className="folder-delete-confirm" role="dialog" aria-label="Confirm folder deletion">
+            <div className="confirm-dialog-content">
+              <p className="confirm-message">Delete folder and its contents?</p>
+              <div className="confirm-actions">
+                <button type="button" onClick={() => setShowDeleteConfirm(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => {
+                    deleteFolder(showDeleteConfirm)
+                    setShowDeleteConfirm(null)
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )

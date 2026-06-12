@@ -159,18 +159,17 @@ h2 {
  }
 
 .top-bar {
-  position: relative;
-  z-index: 10;
-  border-bottom: 1px solid var(--outline-dim);
-  background: var(--surface);
-  display: grid;
-  grid-template-columns:
-    minmax(44px, min(var(--left-panel-width), 28vw))
-    minmax(0, 1fr)
-    minmax(44px, min(var(--right-panel-width), 24vw));
-  align-items: center;
-  min-width: 0;
-}
+   position: relative;
+   z-index: 10;
+   border-bottom: 1px solid var(--outline-dim);
+   background: var(--surface);
+   display: grid;
+   grid-template-columns:
+     minmax(44px, min(var(--left-panel-width), 28vw))
+     minmax(0, 1fr);
+   align-items: center;
+   min-width: 0;
+ }
 
 .brand,
 .project-title {
@@ -1829,23 +1828,27 @@ progress {
 }
 
 .header-actions {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+   position: absolute;
+   top: 0;
+   right: 0;
+   display: flex;
+   align-items: center;
+   gap: 8px;
+   height: 44px;
+   padding-right: 16px;
+ }
 
-.header-actions .secondary-action {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: transparent;
-  border: 1px solid var(--outline-dim);
-  border-radius: var(--radius);
-  padding: 4px 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
+ .header-actions .secondary-action {
+   display: flex;
+   align-items: center;
+   gap: 4px;
+   background: transparent;
+   border: 1px solid var(--outline-dim);
+   border-radius: var(--radius);
+   padding: 4px 8px;
+   font-size: 13px;
+   cursor: pointer;
+ }
 
 .service-status-dropdown {
   position: relative;
@@ -1855,22 +1858,110 @@ progress {
 }
 
 .status-dropdown-menu {
-   position: absolute;
-   top: calc(100% + 0.5rem);
-   right: 0;
-   z-index: 1001;
-   width: min(29rem, calc(100% - 1.5rem));
-   padding: 0.875rem;
-   background: var(--surface);
-   border: 1px solid var(--outline-dim);
-   border-radius: var(--radius);
-   box-shadow: 0 1rem 2rem rgb(var(--shadow-rgb) / 14%);
-   display: flex;
-   flex-direction: column;
-   gap: 0;
- }
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 1001;
+    width: min(29rem, calc(100vw - 48px));
+    max-width: 90vw;
+    padding: 0.875rem;
+    background: var(--surface);
+    border: 1px solid var(--outline-dim);
+    border-radius: var(--radius);
+    box-shadow: 0 1rem 2rem rgb(var(--shadow-rgb) / 14%);
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
 
-.status-header {
+  .folder-context-menu {
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--outline-dim);
+    border-radius: var(--radius);
+    box-shadow: 0 4px 12px rgb(var(--shadow-rgb) / 14%);
+    min-width: 140px;
+  }
+
+  .folder-context-menu button {
+    width: 100%;
+    padding: 6px 12px;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .folder-context-menu button:hover {
+    background: var(--surface-mid);
+  }
+
+  .folder-context-menu button.danger {
+    color: var(--danger);
+  }
+
+  .folder-delete-confirm {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(var(--shadow-rgb) / 30%);
+  }
+
+  .confirm-dialog-content {
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--outline-dim);
+    border-radius: var(--radius);
+    min-width: 280px;
+    max-width: 90vw;
+  }
+
+  .confirm-message {
+    margin: 0 0 16px;
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  .confirm-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+
+  .confirm-actions button {
+    height: 30px;
+    padding: 0 16px;
+    border: 1px solid var(--outline-dim);
+    background: var(--surface-mid);
+    color: var(--text);
+    font-size: 13px;
+    border-radius: var(--radius);
+    cursor: pointer;
+  }
+
+  .confirm-actions button:hover {
+    border-color: var(--primary);
+  }
+
+  .confirm-actions button.danger {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: rgb(var(--danger-rgb) / 8%);
+  }
+
+  .confirm-actions button.danger:hover {
+    background: rgb(var(--danger-rgb) / 14%);
+  }
+
+  .status-header {
   min-height: 1.75rem;
   display: flex;
   justify-content: space-between;
@@ -2097,23 +2188,20 @@ progress {
 }
 
 @media (max-width: 1050px) {
-  .studio-app {
-    grid-template-rows: 44px minmax(0, 1fr) minmax(58px, 74px) 24px;
-  }
+   .studio-app {
+     grid-template-rows: 44px minmax(0, 1fr) minmax(58px, 74px) 24px;
+   }
 
-  .top-bar {
-    grid-template-columns: minmax(44px, 224px) minmax(0, 1fr) minmax(
-        44px,
-        180px
-      );
-  }
+   .top-bar {
+     grid-template-columns: minmax(44px, 224px) minmax(0, 1fr);
+   }
 
-  .studio-grid {
-    grid-template-columns: minmax(44px, 224px) 6px minmax(0, 1fr) 6px minmax(
-        44px,
-        180px
-      );
-  }
+   .studio-grid {
+     grid-template-columns: minmax(44px, 224px) 6px minmax(0, 1fr) 6px minmax(
+         44px,
+         180px
+       );
+   }
 
   .resize-handle {
     width: 6px;

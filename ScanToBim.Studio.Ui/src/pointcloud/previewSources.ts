@@ -151,6 +151,7 @@ async createRawJobFile(roomId: string) {
     const uploaded = this.getRawUpload(roomId)
     if (uploaded) {
       if (!isLocallyPreviewableFile(uploaded.name)) {
+        // For E57, check if we have a backend loader to retry
         return null
       }
 
@@ -159,15 +160,26 @@ async createRawJobFile(roomId: string) {
 
     const rawLoader = this.rawLoaders.get(roomId)
     if (rawLoader) {
-      try {
-        const raw = await rawLoader()
-        return parseXyzPreview(raw.text, { name: raw.sourceName })
-      } catch {
-        // Backend scan storage is optional for local/demo rooms.
+      // Retry a few times for E57 conversion latency
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        try {
+          const raw = await rawLoader()
+          if (raw?.text) {
+            console.log(`[previewSources] Successfully loaded XYZ for room ${roomId}, text length: ${raw.text.length}`)
+            return parseXyzPreview(raw.text, { name: raw.sourceName })
+          }
+        } catch (error) {
+          // Wait and retry for E57 conversion
+          if (attempt < 7) {
+            console.log(`[previewSources] Retry ${attempt + 1} for room ${roomId}, error: ${error instanceof Error ? error.message : 'unknown'}`)
+            await new Promise((resolve) => window.setTimeout(resolve, 500))
+          }
+        }
       }
     }
 
     // No demo fallback - return null to indicate no data available
+    console.log(`[previewSources] No loader found for room ${roomId}`)
     return null
   }
 

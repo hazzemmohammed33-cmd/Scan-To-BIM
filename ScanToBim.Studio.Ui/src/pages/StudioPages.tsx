@@ -226,22 +226,22 @@ export function ImportPage() {
         <p className="panel-label">FILE SUMMARY</p>
         <div>
           <span>{fileName || 'Select an XYZ, TXT, or E57 source'}</span>
-          <span>
-            {fileName
-              ? importedFormat === 'e57'
-                ? 'Ready for backend processing'
-                : 'Ready for local preview'
-              : '12,000 points / demo asset'}
-          </span>
-          <button
-            className="primary-action"
-            type="button"
-            onClick={previewRawScan}
-            disabled={previewDisabled}
-            data-tour="preview-raw"
-          >
-            {importedFormat === 'e57' ? 'Start Backend Processing' : 'Preview Raw Scan'} <ArrowRight size={14} />
-          </button>
+<span>
+             {fileName
+               ? importedFormat === 'e57'
+                 ? 'Ready for preview (backend conversion required)'
+                 : 'Ready for local preview'
+               : '12,000 points / demo asset'}
+           </span>
+<button
+             className="primary-action"
+             type="button"
+             onClick={previewRawScan}
+             disabled={previewDisabled}
+             data-tour="preview-raw"
+           >
+             Preview Raw Scan <ArrowRight size={14} />
+           </button>
         </div>
       </section>
     </StudioShell>

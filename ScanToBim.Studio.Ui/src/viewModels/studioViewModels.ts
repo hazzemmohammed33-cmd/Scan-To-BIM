@@ -891,9 +891,14 @@ export function useImportViewModel() {
     acceptFile(event.dataTransfer.files[0])
   }
 
-  const previewRawScan = () => {
+  const previewRawScan = async () => {
     if (importedRoomId) {
-      navigate(importedFormat === 'e57' ? `/processing/${importedRoomId}` : `/workspace/${importedRoomId}`)
+      if (importedFormat === 'e57') {
+        await uploadForPreview(importedRoomId)
+        // Small delay to ensure loader is attached before navigation
+        await new Promise((resolve) => window.setTimeout(resolve, 100))
+      }
+      navigate(`/workspace/${importedRoomId}`)
     }
   }
 
