@@ -46,14 +46,6 @@ export function detectImportFormat(file: File | undefined): ImportFormatOption {
   return 'auto'
 }
 
-function matchesSelectedImportFormat(file: File, format: ImportFormatOption) {
-  if (format === 'auto') {
-    return true
-  }
-
-  return file.name.toLowerCase().endsWith(`.${format}`)
-}
-
 function artifactJobId(artifact: PipelineArtifact) {
   const suffix = `-${artifact.kind}`
   return artifact.id.endsWith(suffix) ? artifact.id.slice(0, -suffix.length) : null
@@ -875,17 +867,11 @@ export function useImportViewModel() {
   const [folderId, setFolderId] = useState(folders[0]?.id ?? 'existing-conditions')
   const [importedRoomId, setImportedRoomId] = useState('')
   const [fileName, setFileName] = useState('')
-  const [selectedFormat, setSelectedFormat] = useState<ImportFormatOption>('auto')
   const [importedFormat, setImportedFormat] = useState<ImportFormatOption>('auto')
 
   const acceptFile = (file: File | undefined) => {
     if (!validBackendUploadFile(file)) {
       addActivity('Select an XYZ, TXT, or E57 source file', 'warning')
-      return
-    }
-
-    if (!matchesSelectedImportFormat(file, selectedFormat)) {
-      addActivity(`Selected format is ${selectedFormat.toUpperCase()}, but ${file.name} does not match it`, 'warning')
       return
     }
 
@@ -911,24 +897,13 @@ export function useImportViewModel() {
     }
   }
 
-  const fileAccept =
-    selectedFormat === 'xyz'
-      ? '.xyz'
-      : selectedFormat === 'txt'
-        ? '.txt'
-        : selectedFormat === 'e57'
-          ? '.e57'
-          : '.xyz,.txt,.e57'
-
   return {
     folders,
     folderId,
     setFolderId,
     fileName,
-    selectedFormat,
-    setSelectedFormat,
     importedFormat,
-    fileAccept,
+    fileAccept: '.xyz,.txt,.e57',
     acceptFile,
     dropFile,
     previewRawScan,

@@ -169,8 +169,6 @@ export function ImportPage() {
     folderId,
     setFolderId,
     fileName,
-    selectedFormat,
-    setSelectedFormat,
     importedFormat,
     fileAccept,
     acceptFile,
@@ -214,19 +212,6 @@ export function ImportPage() {
       >
         <Upload size={32} />
         <h2>Drop point cloud source</h2>
-        <p>
-          XYZ and TXT can be previewed locally. E57 is available as an industry-standard input and routes to backend
-          processing.
-        </p>
-        <label className="field">
-          Source format
-          <select value={selectedFormat} onChange={(event) => setSelectedFormat(event.target.value as 'auto' | 'xyz' | 'txt' | 'e57')}>
-            <option value="auto">Auto detect</option>
-            <option value="xyz">XYZ</option>
-            <option value="txt">TXT</option>
-            <option value="e57">E57</option>
-          </select>
-        </label>
         <label className="primary-action">
           <FileInput size={14} /> Browse Scan Source
           <input hidden type="file" accept={fileAccept} onChange={(event) => acceptFile(event.target.files?.[0])} />
@@ -235,7 +220,6 @@ export function ImportPage() {
           <strong>XYZ</strong>
           <strong>TXT</strong>
           <strong>E57</strong>
-          <span>LAS / LAZ / backend pending</span>
         </div>
       </section>
       <section className="source-summary">
