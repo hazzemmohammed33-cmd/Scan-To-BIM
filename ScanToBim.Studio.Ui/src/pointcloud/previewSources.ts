@@ -150,12 +150,9 @@ async createRawJobFile(roomId: string) {
   async loadRaw(roomId: string) {
     const uploaded = this.getRawUpload(roomId)
     if (uploaded) {
-      if (!isLocallyPreviewableFile(uploaded.name)) {
-        // For E57, check if we have a backend loader to retry
-        return null
+      if (isLocallyPreviewableFile(uploaded.name)) {
+        return parseXyzPreview(await uploaded.text(), { name: uploaded.name })
       }
-
-      return parseXyzPreview(await uploaded.text(), { name: uploaded.name })
     }
 
     const rawLoader = this.rawLoaders.get(roomId)

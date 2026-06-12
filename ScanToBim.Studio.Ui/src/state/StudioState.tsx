@@ -590,6 +590,13 @@ setProcessingDirectivesByRoom((entries) => {
     const roomName = room.name || roomId
     console.log(`[uploadForPreview] Uploading ${roomUpload.name} as area=${areaName}, room=${roomName}`)
 
+    // Register the scan-input loader before the upload request so the viewer can
+    // keep polling for the converted XYZ even if the upload response is delayed
+    // or reports a transient failure after the file has been written.
+    source.attachRawLoader(roomId, () =>
+      pipelineApiClient.getScanInputText(areaName, roomName),
+    )
+
     try {
       const lowerFileName = roomUpload.name.toLowerCase()
       const inputFormat =
@@ -613,14 +620,20 @@ setProcessingDirectivesByRoom((entries) => {
         areaName,
         roomName,
       })
-      console.log(`[uploadForPreview] Upload complete, attaching loader for area=${areaName}, room=${roomName}`)
-
-      // Attach loader after successful upload (E57 will be converted to XYZ by API)
-      source.attachRawLoader(roomId, () =>
-        pipelineApiClient.getScanInputText(areaName, roomName),
-      )
+      console.log(`[uploadForPreview] Upload complete for area=${areaName}, room=${roomName}`)
       addActivity(`Converted to XYZ for preview`, 'success')
     } catch (error) {
+      try {
+        await new Promise((resolve) => window.setTimeout(resolve, 500))
+        const preview = await source.loadRaw(roomId)
+        if (preview) {
+          addActivity(`Converted to XYZ for preview`, 'success')
+          return
+        }
+      } catch {
+        // Fall through to the warning below.
+      }
+
       addActivity(`Preview upload failed: ${error instanceof Error ? error.message : 'unknown'}`, 'warning')
     }
   }, [folders, source, addActivity])

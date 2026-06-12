@@ -220,90 +220,88 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
     IOptions<ApiJobOptions> options,
     CancellationToken cancellationToken) =>
 {
-    string? subject = user.FindFirstValue(ClaimTypes.NameIdentifier);
-    if (string.IsNullOrWhiteSpace(subject))
+    try
     {
-        return Results.Unauthorized();
-    }
-
-    if (!httpRequest.HasFormContentType)
-    {
-        return Results.BadRequest(new { error = "multipart/form-data is required." });
-    }
-
-    IFormCollection form = await httpRequest.ReadFormAsync(cancellationToken);
-    IFormFile? inputFile = form.Files.GetFile("file") ?? form.Files.GetFile("inputFile");
-    if (inputFile is null || inputFile.Length == 0)
-    {
-        return Results.BadRequest(new { error = "file is required." });
-    }
-
-    string inputExtension = Path.GetExtension(inputFile.FileName);
-    if (!string.Equals(inputExtension, ".xyz", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(inputExtension, ".txt", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
-    {
-        return Results.BadRequest(new { error = "Only .xyz, .txt, or .e57 upload jobs are supported by the current API." });
-    }
-
-    CreateJobRequest request = CreateJobRequest.FromForm(form);
-    string areaName = SafePathPart(request.AreaName, "Area");
-    string roomName = SafePathPart(request.RoomName, Path.GetFileNameWithoutExtension(inputFile.FileName));
-    string roomRoot = Path.Combine(ResolveJobsRoot(options.Value), areaName, roomName);
-    string outputDirectory = Path.Combine(roomRoot, "IntegratedMode");
-    string inputDirectory = Path.Combine(roomRoot, "Input");
-    if (request.Force && Directory.Exists(outputDirectory))
-    {
-        Directory.Delete(outputDirectory, recursive: true);
-    }
-
-    Directory.CreateDirectory(outputDirectory);
-    Directory.CreateDirectory(inputDirectory);
-
-    string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + inputExtension.ToLowerInvariant();
-    string uploadPath = Path.Combine(inputDirectory, safeFileName);
-    await using (var output = File.Create(uploadPath))
-    {
-        await inputFile.CopyToAsync(output, cancellationToken);
-    }
-
-    // If E57, convert to XYZ for Studio viewing
-    if (string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
-    {
-        try
+        string? subject = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(subject))
         {
-            PointCloud cloud = E57PointCloudReader.Read(uploadPath);
-            string xyzPath = Path.Combine(inputDirectory, SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + ".xyz");
-            XyzFileHandler.WriteXyz(xyzPath, cloud);
+            return Results.Unauthorized();
         }
-        catch
+
+        if (!httpRequest.HasFormContentType)
         {
-            // Pipeline can still process the E57 directly
+            return Results.BadRequest(new { error = "multipart/form-data is required." });
         }
+
+        IFormCollection form = await httpRequest.ReadFormAsync(cancellationToken);
+        IFormFile? inputFile = form.Files.GetFile("file") ?? form.Files.GetFile("inputFile");
+        if (inputFile is null || inputFile.Length == 0)
+        {
+            return Results.BadRequest(new { error = "file is required." });
+        }
+
+        string inputExtension = Path.GetExtension(inputFile.FileName);
+        if (!string.Equals(inputExtension, ".xyz", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(inputExtension, ".txt", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.BadRequest(new { error = "Only .xyz, .txt, or .e57 upload jobs are supported by the current API." });
+        }
+
+        CreateJobRequest request = CreateJobRequest.FromForm(form);
+        string areaName = SafePathPart(request.AreaName, "Area");
+        string roomName = SafePathPart(request.RoomName, Path.GetFileNameWithoutExtension(inputFile.FileName));
+        string roomRoot = Path.Combine(ResolveJobsRoot(options.Value), areaName, roomName);
+        string outputDirectory = Path.Combine(roomRoot, "IntegratedMode");
+        string inputDirectory = Path.Combine(roomRoot, "Input");
+        if (request.Force && Directory.Exists(outputDirectory))
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+
+        Directory.CreateDirectory(outputDirectory);
+        Directory.CreateDirectory(inputDirectory);
+
+        string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + inputExtension.ToLowerInvariant();
+        string uploadPath = Path.Combine(inputDirectory, safeFileName);
+        await using (var output = File.Create(uploadPath))
+        {
+            await inputFile.CopyToAsync(output, cancellationToken);
+        }
+
+        request = CreateJobRequest.FromForm(form, uploadPath);
+        var config = request.ToPipelineConfig(uploadPath, outputDirectory);
+
+        string jobId = Guid.NewGuid().ToString("N");
+        var job = JobRecord.CreateQueued(
+            id: jobId,
+            createdBy: subject,
+            inputFilePath: uploadPath,
+            outputDirectory: outputDirectory,
+            pipelineConfig: config,
+            processingDirectives: request.ToProcessingDirectives());
+
+        await repository.CreateAsync(job, cancellationToken);
+        await queue.EnqueueAsync(jobId, cancellationToken);
+
+        if (string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
+        {
+            E57PreviewConversionWorker.Queue(uploadPath, inputDirectory);
+        }
+
+        return Results.Accepted($"/v1/jobs/{jobId}", new
+        {
+            id = jobId,
+            status = job.Status.ToString().ToLowerInvariant(),
+            outputDirectory,
+            uploadedFilePath = uploadPath
+        });
     }
-
-    request = CreateJobRequest.FromForm(form, uploadPath);
-    var config = request.ToPipelineConfig(uploadPath, outputDirectory);
-
-    string jobId = Guid.NewGuid().ToString("N");
-    var job = JobRecord.CreateQueued(
-        id: jobId,
-        createdBy: subject,
-        inputFilePath: uploadPath,
-        outputDirectory: outputDirectory,
-        pipelineConfig: config,
-        processingDirectives: request.ToProcessingDirectives());
-
-    await repository.CreateAsync(job, cancellationToken);
-    await queue.EnqueueAsync(jobId, cancellationToken);
-
-    return Results.Accepted($"/v1/jobs/{jobId}", new
+    catch (Exception ex)
     {
-        id = jobId,
-        status = job.Status.ToString().ToLowerInvariant(),
-        outputDirectory,
-        uploadedFilePath = uploadPath
-    });
+        Console.WriteLine($"Upload endpoint error: {ex}");
+        return Results.Problem($"Upload failed: {ex.Message}", statusCode: 500);
+    }
 });
 
 app.MapDelete("/v1/scan-storage", [Authorize] (

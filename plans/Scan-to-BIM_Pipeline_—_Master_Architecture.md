@@ -151,6 +151,12 @@ filtering. TXT uploads are preserved as `.txt` and
 submitted with `InputFormat=txt`; XYZ uploads are preserved as `.xyz` and may use
 auto format detection. The upload API accepts `.txt` and `.xyz`, and `Force=true`
 clears the room's `IntegratedMode/` output before writing the new job input.
+For E57 preview flows, the Studio keeps a scan-input loader attached so the raw
+viewer can poll the API for the converted `.xyz` once it is written.
+The API performs that preview conversion from a short-lived temp copy in a
+background retry loop so a freshly uploaded E57 can still produce the preview
+XYZ without blocking job creation or surfacing transient Windows mapping-lock
+failures to the user.
 `CreateJobRequest.ToPipelineConfig` maps those form fields through the same
 `PipelineConfig.FromArgs` path used by CLI runs, so
 `config/pipeline_runtime.yaml` remains the runtime source of truth when a Studio
