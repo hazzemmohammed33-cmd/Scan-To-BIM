@@ -73,6 +73,8 @@ namespace PointCloudPipeline.Api.Jobs
         public required string OutputDirectory { get; init; }
         public JobStatus Status { get; set; }
         public JobStage Stage { get; set; } = JobStage.Queued;
+        public int ProgressPercent { get; set; }
+        public string ProgressStage { get; set; } = "Queued";
         public string? FailureCode { get; set; }
         public string? ErrorMessage { get; set; }
         public DateTimeOffset CreatedAtUtc { get; init; }
@@ -108,6 +110,8 @@ namespace PointCloudPipeline.Api.Jobs
                 id = Id,
                 status = Status.ToString().ToLowerInvariant(),
                 stage = Stage.ToString().ToLowerInvariant(),
+                progressPercent = ProgressPercent,
+                progressStage = ProgressStage,
                 failureCode = FailureCode,
                 createdBy = CreatedBy,
                 inputFilePath = InputFilePath,

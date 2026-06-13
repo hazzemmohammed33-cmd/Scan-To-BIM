@@ -21,12 +21,12 @@ namespace PointCloudPipeline.Api.Jobs
         public bool DbscanEnabled { get; init; }
         public float DbscanEps { get; init; } = 0.12f;
         public int DbscanMinPoints { get; init; } = 4;
-        public int NormalK { get; init; } = 20;
-        public int SegmentK { get; init; } = 30;
-        public float SegmentAngleDegrees { get; init; } = 5.0f;
-        public int SegmentMinSize { get; init; } = 50;
+        public int NormalK { get; init; } = 14;
+        public int SegmentK { get; init; } = 18;
+        public float SegmentAngleDegrees { get; init; } = 2.0f;
+        public int SegmentMinSize { get; init; } = 30;
         public int SegmentMaxSize { get; init; } = 1_000_000;
-        public float CurvatureThreshold { get; init; } = 0.05f;
+        public float CurvatureThreshold { get; init; } = 0.03f;
         public bool PostAssignEnabled { get; init; }
         public int PostAssignNeighborK { get; init; } = 12;
         public float PostAssignMinNormalDot { get; init; } = 0.88f;
@@ -38,14 +38,14 @@ namespace PointCloudPipeline.Api.Jobs
         public string ScanQualityThresholdsPath { get; init; } = string.Empty;
         public string RandLaEndpoint { get; init; } = string.Empty;
         public float? RandLaMinCoverage { get; init; }
-        public float? RandLaMinVote { get; init; }
+        public float? RandLaMinVote { get; init; } = 0.65f;
         public float? RandLaMinConfidence { get; init; }
         public bool WriteFeatureCsv { get; init; } = true;
         public bool Force { get; init; }
         public string ExportMode { get; init; } = "revit";
         public string ProjectContextPath { get; init; } = string.Empty;
         public bool SegmentPlaneBoundary { get; init; } = true;
-        public float SegmentPlaneOffsetThreshold { get; init; } = 0.05f;
+        public float SegmentPlaneOffsetThreshold { get; init; } = 0.03f;
         public string AreaName { get; init; } = string.Empty;
         public string RoomName { get; init; } = string.Empty;
         public string UserDirectiveOriginalInstruction { get; init; } = string.Empty;
@@ -109,12 +109,12 @@ namespace PointCloudPipeline.Api.Jobs
                 DbscanEnabled = ReadBool(nameof(DbscanEnabled), false),
                 DbscanEps = ReadFloat(nameof(DbscanEps), 0.12f),
                 DbscanMinPoints = ReadInt(nameof(DbscanMinPoints), 4),
-                NormalK = ReadInt(nameof(NormalK), 20),
-                SegmentK = ReadInt(nameof(SegmentK), 30),
-                SegmentAngleDegrees = ReadFloat(nameof(SegmentAngleDegrees), 5.0f),
-                SegmentMinSize = ReadInt(nameof(SegmentMinSize), 50),
+                NormalK = ReadInt(nameof(NormalK), 14),
+                SegmentK = ReadInt(nameof(SegmentK), 18),
+                SegmentAngleDegrees = ReadFloat(nameof(SegmentAngleDegrees), 2.0f),
+                SegmentMinSize = ReadInt(nameof(SegmentMinSize), 30),
                 SegmentMaxSize = ReadInt(nameof(SegmentMaxSize), 1_000_000),
-                CurvatureThreshold = ReadFloat(nameof(CurvatureThreshold), 0.05f),
+                CurvatureThreshold = ReadFloat(nameof(CurvatureThreshold), 0.03f),
                 PostAssignEnabled = ReadBool(nameof(PostAssignEnabled), false),
                 PostAssignNeighborK = ReadInt(nameof(PostAssignNeighborK), 12),
                 PostAssignMinNormalDot = ReadFloat(nameof(PostAssignMinNormalDot), 0.88f),
@@ -126,14 +126,14 @@ namespace PointCloudPipeline.Api.Jobs
                 ScanQualityThresholdsPath = Read(nameof(ScanQualityThresholdsPath)),
                 RandLaEndpoint = Read(nameof(RandLaEndpoint)),
                 RandLaMinCoverage = ReadOptionalFloat(nameof(RandLaMinCoverage)),
-                RandLaMinVote = ReadOptionalFloat(nameof(RandLaMinVote)),
+                RandLaMinVote = ReadOptionalFloat(nameof(RandLaMinVote)) ?? 0.65f,
                 RandLaMinConfidence = ReadOptionalFloat(nameof(RandLaMinConfidence)),
                 WriteFeatureCsv = ReadBool(nameof(WriteFeatureCsv), true),
                 Force = ReadBool(nameof(Force), false),
                 ExportMode = string.IsNullOrWhiteSpace(Read(nameof(ExportMode))) ? "revit" : Read(nameof(ExportMode)),
                 ProjectContextPath = Read(nameof(ProjectContextPath)),
                 SegmentPlaneBoundary = ReadBool(nameof(SegmentPlaneBoundary), true),
-                SegmentPlaneOffsetThreshold = ReadFloat(nameof(SegmentPlaneOffsetThreshold), 0.05f),
+                SegmentPlaneOffsetThreshold = ReadFloat(nameof(SegmentPlaneOffsetThreshold), 0.03f),
                 AreaName = Read(nameof(AreaName)),
                 RoomName = Read(nameof(RoomName)),
                 UserDirectiveOriginalInstruction = Read(nameof(UserDirectiveOriginalInstruction)),

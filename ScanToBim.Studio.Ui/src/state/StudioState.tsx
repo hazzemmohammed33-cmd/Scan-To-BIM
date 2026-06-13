@@ -22,6 +22,12 @@ import type {
   ScanFolder,
 } from '../domain/models.ts'
 import { LocalDemoPointCloudSource } from '../pointcloud/previewSources.ts'
+import {
+  BACKEND_JOB_POLL_INTERVAL_MS,
+  BACKEND_JOB_POLL_TIMEOUT_MS,
+  hasBackendJobPollingTimedOut,
+  isTerminalBackendJobStatus,
+} from './backendJobPolling.ts'
 
 interface ActivityEntry {
   id: number
@@ -76,16 +82,6 @@ function mapBackendStatus(status: string): PipelineJob['status'] {
     return 'review'
   }
   return 'complete'
-}
-
-function estimateProgress(status: string, attempt: number) {
-  if (status === 'queued') {
-    return 18
-  }
-  if (status === 'running') {
-    return Math.min(92, 24 + attempt * 4)
-  }
-  return status === 'succeeded' ? 100 : 0
 }
 
 function explainBackendFailure(message: string, failureCode: string | undefined) {
@@ -609,12 +605,17 @@ setProcessingDirectivesByRoom((entries) => {
         classificationMode: 'integration',
         exportMode: 'revit',
         projectContextPath: 'config/project_context.json',
+        normalK: 14,
+        segmentK: 18,
+        segmentAngleDegrees: 2,
+        segmentMinSize: 30,
+        curvatureThreshold: 0.03,
         segmentPlaneBoundary: true,
-        segmentPlaneOffsetThreshold: 0.05,
+        segmentPlaneOffsetThreshold: 0.03,
         scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
         randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
         randLaMinCoverage: 0.5,
-        randLaMinVote: 0.55,
+        randLaMinVote: 0.65,
         randLaMinConfidence: 0.6,
         processingDirectives: fullSceneDirectives,
         areaName,
@@ -656,8 +657,9 @@ setProcessingDirectivesByRoom((entries) => {
     addActivity(`Submitting ${roomId} to backend pipeline`, 'info')
 
 void (async () => {
-        let jobSubmitted = false
-        let finalStatusFailureCode: string | undefined
+         let jobSubmitted = false
+         let finalStatusFailureCode: string | undefined
+         let pollingTimedOut = false
         try {
           const file = await source.createRawJobFile(roomId)
           const room = roomsRef.current.find((entry) => entry.id === roomId)
@@ -675,12 +677,17 @@ void (async () => {
             classificationMode: 'integration',
             exportMode: 'revit',
             projectContextPath: 'config/project_context.json',
+            normalK: 14,
+            segmentK: 18,
+            segmentAngleDegrees: 2,
+            segmentMinSize: 30,
+            curvatureThreshold: 0.03,
             segmentPlaneBoundary: true,
-            segmentPlaneOffsetThreshold: 0.05,
+            segmentPlaneOffsetThreshold: 0.03,
             scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
             randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
             randLaMinCoverage: 0.5,
-            randLaMinVote: 0.55,
+            randLaMinVote: 0.65,
             randLaMinConfidence: 0.6,
             processingDirectives: directives,
             areaName,
@@ -698,19 +705,29 @@ void (async () => {
           addActivity(`Backend job ${created.id.slice(0, 8)} queued for ${roomId}`, 'success')
           addActivity(`Output folder: ${created.outputDirectory}`, 'info')
 
+         const pollingStartedAt = Date.now()
          let finalStatus = await pipelineApiClient.getJob(created.id)
-         for (let attempt = 0; attempt < 120; attempt += 1) {
+         for (;;) {
            updatePipelineJob(roomId, {
              status: mapBackendStatus(finalStatus.status),
-             stage: finalStatus.status === 'queued' ? 'Queued' : 'Pipeline execution',
-             progress: estimateProgress(finalStatus.status, attempt),
+             stage: finalStatus.progressStage ?? finalStatus.stage ?? 'Pipeline execution',
+             progress: finalStatus.progressPercent ?? 0,
            })
 
-           if (finalStatus.status === 'succeeded' || finalStatus.status === 'failed') {
+           if (isTerminalBackendJobStatus(finalStatus.status)) {
              break
            }
 
-           await wait(1000)
+           if (hasBackendJobPollingTimedOut(pollingStartedAt, Date.now())) {
+             pollingTimedOut = true
+             const timeoutMinutes = BACKEND_JOB_POLL_TIMEOUT_MS / 60_000
+             throw new Error(
+               `Backend job ${created.id.slice(0, 8)} is still ${finalStatus.status} after ${timeoutMinutes} minutes. ` +
+               'The backend may still complete; check the job status before starting another run.',
+             )
+           }
+
+           await wait(BACKEND_JOB_POLL_INTERVAL_MS)
            finalStatus = await pipelineApiClient.getJob(created.id)
          }
 
@@ -770,15 +787,15 @@ void (async () => {
         setRooms((entries) =>
           entries.map((room) => (room.id === roomId ? { ...room, status: 'review' } : room)),
         )
-        updatePipelineJob(roomId, {
-          status: 'review',
-          stage: 'Backend processing failed',
-          progress: 0,
-        })
-addActivity(
-           jobSubmitted
-             ? `Backend job failed: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`
-             : `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`,
+         updatePipelineJob(roomId, {
+           status: 'review',
+           stage: pollingTimedOut ? 'Backend job still running' : 'Backend processing failed',
+           progress: 0,
+         })
+ addActivity(
+            jobSubmitted
+              ? `${pollingTimedOut ? 'Backend job still running' : 'Backend job failed'}: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`
+              : `Backend processing unavailable: ${explainBackendFailure(error instanceof Error ? error.message : 'unknown error', finalStatusFailureCode)}`,
            'warning',
          )
       } finally {

@@ -64,6 +64,8 @@ namespace PointCloudPipeline.Api.Jobs
 
             job.Status = JobStatus.Running;
             job.StartedAtUtc = DateTimeOffset.UtcNow;
+            job.ProgressPercent = 0;
+            job.ProgressStage = "Starting pipeline";
             await _repository.UpdateAsync(job, cancellationToken);
 
             try
@@ -98,17 +100,33 @@ namespace PointCloudPipeline.Api.Jobs
                 await _repository.UpdateAsync(job, cancellationToken);
                 var executor = new PipelineExecutor(stages);
                 ApiRandLaSidecarManager.EnsureSidecarAvailable(context);
-                executor.Execute(context);
+                int totalWorkUnits = stages.Count + 2;
+                await executor.ExecuteAsync(context, async progress =>
+                {
+                    job.ProgressPercent = (int)Math.Round(
+                        progress.CompletedStages * 100d / totalWorkUnits,
+                        MidpointRounding.AwayFromZero);
+                    job.ProgressStage = progress.StageName;
+                    await _repository.UpdateAsync(job, cancellationToken);
+                });
 
                 var revitArtifacts = new RevitArtifactPreparationService(_options, _revitArtifactLogger);
                 job.Stage = JobStage.RevitReview;
+                job.ProgressStage = "Preparing Revit review artifacts";
                 await _repository.UpdateAsync(job, cancellationToken);
                 await revitArtifacts.PrepareAsync(context, job.ProcessingDirectives, cancellationToken);
+                job.ProgressPercent = (int)Math.Round(
+                    (stages.Count + 1) * 100d / totalWorkUnits,
+                    MidpointRounding.AwayFromZero);
+                job.ProgressStage = "Publishing artifacts";
+                await _repository.UpdateAsync(job, cancellationToken);
 
                 PopulateArtifacts(job, context);
 
                 job.Status = JobStatus.Succeeded;
                 job.Stage = JobStage.Succeeded;
+                job.ProgressPercent = 100;
+                job.ProgressStage = "Artifacts ready";
                 job.CompletedAtUtc = DateTimeOffset.UtcNow;
                 await _repository.UpdateAsync(job, cancellationToken);
             }
@@ -118,6 +136,7 @@ namespace PointCloudPipeline.Api.Jobs
                 job.FailureCode = _determineFailureCode(job, ex);
                 job.ErrorMessage = ex.Message;
                 job.Stage = JobStage.Failed;
+                job.ProgressStage = $"Failed during {job.ProgressStage}";
                 job.CompletedAtUtc = DateTimeOffset.UtcNow;
                 await _repository.UpdateAsync(job, cancellationToken);
             }

@@ -14,8 +14,13 @@ param(
     [ValidateSet("ifc", "revit", "both")]
     [string]$ExportMode = "revit",
     [float]$VoxelSize = 0.02,
+    [int]$NormalK = 14,
+    [int]$SegmentK = 18,
+    [double]$SegmentAngle = 2.0,
+    [int]$SegmentMinSize = 30,
+    [double]$CurvatureThreshold = 0.03,
     [bool]$SegmentPlaneBoundary = $true,
-    [double]$SegmentPlaneOffsetThreshold = 0.05,
+    [double]$SegmentPlaneOffsetThreshold = 0.03,
     [switch]$KeepExistingRandLaWorker,
     [switch]$DryRun,
     [switch]$ContinueOnError,
@@ -148,6 +153,11 @@ function Invoke-ModeRun {
         "--python-exe", $script:ResolvedPythonExe,
         "--scan-quality-thresholds", $ScanQualityThresholds,
         "--export-mode", $ExportMode,
+        "--normal-k", $NormalK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+        "--segment-k", $SegmentK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+        "--segment-angle", $SegmentAngle.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+        "--segment-min-size", $SegmentMinSize.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+        "--curvature-threshold", $CurvatureThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture),
         "--segment-plane-boundary", $SegmentPlaneBoundary.ToString().ToLowerInvariant(),
         "--segment-plane-offset-threshold", $SegmentPlaneOffsetThreshold.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     )

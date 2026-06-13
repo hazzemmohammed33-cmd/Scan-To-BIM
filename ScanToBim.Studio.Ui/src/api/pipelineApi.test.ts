@@ -62,12 +62,17 @@ describe('PipelineApiClient', () => {
       classificationMode: 'integration',
       exportMode: 'revit',
       projectContextPath: 'config/project_context.json',
+      normalK: 14,
+      segmentK: 18,
+      segmentAngleDegrees: 2,
+      segmentMinSize: 30,
+      curvatureThreshold: 0.03,
       segmentPlaneBoundary: true,
-      segmentPlaneOffsetThreshold: 0.05,
+      segmentPlaneOffsetThreshold: 0.03,
       scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
       randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
       randLaMinCoverage: 0.5,
-      randLaMinVote: 0.55,
+      randLaMinVote: 0.65,
       randLaMinConfidence: 0.6,
       processingDirectives: {
         originalInstruction: 'Do not draw structural elements',
@@ -84,12 +89,17 @@ describe('PipelineApiClient', () => {
     expect(body.get('InputFormat')).toBe('txt')
     expect(body.get('ExportMode')).toBe('revit')
     expect(body.get('ProjectContextPath')).toBe('config/project_context.json')
+    expect(body.get('NormalK')).toBe('14')
+    expect(body.get('SegmentK')).toBe('18')
+    expect(body.get('SegmentAngleDegrees')).toBe('2')
+    expect(body.get('SegmentMinSize')).toBe('30')
+    expect(body.get('CurvatureThreshold')).toBe('0.03')
     expect(body.get('SegmentPlaneBoundary')).toBe('true')
-    expect(body.get('SegmentPlaneOffsetThreshold')).toBe('0.05')
+    expect(body.get('SegmentPlaneOffsetThreshold')).toBe('0.03')
     expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds_evaluation.yaml')
     expect(body.get('RandLaEndpoint')).toBe('http://127.0.0.1:8002/predict_randla')
     expect(body.get('RandLaMinCoverage')).toBe('0.5')
-    expect(body.get('RandLaMinVote')).toBe('0.55')
+    expect(body.get('RandLaMinVote')).toBe('0.65')
     expect(body.get('RandLaMinConfidence')).toBe('0.6')
     expect(body.get('UserDirectiveOriginalInstruction')).toBe('Do not draw structural elements')
     expect(body.get('UserDirectiveExcludedElements')).toBe('columns,beams')

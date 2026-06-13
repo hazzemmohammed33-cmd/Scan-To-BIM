@@ -1,86 +1,136 @@
-# Agent Instructions
+# CLAUDE.md
 
-## Documentation (canonical docs)
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-When you change pipeline behavior, defaults, CLI flags, API job options, stages, artifacts, or project layout in this folder, **update the same PR/change**:
+## Build & Run Commands
 
-- `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` — canonical architecture, stages, config, artifacts, and handoff intent.
+### C# Solution (PointCloudPipeline.slnx — .NET 10)
 
-Older architecture notes live under `plans/legacy/` for history only. Do not treat them as active guidance unless a user explicitly asks for historical context.
+```powershell
+# Build entire solution
+dotnet build PointCloudPipeline.slnx
 
-Do not add new top-level docs unless asked; extend the canonical `plans/` docs instead. A **Cursor rule** (`.cursor/rules/pointcloud-pipeline-docs.mdc`) may still reference old paths; prefer this CLAUDE.md rule if they conflict.
+# Run the pipeline CLI on an XYZ file
+dotnet run --project PipelineRunner -- --input path\to\scan.xyz
 
-> [!IMPORTANT]
-> This project relies on **MCP (Model Context Protocol)** tools for GitHub and Revit.
-> If your environment is not yet configured, refer to [MCP_SETUP.md](file:///D:/ITI/PCO project/PointCloudPipeline/MCP_SETUP.md).
+# Run the ASP.NET Core API (listens on http://localhost:5055)
+dotnet run --project PointCloudPipeline.Api
 
-> This file is mirrored across CLAUDE.md, AGENTS.md, and GEMINI.md so the same instructions load in any AI environment.
+# Build and run tests
+dotnet test tests\PointCloudPipeline.Tests
 
-You operate within a 3-layer architecture that separates concerns to maximize reliability. LLMs are probabilistic, whereas most business logic is deterministic and requires consistency. This system fixes that mismatch.
+# Run a single test class
+dotnet test tests\PointCloudPipeline.Tests --filter "ClassName=MyTestClass"
+```
 
-## The 3-Layer Architecture
+### React/Vite Studio UI (ScanToBim.Studio.Ui — TypeScript, React 19, Three.js)
 
-**Layer 1: Directive (What to do)**
-- Basically just SOPs written in Markdown, live in `directives/`
-- Define the goals, inputs, tools/scripts to use, outputs, and edge cases
-- Natural language instructions, like you'd give a mid-level employee
+```powershell
+cd ScanToBim.Studio.Ui
+npm install        # first time
+npm run dev        # dev server (http://localhost:5173)
+npm run build      # production build (output: dist/)
+npm run lint       # ESLint
+npm run test       # vitest unit tests
+```
 
-**Layer 2: Orchestration (Decision making)**
-- This is you. Your job: intelligent routing.
-- Read directives, call execution tools in the right order, handle errors, ask for clarification, update directives with learnings
-- You're the glue between intent and execution. E.g you don't try scraping websites yourself—you read `directives/scrape_website.md` and come up with inputs/outputs and then run `execution/scrape_single_site.py`
+### Revit Add-In (ScanToBIM-Studio — .NET 4.8 + WPF)
 
-**Layer 3: Execution (Doing the work)**
-- Deterministic Python scripts in `execution/`
-- Environment variables, api tokens, etc are stored in `.env`
-- Handle API calls, data processing, file operations, database interactions
-- Reliable, testable, fast. Use scripts instead of manual work. Commented well.
+```powershell
+# Build the Revit add-in (auto-runs npm build and copies dist/ to StudioUi/)
+dotnet build ScanToBIM-Studio\ScanToBIM-Studio.sln -c Release
 
-**Why this works:** if you do everything yourself, errors compound. 90% accuracy per step = 59% success over 5 steps. The solution is push complexity into deterministic code. That way you just focus on decision-making.
+# Skip the UI build step (faster iteration when UI hasn't changed)
+dotnet build ScanToBIM-Studio\ScanToBIM-Studio.sln -c Release -p:BuildStudioUi=false
+```
 
-## Operating Principles
+Copy `ScanToBIMStudio.addin` to `%APPDATA%\Autodesk\Revit\Addins\<version>\` so Revit loads the DLL on startup.
 
-**1. Check for tools first**
-Before writing a script, check `execution/` per your directive. Only create new scripts if none exist.
+### Python ML Sidecar
 
-**2. Self-anneal when things break**
-- Read error message and stack trace
-- Fix the script and test it again (unless it uses paid tokens/credits/etc—in which case you check w user first)
-- Update the directive with what you learned (API limits, timing, edge cases)
-- Example: you hit an API rate limit → you then look into API → find a batch endpoint that would fix → rewrite script to accommodate → test → update directive.
+```powershell
+# Activate virtual environment
+.venv\Scripts\activate
 
-**3. Update directives as you learn**
-Directives are living documents. When you discover API constraints, better approaches, common errors, or timing expectations—update the directive. But don't create or overwrite directives without asking unless explicitly told to. Directives are your instruction set and must be preserved (and improved upon over time, not extemporaneously used and then discarded).
+# Start the RandLA worker (exposes GET /health and POST /predict_randla on :8765)
+python ml\bimnet_worker.py
+```
 
-## Self-annealing loop
+---
 
-Errors are learning opportunities. When something breaks:
-1. Fix it
-2. Update the tool
-3. Test tool, make sure it works
-4. Update directive to include new flow
-5. System is now stronger
+## Architecture
 
-## File Organization
+This is a **Scan-to-BIM** system that converts LiDAR point cloud scans (`.xyz`, `.e57`) into Revit BIM elements. The canonical architecture doc is `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`.
 
-**Deliverables vs Intermediates:**
-- **Deliverables**: Google Sheets, Google Slides, or other cloud-based outputs that the user can access
-- **Intermediates**: Temporary files needed during processing
+### Component Map
 
-**Directory structure:**
-- `.tmp/` - All intermediate files (dossiers, scraped data, temp exports). Never commit, always regenerated.
-- `execution/` - Python scripts (the deterministic tools)
-- `directives/` - SOPs in Markdown (the instruction set)
-- `.env` - Environment variables and API keys
-- `credentials.json`, `token.json` - Google OAuth credentials (required files, in `.gitignore`)
+```
+ScanToBim.Studio.Ui/       React/Vite SPA — inspection UI, Three.js point cloud viewer
+ScanToBim.Studio.Desktop/  Standalone WPF host (net10.0-windows) — embeds UI via WebView2
+ScanToBIM-Studio/          Revit add-in (net48/WPF) — embeds UI via WebView2, drives Revit API
+PointCloudPipeline.Api/    ASP.NET Core API (net10.0) — receives uploads, runs pipeline async
+PointCloudEngine/          Class library — all geometry processing and ML integration
+PipelineRunner/            CLI entry point — runs pipeline stages against a local XYZ file
+TestDataGenerator/         Utility for generating fixture scan data
+tests/                     xUnit test suite covering PointCloudEngine + API
+ml/                        Python — RandLA-Net inference worker, training scripts, benchmarks
+external/RandLA-Net        Git submodule — upstream RandLA-Net reference
+```
 
-**Key principle:** Local files are only for processing. Deliverables live in cloud services (Google Sheets, Slides, etc.) where the user can access them. Everything in `.tmp/` can be deleted and regenerated.
+### C# Pipeline Stage Sequence
 
-## Summary
+`PipelineRunner` and `PointCloudPipeline.Api` both execute the same stage sequence via `PointCloudEngine.Pipeline.PipelineExecutor`:
 
-You sit between human intent (directives) and deterministic execution (Python scripts). Read instructions, make decisions, call tools, handle errors, continuously improve the system.
+1. `ReadPointCloudStage` — reads `.xyz` or `.e57` input
+2. `DensityReductionStage` — voxel/hybrid downsampling → `*_filtered.xyz`, `*_reduced.xyz`
+3. `ScanQualityPreflightStage` — optional; runs when classification is requested
+4. `NormalEstimationStage` — per-point normals via KD-tree
+5. `DbscanNoiseRemovalStage` — optional noise filter
+6. `RegionGrowingStage` — geometric segmentation → `SegmentCluster[]` with point-to-segment map
+7. `PcaFeatureExtractionStage` — deterministic descriptors for Tier-B classification
+8. `SegmentClassificationStage` — three modes: `integration` (RandLA + geometry fusion), `geometry` (deterministic only), `model` (RandLA only)
+9. `BimExportStage` — writes `*_bim_handoff.json`, `*_building.ifc`, `*_ai_revit_review.json`
 
-Be pragmatic. Be reliable. Self-anneal.
+`PipelineContext` carries state between stages. `PipelineConfig` is built from CLI args or API job options.
+
+### API Job Flow
+
+The API (`PointCloudPipeline.Api`) accepts scan uploads via multipart form, queues them in `InMemoryJobQueue`, and `PipelineJobProcessor` (a hosted service) runs them. Outputs land under `.tmp/<AreaName>/<RoomName>/IntegratedMode/`. The React UI polls the API for job status and artifact URLs.
+
+API endpoints run on `http://localhost:5055`. Authentication is API-key based (`ApiKeyAuthenticationHandler`). CORS is restricted to `localhost:5173–5199` and `https://scan-to-bim-studio.local`.
+
+### Revit Add-In Bridge
+
+`ScanToBIMStudio` (net48) embeds the React SPA in a WebView2 control. JavaScript in the UI posts JSON messages; `StudioHostMessageRouter` routes them to a `DrawActionPlanRequestQueue`. `DrawActionPlanExternalEventHandler` processes queued plans on Revit's main thread via Revit's `ExternalEvent` API. The Revit element creation services (`RevitElementCreationService`, `RevitStructuralFamilyService`, etc.) consume `*_ai_revit_review.json` artifacts produced by the pipeline.
+
+### ML / RandLA Worker
+
+The Python worker (`ml/bimnet_worker.py`) exposes `POST /predict_randla` on `:8765`. It consumes a scene bundle (`scene.xyz` + `scene.metadata.json` + optional `scene.rgb.csv`) and returns per-point class predictions. The C# `SegmentClassificationStage` calls this endpoint and merges point-level predictions back onto geometry `SegmentCluster` instances using vote thresholds.
+
+Refresh the Git submodule with `git submodule update --init --recursive` to get the upstream RandLA-Net reference at `external/RandLA-Net`.
+
+---
+
+## AI / Agent Orchestration
+
+This project uses a 3-layer architecture for AI-assisted work:
+
+- **`directives/`** — natural-language SOPs that define goals, inputs, scripts to run, and edge cases
+- **`execution/`** — deterministic Python scripts; check here before writing new scripts
+- **`specs/`** — feature specs and plans generated by the `/speckit-*` skills
+
+Always check `execution/` for an existing script before writing a new one. When scripts fail, fix them, test again, then update the directive with what you learned (API limits, edge cases, etc.).
+
+---
+
+## Key Conventions
+
+- **`.tmp/` is disposable** — all intermediate pipeline outputs go here; never commit it
+- **`plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`** is the canonical architecture doc — update it whenever pipeline stages, defaults, CLI flags, or artifact schemas change
+- **`plans/legacy/`** — historical notes only; do not treat as active guidance
+- **MCP tools** for GitHub and Revit integration require setup; see `MCP_SETUP.md`
+- The solution targets **net10.0** for all non-Revit projects; the Revit add-in targets **net48** (Revit's required runtime)
+- The UI is an **npm workspace** in `ScanToBim.Studio.Ui/`; the Revit build MSBuild target runs `npm run build` automatically before copying `dist/` into the add-in output
 
 <!-- SPECKIT START -->
 Current Spec Kit plan: `specs/015-revit-webview2-bridge/plan.md`
@@ -89,7 +139,7 @@ Current Spec Kit plan: `specs/015-revit-webview2-bridge/plan.md`
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **PointCloudPipeline** (9818 symbols, 21118 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **PointCloudPipeline** (9872 symbols, 21281 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
 

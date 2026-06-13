@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 
@@ -14,6 +14,27 @@ function mockHealthFetch() {
     const url = input instanceof Request ? input.url : String(input)
     if (url.endsWith('/health/ready')) {
       return new Response(JSON.stringify({ status: 'ready' }), { status: 200 })
+    }
+    if (url.endsWith('/health/services')) {
+      return Response.json({
+        api: { status: 'ok', endpoint: 'http://localhost:5055' },
+        ollama: { status: 'ok', endpoint: 'http://127.0.0.1:11434' },
+        sidecar: { status: 'ok', endpoint: 'http://127.0.0.1:8765', model: 'gemma3:12b-it-qat' },
+      })
+    }
+    if (url.endsWith('/demo/conferenceRoom_2_preview.txt')) {
+      return new Response(demoScanText, { status: 200 })
+    }
+
+    throw new Error(`Unexpected backend call in this test: ${url}`)
+  })
+}
+
+function mockOfflineBackendFetch() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/health/ready')) {
+      return new Response(JSON.stringify({ status: 'offline' }), { status: 503 })
     }
     if (url.endsWith('/health/services')) {
       return Response.json({
@@ -432,6 +453,19 @@ it('shows the backend status control in the top bar', async () => {
     expect(screen.getByText('Active jobs')).toBeInTheDocument()
     expect(screen.getByText('Review / failed jobs')).toBeInTheDocument()
     expect(screen.getAllByText('1').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('shows the studio backend row when the host backend is offline', async () => {
+    mockOfflineBackendFetch()
+    seedStoredPipelineJobs()
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check Backend' }))
+
+    const menu = await screen.findByRole('menu', { name: 'System status' })
+    expect(within(menu).getByText('Studio backend')).toBeInTheDocument()
+    expect(within(menu).getByText('OFFLINE')).toBeInTheDocument()
+    expect(within(menu).getByText('Pipeline API')).toBeInTheDocument()
   })
 
   it('toggles the backend status popover from the Check Backend button', async () => {

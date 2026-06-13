@@ -19,18 +19,18 @@ namespace PointCloudEngine.Segmentation
         /// </summary>
         public static RegionGrowingResult Segment(
             List<PointWithNormal> pointsWithNormals,
-            int kNeighbors = 30,
-            float angleThresholdDegrees = 5.0f,
-            int minClusterSize = 50,
+            int kNeighbors = 18,
+            float angleThresholdDegrees = 2.0f,
+            int minClusterSize = 30,
             int maxClusterSize = 1_000_000,
-            float curvatureThreshold = 0.05f,
+            float curvatureThreshold = 0.03f,
             bool enableColorBoundary = true,
             float colorBoundaryThreshold = 25.0f,
             bool enableOrientationBoundary = true,
             float horizontalNormalZMin = 0.65f,
             float verticalNormalZMax = 0.45f,
             bool enablePlaneBoundary = true,
-            float planeOffsetThreshold = 0.05f,
+            float planeOffsetThreshold = 0.03f,
             KdTree? kdTree = null)
         {
             int pointCount = pointsWithNormals.Count;
@@ -225,18 +225,18 @@ namespace PointCloudEngine.Segmentation
 
         public static RegionGrowingResult SegmentWithStats(
             List<PointWithNormal> pointsWithNormals,
-            int kNeighbors = 30,
-            float angleThresholdDegrees = 5.0f,
-            int minClusterSize = 50,
+            int kNeighbors = 18,
+            float angleThresholdDegrees = 2.0f,
+            int minClusterSize = 30,
             int maxClusterSize = 1_000_000,
-            float curvatureThreshold = 0.05f,
+            float curvatureThreshold = 0.03f,
             bool enableColorBoundary = true,
             float colorBoundaryThreshold = 25.0f,
             bool enableOrientationBoundary = true,
             float horizontalNormalZMin = 0.65f,
             float verticalNormalZMax = 0.45f,
             bool enablePlaneBoundary = true,
-            float planeOffsetThreshold = 0.05f)
+            float planeOffsetThreshold = 0.03f)
         {
             Console.WriteLine("  Region Growing Segmenter (Curvature-based):");
             Console.WriteLine($"    K neighbors      : {kNeighbors}");

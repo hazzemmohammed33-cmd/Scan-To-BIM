@@ -499,12 +499,8 @@ export function PointCloudViewer({
           <div className="viewer-message viewer-loading" role="status" aria-live="polite">
             <div className="viewer-loading-card">
               <div className="spinner" />
-              <strong>{mode === 'raw' ? 'CONVERTING E57 TO XYZ' : 'LOADING XYZ PREVIEW'}</strong>
-              <span>
-                {mode === 'raw'
-                  ? 'The raw scan will appear as soon as conversion finishes.'
-                  : 'Preparing the point cloud preview.'}
-              </span>
+              <strong>Viewport is loading</strong>
+              <span>Your raw scan will be displayed soon</span>
             </div>
           </div>
         )}

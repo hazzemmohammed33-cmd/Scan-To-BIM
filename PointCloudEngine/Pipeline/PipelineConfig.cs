@@ -90,19 +90,19 @@ namespace PointCloudEngine.Pipeline
             DensityReductionMode densityMode = DensityReductionMode.VoxelGrid;
             float voxelSize = 0.02f;
             float minimumDistance = 0.025f;
-            int normalK = 20;
-            int segmentK = 30;
-            float segmentAngle = 5.0f;
-            int segmentMinSize = 50;
+            int normalK = 14;
+            int segmentK = 18;
+            float segmentAngle = 2.0f;
+            int segmentMinSize = 30;
             int segmentMaxSize = 1_000_000;
-            float curvatureThreshold = 0.05f;
+            float curvatureThreshold = 0.03f;
             bool segmentColorBoundary = true;
             float segmentColorThreshold = 25.0f;
             bool segmentOrientationBoundary = true;
             float segmentOrientationHorizontalNormalZMin = 0.65f;
             float segmentOrientationVerticalNormalZMax = 0.45f;
             bool segmentPlaneBoundary = true;
-            float segmentPlaneOffsetThreshold = 0.05f;
+            float segmentPlaneOffsetThreshold = 0.03f;
             bool postAssignEnabled = false;
             int postAssignK = 12;
             float postAssignMinNormalDot = 0.88f;
@@ -176,7 +176,7 @@ namespace PointCloudEngine.Pipeline
             int randLaRequestTimeoutSeconds = 180;
             int randLaMaxPointsPerPass = 120000;
             float randLaMinCoverageRatio = 0.50f;
-            float randLaMinWinningVoteRatio = 0.55f;
+            float randLaMinWinningVoteRatio = 0.65f;
             float randLaMinMeanConfidence = 0.60f;
 
             ApplyRuntimeOptions(
@@ -1754,23 +1754,23 @@ namespace PointCloudEngine.Pipeline
 
     public sealed class NormalEstimationConfig
     {
-        public int KNeighbors { get; init; } = 20;
+        public int KNeighbors { get; init; } = 14;
     }
 
     public sealed class RegionGrowingConfig
     {
-        public int KNeighbors { get; init; } = 30;
-        public float AngleThresholdDegrees { get; init; } = 5.0f;
-        public int MinClusterSize { get; init; } = 50;
+        public int KNeighbors { get; init; } = 18;
+        public float AngleThresholdDegrees { get; init; } = 2.0f;
+        public int MinClusterSize { get; init; } = 30;
         public int MaxClusterSize { get; init; } = 1_000_000;
-        public float CurvatureThreshold { get; init; } = 0.05f;
+        public float CurvatureThreshold { get; init; } = 0.03f;
         public bool EnableColorBoundary { get; init; } = true;
         public float ColorBoundaryThreshold { get; init; } = 25.0f;
         public bool EnableOrientationBoundary { get; init; } = true;
         public float OrientationHorizontalNormalZMin { get; init; } = 0.65f;
         public float OrientationVerticalNormalZMax { get; init; } = 0.45f;
         public bool EnablePlaneBoundary { get; init; } = true;
-        public float PlaneOffsetThreshold { get; init; } = 0.05f;
+        public float PlaneOffsetThreshold { get; init; } = 0.03f;
 
         /// <summary>When true, orphan points are merged into the nearest segment that passes the normal gate.</summary>
         public bool PostAssignEnabled { get; init; }
@@ -1852,7 +1852,7 @@ namespace PointCloudEngine.Pipeline
         public int RequestTimeoutSeconds { get; init; } = 180;
         public int MaxPointsPerPass { get; init; } = 120000;
         public float MinimumCoverageRatio { get; init; } = 0.50f;
-        public float MinimumWinningVoteRatio { get; init; } = 0.55f;
+        public float MinimumWinningVoteRatio { get; init; } = 0.65f;
         public float MinimumMeanConfidence { get; init; } = 0.60f;
     }
 

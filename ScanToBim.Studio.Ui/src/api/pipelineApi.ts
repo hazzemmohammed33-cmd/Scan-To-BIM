@@ -16,6 +16,8 @@ export interface PipelineApiJobStatusResponse {
    id: string
    status: PipelineApiJobStatus
    stage?: string
+   progressPercent?: number
+   progressStage?: string
    failureCode?: string
    createdBy: string
    inputFilePath: string
@@ -44,6 +46,11 @@ export interface PipelineJobUploadOptions {
   classificationMode?: 'integration' | 'geometry' | 'model'
   exportMode?: 'ifc' | 'revit' | 'both'
   projectContextPath?: string
+  normalK?: number
+  segmentK?: number
+  segmentAngleDegrees?: number
+  segmentMinSize?: number
+  curvatureThreshold?: number
   segmentPlaneBoundary?: boolean
   segmentPlaneOffsetThreshold?: number
   scanQualityThresholdsPath?: string
@@ -149,8 +156,13 @@ export class PipelineApiClient {
     form.append('Force', String(options.force ?? true))
     form.append('ClassificationMode', options.classificationMode ?? 'integration')
     form.append('ExportMode', options.exportMode ?? 'revit')
+    form.append('NormalK', String(options.normalK ?? 14))
+    form.append('SegmentK', String(options.segmentK ?? 18))
+    form.append('SegmentAngleDegrees', String(options.segmentAngleDegrees ?? 2))
+    form.append('SegmentMinSize', String(options.segmentMinSize ?? 30))
+    form.append('CurvatureThreshold', String(options.curvatureThreshold ?? 0.03))
     form.append('SegmentPlaneBoundary', String(options.segmentPlaneBoundary ?? true))
-    form.append('SegmentPlaneOffsetThreshold', String(options.segmentPlaneOffsetThreshold ?? 0.05))
+    form.append('SegmentPlaneOffsetThreshold', String(options.segmentPlaneOffsetThreshold ?? 0.03))
     if (options.inputFormat) {
       form.append('InputFormat', options.inputFormat)
     }

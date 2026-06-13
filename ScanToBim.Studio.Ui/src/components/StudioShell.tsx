@@ -335,6 +335,12 @@ export function StudioShell({
       : backendStatus === 'checking'
         ? 'BACKEND CHECKING'
         : 'BACKEND OFFLINE'
+  const backendStateLabel =
+    backendStatus === 'connected'
+      ? 'RUNNING'
+      : backendStatus === 'checking'
+        ? 'CHECKING'
+        : 'OFFLINE'
   const shellStyle = useMemo(
     () =>
       ({
@@ -513,6 +519,19 @@ return (
                 </div>
                 <strong className={`status-summary ${backendStatus}`}>{backendSummary}</strong>
                 <div className="status-row">
+                  {backendStatus === 'connected' ? (
+                    <Check size={16} color="var(--success)" />
+                  ) : backendStatus === 'checking' ? (
+                    <RefreshCcw size={16} color="var(--warning)" />
+                  ) : (
+                    <AlertCircle size={16} color="var(--danger)" />
+                  )}
+                  <span>Studio backend</span>
+                  <strong className={backendStatus === 'offline' ? 'status-value-warning' : undefined}>
+                    {backendStateLabel}
+                  </strong>
+                </div>
+                <div className="status-row">
                   <Check size={16} color="var(--success)" />
                   <span>Studio UI</span>
                   <strong>RUNNING</strong>
@@ -671,9 +690,6 @@ return (
           </section>
         )}
       </section>
-      <footer className="status-bar">
-        <span>{backendStatus === 'connected' ? `API: ${backendEndpoint}` : 'BACKEND FALLBACK MODE'}</span>
-      </footer>
     </div>
   )
 }

@@ -8,14 +8,14 @@ param(
     [string]$OllamaModel = "qwen3:8b",
     [int]$AiSidecarPort = 8765,
     [double]$VoxelSize = 0.02,
-    [int]$NormalK = 20,
-    [int]$SegmentK = 30,
-    [double]$SegmentAngle = 5.0,
-    [int]$SegmentMinSize = 50,
-    [double]$CurvatureThreshold = 0.05,
+    [int]$NormalK = 14,
+    [int]$SegmentK = 18,
+    [double]$SegmentAngle = 2.0,
+    [int]$SegmentMinSize = 30,
+    [double]$CurvatureThreshold = 0.03,
     [bool]$SegmentPlaneBoundary = $true,
-    [double]$SegmentPlaneOffsetThreshold = 0.05,
-    [double]$RandLaMinVote = 0.55,
+    [double]$SegmentPlaneOffsetThreshold = 0.03,
+    [double]$RandLaMinVote = 0.65,
     [switch]$Force
 )
 

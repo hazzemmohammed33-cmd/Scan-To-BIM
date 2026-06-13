@@ -81,6 +81,14 @@ listed in `PointCloudPipeline.slnx`; the React/Vite UI remains a separate npm
 workspace that consumes demo artifacts and optional API responses without
 changing the pipeline execution path.
 
+The Studio processing popup presents the active job as eight user-facing
+milestones: Pre-processing, Preflight, Geometric Segmentation, RandLA
+Classification, Handoff to LLM, LLM Orchestration Layer, Validation and
+Hydration Layer, and Artifact Production. Completed milestones are marked green
+with check icons. The API currently exposes coarse job phases, so the UI maps
+pipeline progress across the detailed milestones and treats `revitreview` as
+the start of LLM orchestration; a succeeded job completes every milestone.
+
 When the Studio UI submits a local `.xyz` through the API upload route, the API
 runs the same integrated C# stage sequence used by local pipeline execution and
 writes outputs under:
@@ -138,10 +146,12 @@ Studio upload jobs send explicit integrated-mode intent instead of relying on
 API-only defaults: `ClassificationMode=integration`,
 `RunSegmentClassification=true`, `WriteFeatureCsv=true`, `Force=true`,
 `ExportMode=revit`, `ProjectContextPath=config/project_context.json`,
-`SegmentPlaneBoundary=true`, `SegmentPlaneOffsetThreshold=0.05`,
+`NormalK=14`, `SegmentK=18`, `SegmentAngleDegrees=2`,
+`SegmentMinSize=30`, `CurvatureThreshold=0.03`,
+`SegmentPlaneBoundary=true`, `SegmentPlaneOffsetThreshold=0.03`,
 `ScanQualityThresholdsPath=config/scan_quality_thresholds_evaluation.yaml`, and
 the active RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
-`RandLaMinVote`, `RandLaMinConfidence`). Chat-initiated constrained jobs also
+`RandLaMinVote=0.65`, `RandLaMinConfidence`). Chat-initiated constrained jobs also
 send `UserDirectiveOriginalInstruction`, `UserDirectiveExcludedElements`, and
 `UserDirectiveIsFullScene`. `Process entire scene` always sends an empty
 exclusion list and is treated as the default unconstrained run. User exclusions
@@ -174,6 +184,15 @@ worker when present, probe the predict route, auto-launch the configured
 loopback worker when absent, and mark learned inference degraded only after that
 startup/polling flow fails. The runtime YAML loader accepts the checked-in
 `randla_*` key names for endpoint and learned acceptance gates.
+Studio job polling uses a 1-second interval with a 15-minute elapsed-time
+deadline. The job status response owns `progressPercent` and `progressStage`;
+progress advances from completed pipeline stages, Revit artifact preparation,
+and artifact publication rather than elapsed polling time. The Studio animates
+between backend updates but does not invent intermediate completion values.
+Only backend `succeeded` and `failed` states are terminal. Reaching the Studio
+polling deadline reports that the job is still active and may complete later,
+rather than misreporting a backend failure. Operators should check the existing
+job before starting another run.
 Deleting a scan from the Studio UI calls the authenticated
 `DELETE /v1/scan-storage?areaName=...&roomName=...` endpoint, which removes that
 room root, including both `Input/` and `IntegratedMode/`, after validating the
@@ -519,7 +538,7 @@ including segments with no matching learned predictions.
 The current 008 RandLA runtime migration defaults are:
 
 - coverage ratio: `0.50`
-- winning vote ratio: `0.55`
+- winning vote ratio: `0.65`
 - mean confidence: `0.60`
 - RandLA request timeout: `180s`
 
@@ -546,12 +565,16 @@ are aggregated back to geo segments. The split can be disabled with
 `--segment-horizontal-normal-z-min` and `--segment-vertical-normal-z-max`.
 Region growing also applies a local plane-offset boundary by default. A neighbor
 can join a growing region only when the local tangent-plane offset
-`abs(dot(neighbor - current, current_normal))` is at or below `0.05 m`, after the
+`abs(dot(neighbor - current, current_normal))` is at or below `0.03 m`, after the
 normal-angle gate has also passed. This prevents touching or nearly touching
 surfaces on different planes from becoming one geo segment before RandLA coverage,
 vote, and confidence are aggregated. The plane gate can be disabled with
 `--segment-plane-boundary false`, or tuned with
 `--segment-plane-offset-threshold`.
+The integrated segmentation profile also defaults to normal K `14`, segment K
+`18`, normal-angle threshold `2 degrees`, minimum cluster size `30`, and
+curvature threshold `0.03`. These values are shared by direct runner use, API
+jobs, Revit Studio uploads, and checked-in orchestration scripts.
 
 For priority model labels (`Door`, `Beam`, `Column`, `Wall`, and `Window`), the configured
 coverage, vote, and confidence thresholds decide whether the model label can
@@ -652,6 +675,11 @@ Key settings:
 - `classification.randla_min_coverage_ratio`
 - `classification.randla_min_winning_vote_ratio`
 - `classification.randla_min_mean_confidence`
+- `--normal-k`
+- `--segment-k`
+- `--segment-angle`
+- `--segment-min-size`
+- `--curvature-threshold`
 - `--segment-orientation-boundary`
 - `--segment-horizontal-normal-z-min`
 - `--segment-vertical-normal-z-max`
@@ -758,9 +786,9 @@ renames the primary viewable XYZ to `<area>-<room>-<mode>Mode.xyz` when the
 run succeeds, for example `area1-conference2-integrationMode.xyz`. The source
 semantic-label XYZ is moved rather than copied so the mode folder does not keep
 both `*_semantic_labels.xyz` and a second primary view file.
-The batch runner forwards the segment plane-boundary controls, including
-`-SegmentPlaneBoundary` and `-SegmentPlaneOffsetThreshold`, to the pipeline
-runner for all three modes.
+The batch runner forwards the tuned normal/segment neighborhood, angle, minimum
+size, curvature, and plane-boundary controls to the pipeline runner for all
+three modes.
 By default, the batch mode runner requests `--export-mode revit`, so mode runs
 emit the AI Revit review artifact and do not emit the compatibility
 `*_bim_handoff.json` / `*_building.ifc` pair unless an operator explicitly uses

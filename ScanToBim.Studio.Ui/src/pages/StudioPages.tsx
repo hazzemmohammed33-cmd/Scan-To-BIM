@@ -13,6 +13,7 @@ import { addHostNotificationListener, drawActionPlan } from '../bridge/revitHost
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type { HostNotification, RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import { processingStageStatus, processingStages } from './processingStages.ts'
 import {
   roomLabel,
   useImportViewModel,
@@ -252,28 +253,6 @@ export function ProcessingPage() {
   const { roomId, room, cloud, loading, progress, stage, complete, completeDisabled } =
     useProcessingViewModel()
 
-  // Define processing stages in order
-  const stages = [
-    { key: 'preprocessing', label: 'Pre-processing' },
-    { key: 'preflight', label: 'Preflight' },
-    { key: 'segmentation', label: 'Geometric Segmentation' },
-    { key: 'classification', label: 'RandLA Classification' },
-    { key: 'handoff', label: 'Handoff to Model' },
-    { key: 'model', label: 'Model Output' }
-  ]
-
-  // Find current stage index
-  const currentStageIndex = stages.findIndex(s =>
-    stage.toLowerCase().includes(s.key) ||
-    stage.toLowerCase().includes(s.label.toLowerCase().replace(/ /g, '')))
-
-  // Determine stage status
-  const getStageStatus = (index: number) => {
-    if (index < currentStageIndex) return 'done'
-    if (index === currentStageIndex && currentStageIndex >= 0) return 'running'
-    return ''
-  }
-
   return (
     <StudioShell
       title="Processing Point Cloud"
@@ -290,20 +269,32 @@ export function ProcessingPage() {
             <span>{stage}</span>
             <strong>{progress}%</strong>
           </div>
-          <progress value={progress} max={100} />
+          <div
+            className="processing-progress"
+            role="progressbar"
+            aria-label="Point-cloud processing progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progress}
+          >
+            <div className="processing-progress-value" style={{ width: `${progress}%` }} />
+          </div>
           <ul className="stage-list">
-            {stages.map((s, i) => (
-              <li key={s.key} className={getStageStatus(i)}>
-                {getStageStatus(i) === 'done' ? (
-                  <Check size={13} />
-                ) : getStageStatus(i) === 'running' ? (
-                  <RotateCcw size={13} />
-                ) : (
-                  <span className="stage-indicator" />
-                )}
-                {s.label}
-              </li>
-            ))}
+            {processingStages.map((processingStage, index) => {
+              const status = processingStageStatus(index, stage, progress)
+              return (
+                <li key={processingStage.key} className={status} data-stage-status={status}>
+                  {status === 'done' ? (
+                    <Check size={13} aria-hidden="true" />
+                  ) : status === 'running' ? (
+                    <RotateCcw size={13} aria-hidden="true" />
+                  ) : (
+                    <span className="stage-indicator" />
+                  )}
+                  {processingStage.label}
+                </li>
+              )
+            })}
           </ul>
           <button
             className="primary-action"

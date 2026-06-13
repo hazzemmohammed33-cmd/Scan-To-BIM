@@ -12,7 +12,7 @@ public sealed class PipelineConfigTests
         var config = new RandLaInferenceConfig();
 
         Assert.Equal(0.50f, config.MinimumCoverageRatio);
-        Assert.Equal(0.55f, config.MinimumWinningVoteRatio);
+        Assert.Equal(0.65f, config.MinimumWinningVoteRatio);
         Assert.Equal(0.60f, config.MinimumMeanConfidence);
         Assert.Equal(180, config.RequestTimeoutSeconds);
     }
@@ -135,7 +135,22 @@ public sealed class PipelineConfigTests
         PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
 
         Assert.True(config.RegionGrowing.EnablePlaneBoundary);
-        Assert.Equal(0.05f, config.RegionGrowing.PlaneOffsetThreshold);
+        Assert.Equal(0.03f, config.RegionGrowing.PlaneOffsetThreshold);
+    }
+
+    [Fact]
+    public void FromArgs_UsesTunedIntegratedSegmentationDefaults()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig("classification: {}\n");
+
+        PipelineConfig config = PipelineConfig.FromArgs(Array.Empty<string>(), workspace.RoomPath);
+
+        Assert.Equal(14, config.NormalEstimation.KNeighbors);
+        Assert.Equal(18, config.RegionGrowing.KNeighbors);
+        Assert.Equal(2.0f, config.RegionGrowing.AngleThresholdDegrees);
+        Assert.Equal(30, config.RegionGrowing.MinClusterSize);
+        Assert.Equal(0.03f, config.RegionGrowing.CurvatureThreshold);
+        Assert.Equal(0.03f, config.RegionGrowing.PlaneOffsetThreshold);
     }
 
     [Fact]
