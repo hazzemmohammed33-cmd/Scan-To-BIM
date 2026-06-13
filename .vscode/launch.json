@@ -2,13 +2,24 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Launch Rhino Plugin",
-            "type": "clr",
+            "name": "Launch PipelineRunner",
+            "type": "coreclr",
             "request": "launch",
-            "preLaunchTask": "build",
-            "program": "C:\\Program Files\\Rhino 8\\System\\Rhino.exe",
+            "preLaunchTask": "build-pipeline",
+            "program": "${workspaceFolder}/PipelineRunner/bin/Debug/net10.0/PipelineRunner.dll",
             "args": [],
-            "cwd": "${workspaceFolder}/BimGenerator",
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "console": "internalConsole"
+        },
+        {
+            "name": "Launch PointCloudPipeline.Api",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build-api",
+            "program": "${workspaceFolder}/PointCloudPipeline.Api/bin/Debug/net10.0/PointCloudPipeline.Api.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}",
             "stopAtEntry": false,
             "console": "internalConsole"
         }

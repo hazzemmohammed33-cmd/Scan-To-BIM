@@ -67,7 +67,12 @@ if (-not $NoSidecar) {
     } else {
         Write-Host "Starting Revit Sidecar..."
         
-        $pythonExe = Get-Command "python" -ErrorAction SilentlyContinue
+        $venvPythonPath = Join-Path $root ".venv\Scripts\python.exe"
+        if (Test-Path $venvPythonPath) {
+            $pythonExe = [PSCustomObject]@{ Source = $venvPythonPath }
+        } else {
+            $pythonExe = Get-Command "python" -ErrorAction SilentlyContinue
+        }
         $sidecarPath = Join-Path $root "ml\ollama_revit_sidecar.py"
         
         if (-not (Test-Path $sidecarPath)) {

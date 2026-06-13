@@ -195,7 +195,7 @@ return (
                       onDragEnd={() => setDropTargetFolderId(null)}
                     >
                       <div className="room-row">
-                        <NavLink className="room-link" to={`/viewer/raw/${room.id}`}>
+                        <NavLink className="room-link" to={`/workspace/${room.id}`}>
                           <span className={`status-dot ${room.status}`} />
                           <strong>{room.name}</strong>
                           <small>{room.status}</small>
@@ -312,7 +312,7 @@ export function StudioShell({
   inspector,
   children,
 }: StudioShellProps) {
-  const { activity, backendStatus, backendEndpoint, pipelineJobs } =
+  const { activity, backendStatus, backendEndpoint, pipelineJobs, checkBackendStatus } =
     useStudioState()
   const { setCurrentStep, setIsOpen } = useTour()
   const location = useLocation()
@@ -394,6 +394,11 @@ const checkAllServices = useCallback(async () => {
     setServiceStatus(results)
   }, [backendEndpoint])
 
+  const handleRetry = useCallback(() => {
+    checkBackendStatus()
+    void checkAllServices()
+  }, [checkBackendStatus, checkAllServices])
+
   useEffect(() => {
     const handleResize = () => syncPanelsToViewport()
     handleResize()
@@ -465,11 +470,22 @@ return (
         <div className="header-actions">
           <div className="backend-status-badge">
             {backendStatus === 'connected' ? (
-              <span style={{ color: 'var(--success)', fontSize: '12px' }}>BACKEND CONNECTED</span>
+              <span className="backend-status-label connected">BACKEND CONNECTED</span>
             ) : backendStatus === 'checking' ? (
-              <span style={{ color: 'var(--warning)', fontSize: '12px' }}>BACKEND CHECKING</span>
+              <span className="backend-status-label checking">
+                <RefreshCcw size={12} className="spin" />
+                BACKEND CHECKING
+              </span>
             ) : (
-              <span style={{ color: 'var(--danger)', fontSize: '12px' }}>BACKEND OFFLINE</span>
+              <button
+                type="button"
+                className="backend-status-label offline"
+                title="Click to retry backend connection"
+                onClick={handleRetry}
+              >
+                <RefreshCcw size={12} />
+                BACKEND OFFLINE
+              </button>
             )}
           </div>
           <button
@@ -562,6 +578,16 @@ return (
                   <span>Review / failed jobs</span>
                   <strong className={reviewJobCount > 0 ? 'status-value-warning' : undefined}>{reviewJobCount}</strong>
                 </div>
+                {backendStatus === 'offline' && (
+                  <button
+                    type="button"
+                    className="status-retry-btn"
+                    onClick={handleRetry}
+                  >
+                    <RefreshCcw size={14} />
+                    Retry Connection
+                  </button>
+                )}
                 <p className="status-note">
                   The UI can preview local XYZ data without the API, but processing requires the Pipeline API.
                 </p>

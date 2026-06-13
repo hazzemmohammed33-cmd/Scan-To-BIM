@@ -1,7 +1,12 @@
 temp_log.txt
 temp_branch_output.txt
 
-# Archived legacy code, experiments, and scratch material (see Legacy/README.md)
+# Legacy root workspace files removed from the active repo layout
+gitignore.txt
+New folder.code-workspace
+log_train_S3DISArea_1.txt
+
+# Archived legacy code, experiments, and scratch material
 Legacy/
 
 # Visual Studio private cache — lock files, indexes, never commit these

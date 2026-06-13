@@ -349,6 +349,26 @@ describe('Studio navigation and mock actions', () => {
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
   })
 
+  it('opens a selected raw scan in the workspace with its point cloud preview', async () => {
+    mockHealthFetch()
+    window.history.pushState({}, '', '/import')
+    const { container } = render(<App />)
+    const file = new File([demoScanText], 'office-1.xyz', { type: 'text/plain' })
+
+    fireEvent.change(screen.getByLabelText('Browse Scan Source'), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole('button', { name: /Preview Raw Scan/i }))
+
+    await waitFor(() => expect(window.location.pathname).toBe('/workspace/office-1'))
+    expect(await screen.findByText('office-1.xyz')).toBeInTheDocument()
+    expect(screen.getByText('3 / 3 points shown')).toBeInTheDocument()
+    expect(container.querySelector('[data-tour="ai-chat"]')).toBeInTheDocument()
+    expect(screen.queryByText('NO XYZ PREVIEW AVAILABLE')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /office-1uploaded/i })).toHaveAttribute(
+      'href',
+      '/workspace/office-1',
+    )
+  })
+
   it('shows the walkthrough launcher while keeping import usable', async () => {
     mockHealthFetch()
     window.history.pushState({}, '', '/import')

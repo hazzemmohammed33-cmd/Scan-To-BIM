@@ -268,7 +268,7 @@ function Scene({
       {highlightGeometry && (
         <points geometry={highlightGeometry} visible={visible} renderOrder={2}>
           <pointsMaterial
-            color="#0066cc"
+            color="#ffffff"
             size={Math.max(pointSize + 2, 4)}
             sizeAttenuation={false}
             toneMapped={false}

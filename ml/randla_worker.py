@@ -16,6 +16,8 @@ import os
 import shutil
 import subprocess
 import sys
+
+import numpy as np
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -516,58 +518,56 @@ def _predict_points(
     if not points:
         return [], False
 
-    xs = [p[0] for p in points]
-    ys = [p[1] for p in points]
-    zs = [p[2] for p in points]
-
-    x_min, x_max = min(xs), max(xs)
-    y_min, y_max = min(ys), max(ys)
-    z_min, z_max = min(zs), max(zs)
-    x_span = max(x_max - x_min, 1e-6)
-    y_span = max(y_max - y_min, 1e-6)
-    z_span = max(z_max - z_min, 1e-6)
-    x_center = (x_min + x_max) * 0.5
-    y_center = (y_min + y_max) * 0.5
-
-    floor_band_high = min(z_min + max(0.12, z_span * 0.08), _percentile(zs, 0.12))
-    ceiling_band_low = max(z_max - max(0.12, z_span * 0.08), _percentile(zs, 0.88))
     labels = _label_ids(label_space)
-    chunked_internally = len(points) > max_points_per_pass
-    predictions: List[Dict[str, Any]] = []
+    arr = np.array(points, dtype=np.float64)
+    xs, ys, zs = arr[:, 0], arr[:, 1], arr[:, 2]
 
-    for chunk_start in range(0, len(points), max_points_per_pass):
-        chunk = points[chunk_start: chunk_start + max_points_per_pass]
-        for offset, (x, y, z) in enumerate(chunk):
-            point_index = chunk_start + offset
-            if z <= floor_band_high:
-                class_id = labels["floor"]
-                confidence = _confidence(0.78 + (floor_band_high - z) / max(z_span, 1.0) * 0.12)
-            elif z >= ceiling_band_low:
-                class_id = labels["ceiling"]
-                confidence = _confidence(0.78 + (z - ceiling_band_low) / max(z_span, 1.0) * 0.12)
-            else:
-                edge_score = max(
-                    abs(x - x_center) / (x_span * 0.5 + 1e-6),
-                    abs(y - y_center) / (y_span * 0.5 + 1e-6),
-                )
-                if edge_score >= 0.6:
-                    class_id = labels["wall"]
-                    confidence = _confidence(0.58 + min(edge_score, 1.5) * 0.18)
-                else:
-                    class_id = labels["clutter"]
-                    confidence = 0.56
+    x_span = max(float(xs.max() - xs.min()), 1e-6)
+    y_span = max(float(ys.max() - ys.min()), 1e-6)
+    z_min, z_max = float(zs.min()), float(zs.max())
+    z_span = max(z_max - z_min, 1e-6)
+    x_center = float(xs.min() + xs.max()) * 0.5
+    y_center = float(ys.min() + ys.max()) * 0.5
 
-            if not math.isfinite(confidence):
-                confidence = 0.50
+    floor_band_high = min(z_min + max(0.12, z_span * 0.08), float(np.percentile(zs, 12)))
+    ceiling_band_low = max(z_max - max(0.12, z_span * 0.08), float(np.percentile(zs, 88)))
 
-            predictions.append(
-                {
-                    "point_index": point_index,
-                    "class_id": class_id,
-                    "confidence": round(confidence, 6),
-                }
-            )
+    n = len(points)
+    class_ids = np.full(n, labels["clutter"], dtype=np.int32)
+    confidences = np.full(n, 0.56, dtype=np.float64)
 
+    floor_mask = zs <= floor_band_high
+    class_ids[floor_mask] = labels["floor"]
+    confidences[floor_mask] = np.clip(
+        0.78 + (floor_band_high - zs[floor_mask]) / z_span * 0.12, 0.0, 0.99
+    )
+
+    ceil_mask = zs >= ceiling_band_low
+    class_ids[ceil_mask] = labels["ceiling"]
+    confidences[ceil_mask] = np.clip(
+        0.78 + (zs[ceil_mask] - ceiling_band_low) / z_span * 0.12, 0.0, 0.99
+    )
+
+    mid_mask = ~floor_mask & ~ceil_mask
+    edge_score = np.maximum(
+        np.abs(xs - x_center) / (x_span * 0.5 + 1e-6),
+        np.abs(ys - y_center) / (y_span * 0.5 + 1e-6),
+    )
+    wall_mask = mid_mask & (edge_score >= 0.6)
+    class_ids[wall_mask] = labels["wall"]
+    confidences[wall_mask] = np.clip(
+        0.58 + np.minimum(edge_score[wall_mask], 1.5) * 0.18, 0.0, 0.99
+    )
+
+    chunked_internally = n > max_points_per_pass
+    predictions: List[Dict[str, Any]] = [
+        {
+            "point_index": i,
+            "class_id": int(class_ids[i]),
+            "confidence": round(float(confidences[i]), 6),
+        }
+        for i in range(n)
+    ]
     return predictions, chunked_internally
 
 

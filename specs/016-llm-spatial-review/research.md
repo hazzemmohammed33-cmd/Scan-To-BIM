@@ -81,6 +81,9 @@ All changes are confined to `ml/ollama_revit_sidecar.py`:
 2. `_model_handoff_view`: add `point_count`, `area_m2`, `classification_source`, `approximate_dimension_m` fields per candidate
 3. `_request_ollama_decisions`: add 60-second timeout (override `DEFAULT_OLLAMA_TIMEOUT_SECONDS`)
 4. `_ollama_plan_payload` prompt: add spatial signals guidance and null-scalar handling note
-5. `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`: document extended candidate summary fields
+5. Resolve obvious spatial noise deterministically, then plan remaining model-visible candidates in bounded groups of 8 under one shared 60-second deadline
+6. Accept recoverable wrapped JSON and retain valid per-action decisions
+7. Gate non-strong autonomous creates by category, deterministic geometry, and confidence
+8. `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`: document extended candidate summary fields and corrected planning behavior
 
 No C# changes, no new dependencies, no schema version bumps.

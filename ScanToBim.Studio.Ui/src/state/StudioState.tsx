@@ -598,43 +598,16 @@ setProcessingDirectivesByRoom((entries) => {
       const inputFormat =
         lowerFileName.endsWith('.e57') ? 'e57' : lowerFileName.endsWith('.txt') ? 'txt' : 'auto'
       await pipelineApiClient.createUploadJob(roomUpload, {
-        runSegmentClassification: false,
-        writeFeatureCsv: false,
-        force: true,
+        previewOnly: true,
         inputFormat,
-        classificationMode: 'integration',
-        exportMode: 'revit',
-        projectContextPath: 'config/project_context.json',
-        normalK: 14,
-        segmentK: 18,
-        segmentAngleDegrees: 2,
-        segmentMinSize: 30,
-        curvatureThreshold: 0.03,
-        segmentPlaneBoundary: true,
-        segmentPlaneOffsetThreshold: 0.03,
-        scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
-        randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
-        randLaMinCoverage: 0.5,
-        randLaMinVote: 0.65,
-        randLaMinConfidence: 0.6,
-        processingDirectives: fullSceneDirectives,
         areaName,
         roomName,
       })
       console.log(`[uploadForPreview] Upload complete for area=${areaName}, room=${roomName}`)
       addActivity(`Converted to XYZ for preview`, 'success')
     } catch (error) {
-      try {
-        await new Promise((resolve) => window.setTimeout(resolve, 500))
-        const preview = await source.loadRaw(roomId)
-        if (preview) {
-          addActivity(`Converted to XYZ for preview`, 'success')
-          return
-        }
-      } catch {
-        // Fall through to the warning below.
-      }
-
+      // The raw loader is already attached above, so the viewer will poll for
+      // the XYZ independently once navigation occurs.
       addActivity(`Preview upload failed: ${error instanceof Error ? error.message : 'unknown'}`, 'warning')
     }
   }, [folders, source, addActivity])

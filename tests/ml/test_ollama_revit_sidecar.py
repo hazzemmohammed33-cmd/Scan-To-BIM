@@ -14,6 +14,7 @@ def _candidate(
     geometry: dict,
     *,
     inference: dict | None = None,
+    evidence: dict | None = None,
 ) -> dict:
     return {
         "id": f"revit_{source_id}",
@@ -30,6 +31,12 @@ def _candidate(
             "ask_before_drawing": True,
         },
         "geometry_for_revit": geometry,
+        "evidence": evidence
+        or {
+            "point_count": 1000,
+            "area_m2": 4.0,
+            "source": "fusion",
+        },
         "inference": inference
         or {
             "has_inferred_geometry": False,
@@ -116,6 +123,7 @@ def _compact_handoff() -> dict:
 
 
 def _ready(monkeypatch) -> None:
+    monkeypatch.setattr(sidecar, "_ollama_model", lambda: sidecar.DEFAULT_MODEL)
     monkeypatch.setattr(
         sidecar,
         "_planning_readiness",
@@ -170,11 +178,18 @@ def test_model_handoff_view_excludes_execution_payloads():
     assert '"revit"' not in serialized
     assert "projection" not in serialized
     assert view["candidates"][0]["has_executable_geometry"] is True
+    assert view["candidates"][0]["point_count"] == 1000
+    assert view["candidates"][0]["area_m2"] == 4.0
+    assert view["candidates"][0]["classification_source"] == "fusion"
 
 
 def test_valid_decisions_are_hydrated_and_preserve_strong_candidates(monkeypatch):
     _ready(monkeypatch)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: _valid_model_response())
+    monkeypatch.setattr(
+        sidecar,
+        "_ollama_request",
+        lambda path, payload, **kwargs: _valid_model_response(),
+    )
 
     plan = sidecar.plan_from_compact(_compact_handoff())
 
@@ -182,6 +197,8 @@ def test_valid_decisions_are_hydrated_and_preserve_strong_candidates(monkeypatch
         "create_wall",
         "create_floor",
         "create_ceiling",
+        "review",
+        "review",
         "review",
         "ignore",
     ]
@@ -214,7 +231,7 @@ def test_duplicate_source_conflicts_keep_higher_priority_action(monkeypatch):
         ]
     )
     response["message"]["content"] = json.dumps(payload)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
 
     plan = sidecar.plan_from_compact(_compact_handoff())
 
@@ -225,13 +242,34 @@ def test_duplicate_source_conflicts_keep_higher_priority_action(monkeypatch):
     assert matching[0].action == "review"
 
 
-def test_model_cannot_promote_non_strong_candidate_to_create(monkeypatch):
+def test_model_can_promote_executable_non_strong_candidate_to_create(monkeypatch):
     _ready(monkeypatch)
     response = _valid_model_response()
     payload = json.loads(response["message"]["content"])
     payload["actions"][1]["action"] = "create_wall"
+    payload["actions"][1]["confidence"] = 0.9
     response["message"]["content"] = json.dumps(payload)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    matching = [
+        action for action in plan.actions if "segment_000005" in action.source_ids
+    ]
+    assert len(matching) == 1
+    assert matching[0].action == "create_wall"
+    assert matching[0].confidence == 0.9
+    assert matching[0].parameters["category"] == "Wall"
+
+
+def test_low_confidence_model_create_is_downgraded(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    payload = json.loads(response["message"]["content"])
+    payload["actions"][1]["action"] = "create_wall"
+    payload["actions"][1]["confidence"] = 0.79
+    response["message"]["content"] = json.dumps(payload)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
 
     plan = sidecar.plan_from_compact(_compact_handoff())
 
@@ -253,7 +291,7 @@ def test_model_cannot_promote_non_strong_candidate_to_create(monkeypatch):
 )
 def test_invalid_model_output_saves_fallback_review_plan(monkeypatch, tmp_path, response):
     _ready(monkeypatch)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: response)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload, **kwargs: response)
     input_path = tmp_path / "room_ai_revit_review.json"
     input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
     output_path = tmp_path / "room_ai_revit_action_plan.json"
@@ -293,13 +331,13 @@ def test_unavailable_model_saves_no_action_plan(monkeypatch, tmp_path):
     assert not (tmp_path / "room_ai_revit_action_plan.json").exists()
 
 
-def test_unknown_source_id_uses_fallback_review_plan(monkeypatch):
+def test_unknown_source_id_is_quarantined_without_discarding_plan(monkeypatch):
     _ready(monkeypatch)
     response = _valid_model_response()
     payload = json.loads(response["message"]["content"])
     payload["actions"][0]["source_ids"] = ["segment_999999"]
     response["message"]["content"] = json.dumps(payload)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
 
     plan = sidecar.plan_from_compact(_compact_handoff())
 
@@ -312,12 +350,16 @@ def test_unknown_source_id_uses_fallback_review_plan(monkeypatch):
         "review",
         "review",
     ]
-    assert plan.actions[3].reason.startswith("unknown_model_source")
+    assert plan.actions[3].reason.startswith("llm_decision_missing")
 
 
 def test_plan_file_writes_default_path_and_artifact_metadata(monkeypatch, tmp_path):
     _ready(monkeypatch)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, payload: _valid_model_response())
+    monkeypatch.setattr(
+        sidecar,
+        "_ollama_request",
+        lambda path, payload, **kwargs: _valid_model_response(),
+    )
     input_path = tmp_path / "room_ai_revit_review.json"
     input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
 
@@ -338,7 +380,7 @@ def test_plan_file_reuses_matching_cached_plan(monkeypatch, tmp_path):
     _ready(monkeypatch)
     calls = 0
 
-    def fake_request(path, payload):
+    def fake_request(path, payload, **kwargs):
         nonlocal calls
         calls += 1
         return _valid_model_response()
@@ -360,7 +402,7 @@ def test_plan_file_force_bypasses_matching_cache(monkeypatch, tmp_path):
     _ready(monkeypatch)
     calls = 0
 
-    def fake_request(path, payload):
+    def fake_request(path, payload, **kwargs):
         nonlocal calls
         calls += 1
         return _valid_model_response()
@@ -378,20 +420,15 @@ def test_plan_file_force_bypasses_matching_cache(monkeypatch, tmp_path):
     assert calls == 2
 
 
-def test_health_distinguishes_liveness_from_model_readiness(monkeypatch):
-    def fake_request(path, payload):
-        if path == "/api/version":
-            return {"version": "1.0"}
-        return {"models": [{"name": "another-model"}]}
-
-    monkeypatch.setattr(sidecar, "_ollama_request", fake_request)
+def test_health_reports_runtime_model_selection(monkeypatch):
+    monkeypatch.setattr(sidecar, "_ollama_model", lambda: sidecar.DEFAULT_MODEL)
+    monkeypatch.setattr(sidecar, "_available_vram_mib", lambda: 8192)
 
     result = sidecar.health()
 
-    assert result["sidecar_live"] is True
-    assert result["ollama_reachable"] is True
-    assert result["model_available"] is False
-    assert result["status"] == "not_ready"
+    assert result["status"] == "ok"
+    assert result["configured_model"] == sidecar.DEFAULT_MODEL
+    assert result["vram_available_mib"] == 8192
 
 
 def test_model_payload_excludes_deterministic_strong_candidates_and_caps_output():
@@ -426,7 +463,7 @@ def test_excluded_structural_candidates_are_hidden_and_not_hydrated(monkeypatch)
         ]
     )
     response["message"]["content"] = json.dumps(payload)
-    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body: response)
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
 
     view = sidecar._model_handoff_view(_compact_handoff(), {"Column", "Beam"})
     plan = sidecar.plan_from_compact(
@@ -440,3 +477,214 @@ def test_excluded_structural_candidates_are_hidden_and_not_hydrated(monkeypatch)
     assert "segment_000006" not in all_sources
     assert "segment_000007" not in all_sources
     assert plan.user_directives["excluded_categories"] == ["Beam", "Column"]
+
+
+def test_fenced_model_json_is_accepted(monkeypatch):
+    _ready(monkeypatch)
+    response = _valid_model_response()
+    response["message"]["content"] = (
+        "```json\n" + response["message"]["content"] + "\n```"
+    )
+    monkeypatch.setattr(sidecar, "_ollama_request", lambda path, body, **kwargs: response)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert any(action.action == "ignore" for action in plan.actions)
+    assert not any(
+        action.reason.startswith("invalid_model_plan")
+        for action in plan.actions
+    )
+
+
+def test_timeout_routes_unresolved_candidates_to_review(monkeypatch):
+    _ready(monkeypatch)
+    seen_timeouts = []
+
+    def timeout_request(path, payload, *, timeout=None):
+        seen_timeouts.append(timeout)
+        raise RuntimeError("timed out")
+
+    monkeypatch.setattr(sidecar, "_ollama_request", timeout_request)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert seen_timeouts == [sidecar.PLANNING_TIMEOUT_SECONDS]
+    ambiguous = plan.actions[3:]
+    assert ambiguous
+    assert all(action.action == "review" for action in ambiguous)
+    assert sum(
+        action.reason.startswith("llm_planning_timeout")
+        for action in ambiguous
+    ) == 2
+
+
+def test_large_candidate_set_is_planned_in_complete_batches(monkeypatch):
+    _ready(monkeypatch)
+    handoff = _compact_handoff()
+    handoff["candidates"] = [
+        _candidate(
+            f"segment_{index:06d}",
+            "Wall",
+            "review_confidence_below_export_threshold",
+            {
+                "kind": "wall_centerline_from_box",
+                "centerline": [[0, 0, 0], [2, 0, 0]],
+                "length_m": 2.0,
+                "height_m": 3.0,
+                "thickness_m": 0.2,
+            },
+        )
+        for index in range(45)
+    ]
+    calls = []
+
+    def batch_request(path, payload, *, timeout=None):
+        model_view = json.loads(payload["messages"][1]["content"])
+        calls.append((len(model_view["candidates"]), timeout))
+        return {
+            "message": {
+                "content": json.dumps(
+                    {
+                        "message_to_user": "Batch reviewed.",
+                        "needs_user_confirmation": True,
+                        "actions": [
+                            {
+                                "action": "ignore",
+                                "source_ids": candidate["source_ids"],
+                                "confidence": 0.9,
+                                "reason": "batch decision",
+                            }
+                            for candidate in model_view["candidates"]
+                        ],
+                    }
+                )
+            }
+        }
+
+    monkeypatch.setattr(sidecar, "_ollama_request", batch_request)
+
+    plan = sidecar.plan_from_compact(handoff)
+
+    assert [size for size, _ in calls] == [8, 8, 8, 8, 8, 5]
+    assert all(
+        timeout and timeout <= sidecar.PLANNING_TIMEOUT_SECONDS
+        for _, timeout in calls
+    )
+    assert len(plan.actions) == 45
+    assert all(action.action == "ignore" for action in plan.actions)
+
+
+def test_invalid_batch_retries_candidates_individually(monkeypatch):
+    _ready(monkeypatch)
+    handoff = _compact_handoff()
+    calls = []
+
+    def adaptive_request(path, payload, *, timeout=None):
+        model_view = json.loads(payload["messages"][1]["content"])
+        candidates = model_view["candidates"]
+        calls.append(len(candidates))
+        if len(candidates) > 1:
+            return {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "message_to_user": "Need smaller review scope.",
+                            "needs_user_confirmation": True,
+                        }
+                    )
+                }
+            }
+        candidate = candidates[0]
+        return {
+            "message": {
+                "content": json.dumps(
+                    {
+                        "message_to_user": "Candidate reviewed.",
+                        "needs_user_confirmation": True,
+                        "actions": [
+                            {
+                                "action": "ignore",
+                                "source_ids": candidate["source_ids"],
+                                "confidence": 0.9,
+                                "reason": "individual recovery",
+                            }
+                        ],
+                    }
+                )
+            }
+        }
+
+    monkeypatch.setattr(sidecar, "_ollama_request", adaptive_request)
+
+    plan = sidecar.plan_from_compact(handoff)
+
+    assert calls == [2, 1, 1]
+    assert sum(action.action == "ignore" for action in plan.actions) == 2
+    assert not any(
+        action.reason.startswith("invalid_model_plan")
+        for action in plan.actions
+    )
+
+
+def test_deterministic_spatial_triage_removes_obvious_review_noise():
+    handoff = _compact_handoff()
+    handoff["candidates"] = [
+        _candidate(
+            "segment_wall_tiny",
+            "Wall",
+            "review_confidence_below_export_threshold",
+            {"kind": "wall_centerline_from_box", "length_m": 0.3},
+            evidence={"point_count": 80, "area_m2": 0.2, "source": "fusion"},
+        ),
+        _candidate(
+            "segment_opening_tiny",
+            "Door",
+            "review_opening_candidate",
+            {"kind": "review_axis_aligned_box"},
+            evidence={
+                "point_count": 120,
+                "area_m2": 0.1,
+                "source": "randla",
+                "review_subtype": "opening_review",
+            },
+        ),
+        _candidate(
+            "segment_opening_plausible",
+            "Window",
+            "review_opening_candidate",
+            {"kind": "review_axis_aligned_box"},
+            evidence={
+                "point_count": 1000,
+                "area_m2": 1.2,
+                "source": "randla",
+                "review_subtype": "opening_review",
+            },
+        ),
+        _candidate(
+            "segment_column_tiny",
+            "Column",
+            "review_structural_column_candidate",
+            {"kind": "review_axis_aligned_box"},
+            evidence={"point_count": 200, "area_m2": 0.1, "source": "fusion"},
+        ),
+        _candidate(
+            "segment_beam_plausible",
+            "Beam",
+            "review_structural_beam_candidate",
+            {"kind": "review_axis_aligned_box"},
+            evidence={"point_count": 2000, "area_m2": 1.0, "source": "fusion"},
+        ),
+    ]
+
+    model_candidates, resolved = sidecar._partition_model_candidates(
+        sidecar._model_handoff_view(handoff)
+    )
+
+    assert model_candidates == []
+    assert [decision.action for decision in resolved] == [
+        "ignore",
+        "ignore",
+        "review",
+        "ignore",
+        "review",
+    ]

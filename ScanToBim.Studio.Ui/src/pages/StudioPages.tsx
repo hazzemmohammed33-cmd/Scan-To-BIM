@@ -112,7 +112,7 @@ function ViewInspector({
 function ViewTabs({ roomId, mode }: { roomId: string; mode: ViewerMode }) {
   return (
     <nav className="view-tabs">
-      <Link className={mode === 'raw' ? 'selected' : ''} to={`/viewer/raw/${roomId}`}>
+      <Link className={mode === 'raw' ? 'selected' : ''} to={`/workspace/${roomId}`}>
         Raw Room Preview
       </Link>
       <Link
@@ -176,6 +176,7 @@ export function ImportPage() {
     dropFile,
     previewRawScan,
     previewDisabled,
+    previewing,
   } =
     useImportViewModel()
 
@@ -241,7 +242,7 @@ export function ImportPage() {
              disabled={previewDisabled}
              data-tour="preview-raw"
            >
-             Preview Raw Scan <ArrowRight size={14} />
+             {previewing ? 'Converting E57…' : <>Preview Raw Scan <ArrowRight size={14} /></>}
            </button>
         </div>
       </section>

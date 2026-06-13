@@ -58,7 +58,7 @@ Rooms typically produce 25-40 sub-threshold candidates. The current output token
 ### Edge Cases
 
 - What happens when the LLM review pass exceeds the 60-second timeout mid-response? (All unresolved candidates fall back to `review`.)
-- What happens when the LLM returns a decision for an unknown `source_id` not in the candidate set?
+- What happens when the LLM returns a decision for an unknown `source_id` not in the candidate set? (The invalid source is discarded, only the affected candidate is retried or routed to `review`, and valid decisions are preserved.)
 - What happens when the LLM response is valid JSON but missing decisions for some candidates?
 - How does the system handle a room where all candidates have geometry flagged as inferred (no directly detected geometry)?
 - What happens if spatial scalar values are unavailable for a candidate (e.g., point count not computed)?
@@ -67,7 +67,7 @@ Rooms typically produce 25-40 sub-threshold candidates. The current output token
 
 ### Functional Requirements
 
-- **FR-001**: The LLM planning input MUST include the following scalar signals per candidate, in addition to current fields: approximate dimension (length for walls, area for floors/ceilings), point count, classification source (`randla`, `tier_b`, or `inferred`), and a flag indicating whether geometry was inferred rather than directly detected.
+- **FR-001**: The LLM planning input MUST include the following scalar signals per candidate, in addition to current fields: approximate dimension (length for walls, area for floors/ceilings), point count, the pipeline-provided classification source (including `randla`, `tier_b`, `fusion`, `geometry`, or `unclassified`), and a flag indicating whether geometry was inferred rather than directly detected.
 - **FR-002**: The LLM output token budget MUST be set to **8,192 tokens**, providing sufficient headroom to cover 40 candidates (~120 tokens per decision) with ~60% headroom for verbose reasons and JSON envelope overhead.
 - **FR-003**: The LLM review pass MUST produce a decision (`create_*`, `review`, or `ignore`) for every candidate in the input — no candidate may be silently omitted from the output.
 - **FR-004**: Candidates for which spatial scalar data is unavailable MUST still be included in the LLM input with missing fields set to null. The LLM prompt MUST explicitly note when a candidate has no spatial scalars available, so the model can factor in the missing context rather than treating silence as normal coverage.
@@ -116,7 +116,7 @@ Rooms typically produce 25-40 sub-threshold candidates. The current output token
 ## Assumptions
 
 - The C# `BimExportStage` already computes approximate dimensions and point counts for candidates as part of the existing geometry export — these values need to be surfaced in the compact handoff JSON, not computed from scratch.
-- The classification source (`randla`, `tier_b`, `inferred`) is already tracked in the segment classification artifacts and is available at export time.
+- The classification source is already tracked in the segment classification artifacts and is available at export time. It is an open pipeline-produced string; current values include `randla`, `tier_b`, `fusion`, `geometry`, and `unclassified`.
 - A "typical room" for SC-001 measurement is defined as a single enclosed room scan with 1,000–50,000 points.
 - Minimum plausible dimension thresholds (wall < 0.5m, floor/ceiling < 0.5m²) are hardcoded in the LLM prompt string. They are heuristic starting values; promotion to configurable project context is deferred until real scan data justifies it.
 - Mobile or multi-room batch processing is out of scope for this feature — single-room processing flow only.

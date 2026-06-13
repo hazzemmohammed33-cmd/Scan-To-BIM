@@ -15,7 +15,7 @@ namespace PointCloudEngine.Pipeline.Stages
     /// </summary>
     public sealed class SegmentClassificationStage : IPipelineStage
     {
-        public string Name => "Segment classification (optional)";
+        public string Name => "Segment classification";
 
         public void Execute(PipelineContext context)
         {

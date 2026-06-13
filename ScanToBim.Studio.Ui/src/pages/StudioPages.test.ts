@@ -22,7 +22,7 @@ describe('processingStageStatus', () => {
 
   it('maps backend pipeline stage names to the visible milestones', () => {
     expect(processingStageStatus(2, 'Region growing segmentation', 55)).toBe('running')
-    expect(processingStageStatus(3, 'Segment classification (optional)', 73)).toBe('running')
+    expect(processingStageStatus(3, 'Segment classification', 73)).toBe('running')
     expect(processingStageStatus(5, 'Preparing Revit review artifacts', 82)).toBe('running')
   })
 

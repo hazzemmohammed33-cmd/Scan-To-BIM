@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Http;
+using System.Text.Json;
 using PointCloudEngine.Pipeline;
 using PointCloudPipeline.Api.Chat;
 
@@ -32,18 +34,22 @@ namespace PointCloudPipeline.Api.Jobs
             string actionPlanPath = context.ResolveArtifactPath("ai_revit_action_plan.json");
             if (!File.Exists(actionPlanPath))
             {
-                var fallbackArgs = new List<string>
+                bool sidecarSucceeded = await TrySidecarPlanAsync(reviewPath, actionPlanPath, processingDirectives, cancellationToken);
+                if (!sidecarSucceeded)
                 {
-                    "--input", reviewPath,
-                    "--output", actionPlanPath,
-                    "--reason", "ai_planner_unavailable"
-                };
-                AppendDirectiveArgs(fallbackArgs, processingDirectives);
+                    var fallbackArgs = new List<string>
+                    {
+                        "--input", reviewPath,
+                        "--output", actionPlanPath,
+                        "--reason", "ai_planner_unavailable"
+                    };
+                    AppendDirectiveArgs(fallbackArgs, processingDirectives);
 
-                await RunPythonScriptAsync(
-                    "execution/revit_action_plan_fallback.py",
-                    fallbackArgs,
-                    cancellationToken);
+                    await RunPythonScriptAsync(
+                        "execution/revit_action_plan_fallback.py",
+                        fallbackArgs,
+                        cancellationToken);
+                }
             }
 
             string normalizedPlanPath = context.ResolveArtifactPath("normalized_room_shell_plan.json");
@@ -82,6 +88,47 @@ namespace PointCloudPipeline.Api.Jobs
                     "--output", context.ResolveArtifactPath("revit_execution_preview.json")
                 },
                 cancellationToken);
+        }
+
+        private async Task<bool> TrySidecarPlanAsync(
+            string reviewPath,
+            string actionPlanPath,
+            ProcessingDirectives processingDirectives,
+            CancellationToken cancellationToken)
+        {
+            const string SidecarUrl = "http://127.0.0.1:8765/ai/plan-file";
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                var requestBody = new
+                {
+                    input_path = reviewPath,
+                    output_path = actionPlanPath,
+                    force = false,
+                    user_instructions = processingDirectives.OriginalInstruction ?? "",
+                    excluded_categories = ExcludedCategories(processingDirectives).ToList(),
+                };
+                string bodyJson = JsonSerializer.Serialize(requestBody);
+                using var content = new StringContent(bodyJson, System.Text.Encoding.UTF8, "application/json");
+                using var response = await http.PostAsync(SidecarUrl, content, cancellationToken);
+                if (response.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("AI sidecar wrote action plan to {Path}", actionPlanPath);
+                    return true;
+                }
+
+                string errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogWarning(
+                    "AI sidecar returned {Status}: {Error}; falling back to deterministic plan",
+                    (int)response.StatusCode,
+                    errorBody.Length > 200 ? errorBody[..200] : errorBody);
+                return false;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+            {
+                _logger.LogInformation("AI sidecar not reachable ({Reason}); using deterministic fallback", ex.Message);
+                return false;
+            }
         }
 
         private async Task RunPythonScriptAsync(

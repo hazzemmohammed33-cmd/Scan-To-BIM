@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import hashlib
+import math
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Literal
 import urllib.error
@@ -38,6 +40,9 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
 PLANNING_TIMEOUT_SECONDS = 60
+PLANNING_BATCH_SIZE = 8
+AUTO_APPROVE_MIN_CONFIDENCE = 0.8
+AUTO_APPROVE_INFERRED_MIN_CONFIDENCE = 0.9
 SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 
@@ -566,26 +571,302 @@ def _request_ollama_decisions(
 ) -> AiDecisionPlan:
     """Request decisions from Ollama using the selected model."""
     excluded = excluded_categories or set()
-    payload = _ollama_plan_payload(compact_handoff, selected_model, user_instructions, excluded)
-    try:
-        response = _ollama_request("/api/chat", payload, timeout=PLANNING_TIMEOUT_SECONDS)
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Ollama planning request failed: {_compact_error(exc)}",
-        ) from exc
-
-    content = response.get("message", {}).get("content")
-    if not isinstance(content, str) or not content.strip():
-        return _fallback_decision_plan(compact_handoff, "empty_model_plan", excluded)
-
     view = _model_handoff_view(compact_handoff, excluded)
-    try:
-        decoded = json.loads(content)
-        plan = AiDecisionPlan.model_validate(decoded)
-        return _ensure_completeness(plan, view)
-    except (json.JSONDecodeError, ValidationError):
-        return _fallback_decision_plan(compact_handoff, "invalid_model_plan", excluded)
+    candidates, actions = _partition_model_candidates(view)
+    if not isinstance(candidates, list) or not candidates:
+        return AiDecisionPlan(
+            message_to_user="Candidates were resolved by deterministic spatial triage.",
+            needs_user_confirmation=True,
+            actions=actions,
+        )
+
+    deadline = time.monotonic() + PLANNING_TIMEOUT_SECONDS
+    degraded_candidates = 0
+    for start in range(0, len(candidates), PLANNING_BATCH_SIZE):
+        batch_candidates = candidates[start : start + PLANNING_BATCH_SIZE]
+        batch_view = {**view, "candidates": batch_candidates}
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            actions.extend(_fallback_actions_for_view(batch_view, "llm_planning_timeout"))
+            degraded_candidates += len(batch_candidates)
+            continue
+
+        payload = _ollama_plan_payload(
+            compact_handoff,
+            selected_model,
+            user_instructions,
+            excluded,
+            model_view=batch_view,
+        )
+        try:
+            response = _ollama_request(
+                "/api/chat",
+                payload,
+                timeout=max(1, math.ceil(remaining)),
+            )
+            plan = _parse_model_decision_plan(response)
+        except RuntimeError as exc:
+            fallback_reason = (
+                "llm_planning_timeout"
+                if "timed out" in str(exc).lower()
+                else "invalid_model_plan"
+            )
+            actions.extend(_fallback_actions_for_view(batch_view, fallback_reason))
+            degraded_candidates += len(batch_candidates)
+            continue
+
+        if plan is None:
+            recovered, fallback_count = _recover_individual_decisions(
+                compact_handoff,
+                selected_model,
+                user_instructions,
+                excluded,
+                view,
+                batch_candidates,
+                deadline,
+            )
+            actions.extend(recovered)
+            degraded_candidates += fallback_count
+            continue
+
+        plan = _sanitize_decision_sources(plan, batch_view)
+        actions.extend(plan.actions)
+        missing_candidates = _unclaimed_candidates(plan, batch_view)
+        if missing_candidates:
+            recovered, fallback_count = _recover_individual_decisions(
+                compact_handoff,
+                selected_model,
+                user_instructions,
+                excluded,
+                view,
+                missing_candidates,
+                deadline,
+            )
+            actions.extend(recovered)
+            degraded_candidates += fallback_count
+
+    message = "Model review completed."
+    if degraded_candidates:
+        message = (
+            f"Model review completed with {degraded_candidates} degraded candidate(s); "
+            "unresolved candidates were routed to review."
+        )
+    return AiDecisionPlan(
+        message_to_user=message,
+        needs_user_confirmation=True,
+        actions=actions,
+    )
+
+
+def _recover_individual_decisions(
+    compact_handoff: dict[str, Any],
+    selected_model: str,
+    user_instructions: str | None,
+    excluded: set[str],
+    base_view: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    deadline: float,
+) -> tuple[list[AiActionDecision], int]:
+    recovered: list[AiActionDecision] = []
+    fallback_count = 0
+    for candidate in candidates:
+        candidate_view = {**base_view, "candidates": [candidate]}
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            recovered.extend(
+                _fallback_actions_for_view(candidate_view, "llm_planning_timeout")
+            )
+            fallback_count += 1
+            continue
+        payload = _ollama_plan_payload(
+            compact_handoff,
+            selected_model,
+            user_instructions,
+            excluded,
+            model_view=candidate_view,
+        )
+        try:
+            response = _ollama_request(
+                "/api/chat",
+                payload,
+                timeout=max(1, math.ceil(remaining)),
+            )
+            plan = _parse_model_decision_plan(response)
+        except RuntimeError as exc:
+            reason = (
+                "llm_planning_timeout"
+                if "timed out" in str(exc).lower()
+                else "invalid_model_plan"
+            )
+            recovered.extend(_fallback_actions_for_view(candidate_view, reason))
+            fallback_count += 1
+            continue
+        if plan is None:
+            reason = (
+                "truncated_model_plan"
+                if response.get("done_reason") == "length"
+                else "invalid_model_plan"
+            )
+            recovered.extend(_fallback_actions_for_view(candidate_view, reason))
+            fallback_count += 1
+            continue
+        plan = _sanitize_decision_sources(plan, candidate_view)
+        complete = _ensure_completeness(plan, candidate_view)
+        recovered.extend(complete.actions)
+        if not plan.actions:
+            fallback_count += 1
+    return recovered, fallback_count
+
+
+def _unclaimed_candidates(
+    plan: AiDecisionPlan,
+    view: dict[str, Any],
+) -> list[dict[str, Any]]:
+    claimed = {
+        source_id
+        for decision in plan.actions
+        for source_id in decision.source_ids
+    }
+    return [
+        candidate
+        for candidate in view.get("candidates", [])
+        if isinstance(candidate, dict)
+        and not any(
+            source_id in claimed
+            for source_id in (
+                list(candidate.get("source_ids", []))
+                + [candidate.get("candidate_id")]
+            )
+            if isinstance(source_id, str) and source_id
+        )
+    ]
+
+
+def _sanitize_decision_sources(
+    plan: AiDecisionPlan,
+    view: dict[str, Any],
+) -> AiDecisionPlan:
+    known_ids: set[str] = set()
+    for candidate in view.get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        candidate_id = candidate.get("candidate_id")
+        if isinstance(candidate_id, str) and candidate_id.strip():
+            known_ids.add(candidate_id)
+        known_ids.update(
+            source_id
+            for source_id in candidate.get("source_ids", [])
+            if isinstance(source_id, str) and source_id.strip()
+        )
+
+    sanitized: list[AiActionDecision] = []
+    for decision in plan.actions:
+        source_ids = [
+            source_id
+            for source_id in decision.source_ids
+            if source_id in known_ids
+        ]
+        if not source_ids:
+            continue
+        sanitized.append(decision.model_copy(update={"source_ids": source_ids}))
+    return plan.model_copy(update={"actions": sanitized})
+
+
+def _partition_model_candidates(
+    view: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[AiActionDecision]]:
+    model_candidates: list[dict[str, Any]] = []
+    resolved: list[AiActionDecision] = []
+    for candidate in view.get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        decision = _deterministic_spatial_decision(candidate)
+        if decision is None:
+            model_candidates.append(candidate)
+        else:
+            resolved.append(decision)
+    return model_candidates, resolved
+
+
+def _deterministic_spatial_decision(
+    candidate: dict[str, Any],
+) -> AiActionDecision | None:
+    source_ids = [
+        source_id
+        for source_id in candidate.get("source_ids", [])
+        if isinstance(source_id, str) and source_id.strip()
+    ]
+    if not source_ids:
+        return None
+
+    category = str(candidate.get("category", ""))
+    point_count = candidate.get("point_count")
+    area_m2 = candidate.get("area_m2")
+    dimension = candidate.get("approximate_dimension_m")
+    confidence = _bounded_confidence(candidate.get("confidence"))
+    tiny_by_points = isinstance(point_count, (int, float)) and point_count < 50
+    tiny_by_dimension = (
+        category == "Wall"
+        and isinstance(dimension, (int, float))
+        and dimension < 0.5
+    ) or (
+        category in {"Floor", "Ceiling"}
+        and isinstance(dimension, (int, float))
+        and dimension < 0.5
+    )
+
+    if candidate.get("review_subtype") == "opening_review":
+        tiny_opening = (
+            isinstance(area_m2, (int, float)) and area_m2 < 0.5
+        ) or tiny_by_points
+        if tiny_opening:
+            return AiActionDecision(
+                action="ignore",
+                source_ids=source_ids,
+                confidence=confidence,
+                reason="spatial_threshold: tiny opening fragment",
+            )
+        return AiActionDecision(
+            action="review",
+            source_ids=source_ids,
+            confidence=confidence,
+            reason="opening_review: host-wall assignment required",
+        )
+
+    if category in {"Column", "Beam"}:
+        tiny_structural = (
+            isinstance(area_m2, (int, float)) and area_m2 < 0.5
+        ) or tiny_by_points
+        if tiny_structural:
+            return AiActionDecision(
+                action="ignore",
+                source_ids=source_ids,
+                confidence=confidence,
+                reason="spatial_threshold: tiny structural fragment",
+            )
+        return AiActionDecision(
+            action="review",
+            source_ids=source_ids,
+            confidence=confidence,
+            reason="unsupported_create_category: human review required",
+        )
+
+    if category not in {"Wall", "Floor", "Ceiling"}:
+        return AiActionDecision(
+            action="review",
+            source_ids=source_ids,
+            confidence=confidence,
+            reason="unsupported_create_category: human review required",
+        )
+
+    if tiny_by_points or tiny_by_dimension:
+        return AiActionDecision(
+            action="ignore",
+            source_ids=source_ids,
+            confidence=confidence,
+            reason="spatial_threshold: implausible fragment",
+        )
+    return None
 
 
 def _fallback_decision_plan(
@@ -593,8 +874,21 @@ def _fallback_decision_plan(
     reason: str,
     excluded_categories: set[str] | None = None,
 ) -> AiDecisionPlan:
+    view = _model_handoff_view(compact_handoff, excluded_categories or set())
+    actions = _fallback_actions_for_view(view, reason)
+    return AiDecisionPlan(
+        message_to_user="Model decision output was invalid; routed ambiguous candidates to review.",
+        needs_user_confirmation=True,
+        actions=actions,
+    )
+
+
+def _fallback_actions_for_view(
+    view: dict[str, Any],
+    reason: str,
+) -> list[AiActionDecision]:
     actions: list[AiActionDecision] = []
-    for candidate in _model_handoff_view(compact_handoff, excluded_categories or set()).get("candidates", []):
+    for candidate in view.get("candidates", []):
         if not isinstance(candidate, dict):
             continue
         source_ids = [
@@ -612,12 +906,90 @@ def _fallback_decision_plan(
                 reason=f"{reason}: human review required",
             )
         )
+    return actions
 
-    return AiDecisionPlan(
-        message_to_user="Model decision output was invalid; routed ambiguous candidates to review.",
-        needs_user_confirmation=True,
-        actions=actions,
-    )
+
+def _parse_model_decision_plan(response: dict[str, Any]) -> AiDecisionPlan | None:
+    content = response.get("message", {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        return None
+
+    decoded = _decode_json_object(content)
+    if decoded is None:
+        return None
+    if isinstance(decoded, list):
+        decoded = {"actions": decoded}
+    if not isinstance(decoded, dict):
+        return None
+
+    if "actions" not in decoded and "decisions" not in decoded:
+        return None
+    actions = decoded.get("actions", decoded.get("decisions"))
+    if not isinstance(actions, list):
+        return None
+    normalized = {
+        "message_to_user": decoded.get("message_to_user") or "Model review completed.",
+        "needs_user_confirmation": True,
+        "actions": actions,
+    }
+    try:
+        return AiDecisionPlan.model_validate(normalized)
+    except ValidationError:
+        valid_actions: list[AiActionDecision] = []
+        for action in actions:
+            try:
+                valid_actions.append(AiActionDecision.model_validate(action))
+            except ValidationError:
+                continue
+        if not valid_actions:
+            return None
+        return AiDecisionPlan(
+            message_to_user=str(normalized["message_to_user"]),
+            needs_user_confirmation=True,
+            actions=valid_actions,
+        )
+
+
+def _decode_json_object(content: str) -> Any | None:
+    stripped = content.strip()
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        pass
+
+    start = stripped.find("{")
+    if start < 0:
+        start = stripped.find("[")
+    if start < 0:
+        return None
+
+    opener = stripped[start]
+    closer = "}" if opener == "{" else "]"
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(stripped)):
+        char = stripped[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(stripped[start : index + 1])
+                except json.JSONDecodeError:
+                    return None
+    return None
 
 
 def _ensure_completeness(
@@ -657,6 +1029,8 @@ def _ollama_plan_payload(
     model: str | None = None,
     user_instructions: str | None = None,
     excluded_categories: set[str] | None = None,
+    *,
+    model_view: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     model = model or _ollama_model()
     excluded = excluded_categories or set()
@@ -665,18 +1039,40 @@ def _ollama_plan_payload(
         "Return only JSON matching the supplied decision schema. Decide actions "
         "using only source_ids in the handoff. Never emit parameters, Revit "
         "metadata, geometry, centerlines, profiles, or projection instructions. "
-        "Use review or ignore for ambiguous, tiny, disabled, or low-confidence "
-        "candidates. Emit at most one action per candidate, keep every reason "
-        "under 12 words, and stop immediately after the JSON object. "
+        "Emit at most one action per candidate, keep every reason under 12 words, "
+        "emit exactly one action for every input candidate, and stop immediately "
+        "after the JSON object. "
         "needs_user_confirmation must be true.\n\n"
-        "Each candidate includes spatial scalars: point_count (LiDAR point count), "
-        "area_m2 (surface area), classification_source (randla|tier_b|geometry|"
-        "unclassified), and approximate_dimension_m (wall length or floor/ceiling "
-        "area in metres). Use these as sanity checks: route a Wall with "
-        "approximate_dimension_m < 0.5 to review or ignore; route a Floor or "
-        "Ceiling with approximate_dimension_m < 0.5 to review or ignore. When "
-        "spatial fields are null the candidate lacks geometric evidence — use "
-        "confidence as the primary signal and prefer review when confidence < 0.8."
+        "Each candidate includes: point_count (LiDAR points), area_m2 (surface area), "
+        "classification_source (for example randla, tier_b, fusion, geometry, or "
+        "unclassified), has_executable_geometry, has_inferred_geometry, "
+        "approximate_dimension_m (wall length or floor/ceiling area in metres), and "
+        "review_subtype (opening_review = door or window opening requiring host-wall "
+        "placement by a human).\n\n"
+        "IGNORE rules — use ignore for clearly noisy geometry:\n"
+        "- Wall: approximate_dimension_m < 0.5 m\n"
+        "- Floor or Ceiling: approximate_dimension_m < 0.5 m²\n"
+        "- Any category: point_count < 50\n"
+        "- Any category: spatial fields all null AND confidence < 0.7\n\n"
+        "CREATE rules — create_wall/create_floor/create_ceiling are allowed when:\n"
+        "- the action matches the candidate category\n"
+        "- has_executable_geometry is true\n"
+        f"- decision confidence is at least {AUTO_APPROVE_MIN_CONFIDENCE}\n"
+        "- the candidate is above the category minimum dimensions\n"
+        "- review_subtype is not opening_review\n\n"
+        "REVIEW rules — use review (not ignore) when:\n"
+        "- review_subtype is opening_review (door/window; needs human host-wall assignment)\n"
+        "- Wall: approximate_dimension_m is 0.5–1.0 m and confidence >= 0.7\n"
+        "- Floor/Ceiling: approximate_dimension_m is near 0.5 m² and confidence >= 0.7\n"
+        "- confidence < 0.8 and candidate is not clearly noise by the IGNORE rules above\n\n"
+        "The rule_status field describes the earlier classifier result; do not copy "
+        "its review wording when current spatial and confidence signals satisfy the "
+        "CREATE rules. "
+        f"When has_inferred_geometry is true, prefer review unless confidence is at "
+        f"least {AUTO_APPROVE_INFERRED_MIN_CONFIDENCE}. "
+        "When spatial fields are null and confidence >= 0.7, use review. "
+        "Default to ignore over review for fragments; reserve review for candidates "
+        "a human can act on."
     )
     if user_instructions:
         base_prompt += f"\n\nUser instructions: {user_instructions}"
@@ -700,7 +1096,7 @@ def _ollama_plan_payload(
             {
                 "role": "user",
                 "content": json.dumps(
-                    _model_handoff_view(compact_handoff, excluded),
+                    model_view or _model_handoff_view(compact_handoff, excluded),
                     separators=(",", ":"),
                 ),
             },
@@ -748,6 +1144,7 @@ def _model_handoff_view(
                 "area_m2": evidence.get("area_m2") if isinstance(evidence, dict) else None,
                 "classification_source": evidence.get("source") if isinstance(evidence, dict) else None,
                 "approximate_dimension_m": approx_dim,
+                "review_subtype": evidence.get("review_subtype") if isinstance(evidence, dict) else None,
             }
         )
     return {
@@ -919,6 +1316,7 @@ def _preserve_strong_candidates(
     decisions: list[AiActionDecision],
     candidates: list[dict[str, Any]],
 ) -> list[AiActionDecision]:
+    candidate_by_source, _ = _candidate_lookup(candidates)
     strong_source_ids: set[str] = set()
     strong_decisions: list[AiActionDecision] = []
     for candidate in candidates:
@@ -941,13 +1339,38 @@ def _preserve_strong_candidates(
         if any(source_id in strong_source_ids for source_id in decision.source_ids):
             continue
         if decision.action in CATEGORY_BY_CREATE_ACTION:
+            expected_category = CATEGORY_BY_CREATE_ACTION[decision.action]
+            decision_candidates = [
+                candidate_by_source.get(source_id)
+                for source_id in decision.source_ids
+            ]
+            decision_candidates = [
+                candidate for candidate in decision_candidates if candidate is not None
+            ]
+            inferred = any(
+                bool(_copy_dict(candidate.get("inference")).get("has_inferred_geometry"))
+                for candidate in decision_candidates
+            )
+            minimum_confidence = (
+                AUTO_APPROVE_INFERRED_MIN_CONFIDENCE
+                if inferred
+                else AUTO_APPROVE_MIN_CONFIDENCE
+            )
+            can_auto_approve = bool(decision_candidates) and all(
+                candidate.get("category") == expected_category
+                and bool(candidate.get("geometry_for_revit"))
+                for candidate in decision_candidates
+            )
+            if can_auto_approve and decision.confidence >= minimum_confidence:
+                retained.append(decision)
+                continue
             retained.append(
                 decision.model_copy(
                     update={
                         "action": "review",
                         "reason": (
-                            "Model create recommendation downgraded because the "
-                            f"candidate is not strong: {decision.reason}"
+                            "Model create recommendation failed deterministic "
+                            f"approval gates: {decision.reason}"
                         ),
                     }
                 )

@@ -160,6 +160,7 @@ async createRawJobFile(roomId: string) {
       const uploadedName = uploaded?.name?.toLowerCase() ?? ''
       const isE57Upload = uploadedName.endsWith('.e57')
       let attempt = 0
+      const startedAt = Date.now()
 
       // E57 preview conversion is asynchronous; keep the viewer in loading
       // state until the converted XYZ is actually available.
@@ -178,6 +179,10 @@ async createRawJobFile(roomId: string) {
           console.log(
             `[previewSources] Retry ${attempt + 1} for room ${roomId}, error: ${error instanceof Error ? error.message : 'unknown'}`,
           )
+        }
+
+        if (isE57Upload && Date.now() - startedAt >= 60_000) {
+          throw new Error('E57 preview conversion timed out — check backend logs for details')
         }
 
         attempt += 1

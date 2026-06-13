@@ -9,6 +9,15 @@ namespace PointCloudEngine.IO
     {
         public static void WriteXyz(string filePath, PointCloud cloud)
         {
+            // Write to a temporary path first, then rename atomically so that
+            // the scan-storage/input endpoint never reads a half-written file.
+            string partialPath = filePath + ".partial";
+            WriteToPath(partialPath, cloud);
+            File.Move(partialPath, filePath, overwrite: true);
+        }
+
+        private static void WriteToPath(string filePath, PointCloud cloud)
+        {
             using StreamWriter writer = new StreamWriter(filePath);
 
             writer.WriteLine($"# Point cloud: {cloud.Count} points");

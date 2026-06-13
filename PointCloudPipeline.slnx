@@ -1,6 +1,6 @@
 <Solution>
-  <!-- BimGenerator removed from active solution — archived to Legacy/BimGenerator/ -->
-  <!-- To restore: re-add <Project Path="Legacy/BimGenerator/BimGenerator.csproj" /> and move directory back -->
+  <!-- Archived Rhino proof-of-concept kept out of the active solution. -->
+  <!-- If ever revived, restore it from the archive tag instead of the mainline root. -->
   <Project Path="PipelineRunner/PipelineRunner.csproj" />
   <Project Path="PointCloudPipeline.Api/PointCloudPipeline.Api.csproj" />
   <Project Path="PointCloudEngine/PointCloudEngine.csproj" />

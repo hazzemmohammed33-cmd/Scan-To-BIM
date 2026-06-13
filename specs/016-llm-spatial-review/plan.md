@@ -12,12 +12,12 @@ Fix silent JSON truncation (token budget 2048→8192) and expose existing spatia
 **Language/Version**: Python 3.x (sidecar only)  
 **Primary Dependencies**: FastAPI, Pydantic, httpx, Ollama API (all existing)  
 **Storage**: `*_ai_revit_review.json` artifacts in `.tmp/` (read-only from sidecar perspective)  
-**Testing**: xUnit for C# pipeline (unchanged), manual smoke test via curl for sidecar  
+**Testing**: Focused pytest suite for the Python sidecar plus end-to-end local Ollama smoke test
 **Target Platform**: Windows workstation with local Ollama instance  
 **Project Type**: Python sidecar modification only  
 **Performance Goals**: LLM review pass completes within 60 seconds for 40 candidates  
 **Constraints**: No C# changes, backward-compatible input schema, offline-safe (existing fallback preserved)  
-**Scale/Scope**: Single room: 25–40 sub-threshold candidates per planning request
+**Scale/Scope**: Single room: typically 25–40 sub-threshold candidates; obvious spatial noise is resolved deterministically and remaining model candidates are processed in bounded batches of 8 under one planning deadline
 
 ## Constitution Check
 
@@ -124,7 +124,7 @@ Add to the system/user prompt:
 
 ```text
 Each candidate now includes spatial signals: point_count, area_m2, 
-classification_source (randla|tier_b|geometry|unclassified), and 
+classification_source (pipeline-provided, including randla|tier_b|fusion|geometry|unclassified), and
 approximate_dimension_m (wall length or floor/ceiling area in metres).
 
 Use approximate_dimension_m as a sanity check:
@@ -149,11 +149,23 @@ In `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, update the LLM candi
 
 ## Complexity Tracking
 
-No constitution violations. No new complexity.
+No constitution violations. Bounded batching and tolerant decision-only JSON parsing are required because real rooms can exceed 40 ambiguous candidates and local models may wrap otherwise valid JSON in Markdown fences. The sidecar retains deterministic geometry ownership and applies category, geometry, and confidence gates before accepting an LLM `create_*` decision.
+
+## Corrective Implementation
+
+- Route candidates below documented spatial thresholds to deterministic `ignore`, while plausible openings and structural candidates remain `review`.
+- Plan at most 8 remaining model candidates per Ollama request under one shared 60-second deadline.
+- Retry omitted or invalid batch candidates individually within the remaining deadline.
+- Preserve successful batch decisions and route only unresolved batches to `review`.
+- Recover valid JSON objects or arrays wrapped in explanatory text or Markdown fences.
+- Quarantine unknown model source IDs and retry only the affected candidate instead of replacing the complete plan.
+- Permit non-strong `create_wall`, `create_floor`, and `create_ceiling` decisions only when category and deterministic executable geometry match and confidence is at least `0.8` (`0.9` for inferred geometry).
+- Preserve deterministic strong-candidate creates regardless of model output.
+- Validate with `tests/ml/test_ollama_revit_sidecar.py`.
 
 ## Phase Gate
 
 - [x] Phase 0 research complete (`research.md`)
 - [x] Phase 1 design complete (`data-model.md`, `contracts/` N/A, `quickstart.md`)
-- [ ] Phase 2 tasks (`/speckit-tasks` — next step)
-- [ ] Implementation complete
+- [x] Phase 2 tasks complete (`tasks.md`)
+- [x] Corrective implementation complete

@@ -41,6 +41,8 @@ curl -X POST http://127.0.0.1:8765/ai/plan-file `
 
 **Pass criteria**: Response is valid JSON, `plan.actions` count equals the number of non-strong candidates in the input (no truncation).
 
+Candidates below the documented spatial thresholds are deterministically ignored before model planning. Remaining executable candidates are planned in batches of 8 under one shared 60-second deadline. Omitted or invalid batch candidates are retried individually within the remaining deadline, and successful decisions are retained.
+
 ---
 
 ## Smoke Test: Spatial Signals in LLM Input
@@ -49,9 +51,13 @@ To verify the LLM now receives spatial signals, add a temporary `print` to `_mod
 
 ---
 
-## Smoke Test: Timeout Enforcement
+## Automated Sidecar Validation
 
-To verify the 60-second planning timeout works, temporarily set `DEFAULT_OLLAMA_TIMEOUT_SECONDS` to 1 second only for `_request_ollama_decisions` and confirm the endpoint returns a valid fallback plan (all candidates routed to `review`) rather than hanging.
+```powershell
+.venv\Scripts\python.exe -m pytest tests\ml\test_ollama_revit_sidecar.py -q
+```
+
+The suite verifies the 60-second planning deadline, batch completeness, fenced JSON recovery, spatial fields, strong-candidate preservation, and guarded autonomous `create_*` decisions.
 
 ---
 
@@ -67,8 +73,4 @@ After processing a room scan end-to-end through the API:
 
 ## Run Existing Tests
 
-```powershell
-dotnet test tests\PointCloudPipeline.Tests
-```
-
-No C# changes were made — all existing tests should pass without modification.
+No C# changes are required for this feature; the handoff writer already emits the spatial scalar fields.

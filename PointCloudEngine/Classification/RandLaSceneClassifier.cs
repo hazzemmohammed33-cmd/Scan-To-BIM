@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PointCloudEngine.Classification
 {
     public sealed class RandLaSceneClassifier
     {
+        private static readonly HttpClient HttpClient = new();
         private readonly Uri _endpoint;
 
         public RandLaSceneClassifier(Uri endpoint)
@@ -53,21 +55,18 @@ namespace PointCloudEngine.Classification
 
             string json = JsonSerializer.Serialize(request);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var client = new HttpClient
-            {
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            };
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
 
             try
             {
-                using HttpResponseMessage response = client.PostAsync(_endpoint, content).GetAwaiter().GetResult();
+                using HttpResponseMessage response = HttpClient.PostAsync(_endpoint, content, cts.Token).GetAwaiter().GetResult();
                 if (!response.IsSuccessStatusCode)
                 {
                     error = $"worker returned {(int)response.StatusCode} {response.ReasonPhrase}";
                     return false;
                 }
 
-                string body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                string body = response.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
                 RandLaScenePrediction? parsed = JsonSerializer.Deserialize<RandLaScenePrediction>(
                     body,
                     new JsonSerializerOptions
@@ -91,7 +90,7 @@ namespace PointCloudEngine.Classification
                 prediction = parsed;
                 return true;
             }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException)
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException || ex is OperationCanceledException)
             {
                 error = ex.Message;
                 return false;

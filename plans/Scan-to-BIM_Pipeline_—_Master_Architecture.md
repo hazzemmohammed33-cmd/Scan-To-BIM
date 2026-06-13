@@ -104,7 +104,11 @@ room root in `Input/`. After a refresh, raw preview may reload that uploaded
 source through authenticated
 `GET /v1/scan-storage/input?areaName=...&roomName=...`, which streams the first
 available `.xyz` or `.txt` in `Input/` and exposes its UI source label through
-`X-Scan-Source`. For uploaded rooms with a known backend job id, including job
+`X-Scan-Source`. Selecting a raw scan in the left room tree opens
+`/workspace/{roomId}`, preserving the selected room while showing its raw point
+cloud preview beside the Workspace AI panel. The RAW viewer tab and local raw
+upload redirect use the same room-specific Workspace route. For uploaded rooms
+with a known backend job id, including job
 ids restored from persisted Studio workspace state, processed previews first
 load the exact API-published job artifact from
 `GET /v1/jobs/{id}/artifacts/{kind}/content` so the classified viewer remains
@@ -265,19 +269,33 @@ payloads. The model-visible candidate summary (`_model_handoff_view`) exposes:
 `candidate_id`, `source_ids`, `category`, `rule_status`, `confidence`,
 `has_executable_geometry`, `has_inferred_geometry`, `point_count` (LiDAR
 point count from `evidence.point_count`), `area_m2` (surface area from
-`evidence.area_m2`), `classification_source` (`randla`|`tier_b`|`geometry`|
-`unclassified`, from `evidence.source`), and `approximate_dimension_m` (wall
+`evidence.area_m2`), `classification_source` (the pipeline-provided source,
+including `randla`, `tier_b`, `fusion`, `geometry`, or `unclassified`, from
+`evidence.source`), `review_subtype`, and `approximate_dimension_m` (wall
 `length_m` or floor/ceiling `area_m2` from `geometry_for_revit`; null for
 other categories). The output token budget is `DEFAULT_MAX_OUTPUT_TOKENS =
-8192`, sized for up to 40 sub-threshold candidates per room. Planning requests
-enforce a 60-second timeout (`PLANNING_TIMEOUT_SECONDS = 60`); candidates
-without a decision after timeout are routed to `review`. After a successful
-LLM response, completeness is verified: any input candidate with no
-corresponding LLM decision is injected as a `review` fallback action, so the
-plan is always complete. The sidecar hydrates those fields from the compact
-handoff, preserves strong wall/floor/ceiling candidates as create actions, and
-rejects unknown or duplicate source IDs. If Ollama is unreachable or returns
-empty, truncated, or invalid decision JSON, the API must not block processing:
+8192`. Before model planning, candidates below the documented spatial sanity
+thresholds are deterministically routed to `ignore`; tiny opening and structural
+fragments use `evidence.area_m2 < 0.5` or `point_count < 50`, while plausible
+openings and structural candidates remain `review`. Remaining model-visible
+Wall/Floor/Ceiling candidates are processed in bounded batches of at most 8
+under one shared 60-second deadline (`PLANNING_TIMEOUT_SECONDS = 60`).
+Successful batch decisions are retained; candidates in timed-out, invalid, or
+truncated batches are retried individually within the remaining deadline before
+falling back to `review`. The parser accepts valid decision-only
+JSON wrapped in Markdown fences or explanatory text and retains individually
+valid actions when another action is malformed. Completeness is verified for
+every batch, so omitted candidates receive a `review` fallback action.
+The sidecar preserves strong wall/floor/ceiling candidates as deterministic
+creates. It also accepts an LLM `create_wall`, `create_floor`, or
+`create_ceiling` decision for a non-strong candidate only when the category
+matches, deterministic executable geometry exists, and model confidence is at
+least `0.8` (`0.9` for inferred geometry). Revit parameters remain hydrated
+only from the deterministic handoff. Unknown or duplicate source IDs remain
+bounded by source quarantine and conflict resolution: invalid source references
+are discarded and only the affected candidate is retried or routed to review,
+without replacing valid decisions for the room. If Ollama is unreachable or all
+returned decision JSON is unusable, the API must not block processing:
 it invokes `execution/revit_action_plan_fallback.py` to write a deterministic
 `*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json`.
 That fallback plan preserves strong deterministic wall/floor/ceiling create

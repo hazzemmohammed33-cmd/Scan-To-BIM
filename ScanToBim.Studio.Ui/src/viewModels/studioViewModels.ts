@@ -825,7 +825,7 @@ export function useViewerViewModel(mode: ViewerMode, workspace = false) {
       return
     }
     const nextRoomId = uploadRaw(roomId ?? '__new__', file, room?.folderId)
-    navigate(`/viewer/raw/${nextRoomId}`)
+    navigate(`/workspace/${nextRoomId}`)
   }
 
   const dropFile = (event: DragEvent) => {
@@ -868,6 +868,7 @@ export function useImportViewModel() {
   const [importedRoomId, setImportedRoomId] = useState('')
   const [fileName, setFileName] = useState('')
   const [importedFormat, setImportedFormat] = useState<ImportFormatOption>('auto')
+  const [previewing, setPreviewing] = useState(false)
 
   const acceptFile = (file: File | undefined) => {
     if (!validBackendUploadFile(file)) {
@@ -894,9 +895,10 @@ export function useImportViewModel() {
   const previewRawScan = async () => {
     if (importedRoomId) {
       if (importedFormat === 'e57') {
+        setPreviewing(true)
         await uploadForPreview(importedRoomId)
-        // Small delay to ensure loader is attached before navigation
         await new Promise((resolve) => window.setTimeout(resolve, 100))
+        setPreviewing(false)
       }
       navigate(`/workspace/${importedRoomId}`)
     }
@@ -912,7 +914,8 @@ export function useImportViewModel() {
     acceptFile,
     dropFile,
     previewRawScan,
-    previewDisabled: !importedRoomId,
+    previewDisabled: !importedRoomId || previewing,
+    previewing,
   }
 }
 

@@ -153,3 +153,14 @@ Developer B: T006 → T007 (extend _model_handoff_view)
 | 6 Polish | T009, T010, T011 | — | Doc + validation |
 
 **Total**: 11 tasks | **MVP**: T001–T005 (5 tasks) | **Parallel opportunities**: T002‖T003, T004‖T006
+
+---
+
+## Phase 7: Corrective Implementation After Acceptance Audit
+
+- [x] T012 Deterministically ignore candidates below documented spatial thresholds, retain plausible openings/unsupported categories for review, and batch remaining model-visible candidates in groups of at most 8 under one shared 60-second deadline in `ml/ollama_revit_sidecar.py`
+- [x] T013 Recover fenced or wrapped decision-only JSON, preserve valid per-action decisions, and retry omitted/invalid batch candidates individually within the shared deadline in `ml/ollama_revit_sidecar.py`
+- [x] T014 Route timeout, invalid, truncated, missing, or unknown-source decisions to per-candidate recovery or `review` without discarding successful decisions in `ml/ollama_revit_sidecar.py`
+- [x] T015 Replace the blanket non-strong create downgrade with deterministic category, geometry, and confidence approval gates in `ml/ollama_revit_sidecar.py`
+- [x] T016 Add focused regression coverage for batching, timeout fallback, JSON recovery, spatial signals, and guarded autonomous creates in `tests/ml/test_ollama_revit_sidecar.py`
+- [x] T017 Reconcile the canonical architecture, active spec, plan, and quickstart with the corrected runtime behavior

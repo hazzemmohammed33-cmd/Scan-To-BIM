@@ -2066,6 +2066,63 @@ input[type="range"] {
   color: var(--warning);
 }
 
+.backend-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.backend-status-label.connected { color: var(--success); }
+.backend-status-label.checking  { color: var(--warning); }
+
+.backend-status-label.offline {
+  color: var(--danger);
+  cursor: pointer;
+  background: none;
+  border: 1px solid rgb(var(--danger-rgb) / 40%);
+  border-radius: 4px;
+  padding: 3px 8px;
+  transition: background 0.15s;
+}
+
+.backend-status-label.offline:hover {
+  background: rgb(var(--danger-rgb) / 10%);
+}
+
+.status-retry-btn {
+  width: 100%;
+  margin-top: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0.5rem;
+  border: 1px solid var(--outline-dim);
+  border-radius: 5px;
+  background: var(--surface-mid);
+  color: var(--text);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.status-retry-btn:hover {
+  border-color: var(--primary);
+  background: rgb(var(--primary-rgb) / 8%);
+  color: var(--primary);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
 .status-note {
   margin-top: 0.875rem;
   padding: 0.875rem;

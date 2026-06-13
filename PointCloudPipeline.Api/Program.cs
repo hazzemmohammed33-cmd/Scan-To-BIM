@@ -254,12 +254,20 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         string roomRoot = Path.Combine(ResolveJobsRoot(options.Value), areaName, roomName);
         string outputDirectory = Path.Combine(roomRoot, "IntegratedMode");
         string inputDirectory = Path.Combine(roomRoot, "Input");
-        if (request.Force && Directory.Exists(outputDirectory))
+
+        bool previewOnly = form.TryGetValue("PreviewOnly", out var previewOnlyValue) &&
+            bool.TryParse(previewOnlyValue, out bool previewOnlyParsed) && previewOnlyParsed;
+
+        if (!previewOnly)
         {
-            Directory.Delete(outputDirectory, recursive: true);
+            if (request.Force && Directory.Exists(outputDirectory))
+            {
+                Directory.Delete(outputDirectory, recursive: true);
+            }
+
+            Directory.CreateDirectory(outputDirectory);
         }
 
-        Directory.CreateDirectory(outputDirectory);
         Directory.CreateDirectory(inputDirectory);
 
         string safeFileName = SafePathPart(Path.GetFileNameWithoutExtension(inputFile.FileName), "upload") + inputExtension.ToLowerInvariant();
@@ -267,6 +275,23 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         await using (var output = File.Create(uploadPath))
         {
             await inputFile.CopyToAsync(output, cancellationToken);
+        }
+
+        if (string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
+        {
+            E57PreviewConversionWorker.Queue(uploadPath, inputDirectory);
+        }
+
+        if (previewOnly)
+        {
+            string previewId = "preview-" + Guid.NewGuid().ToString("N");
+            return Results.Accepted($"/v1/jobs/{previewId}", new
+            {
+                id = previewId,
+                status = "queued",
+                outputDirectory = inputDirectory,
+                uploadedFilePath = uploadPath
+            });
         }
 
         request = CreateJobRequest.FromForm(form, uploadPath);
@@ -283,11 +308,6 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
 
         await repository.CreateAsync(job, cancellationToken);
         await queue.EnqueueAsync(jobId, cancellationToken);
-
-        if (string.Equals(inputExtension, ".e57", StringComparison.OrdinalIgnoreCase))
-        {
-            E57PreviewConversionWorker.Queue(uploadPath, inputDirectory);
-        }
 
         return Results.Accepted($"/v1/jobs/{jobId}", new
         {
@@ -360,7 +380,14 @@ app.MapGet("/v1/scan-storage/input", [Authorize] (
 
     if (inputPath is null)
     {
-        return Results.NotFound(new { error = "No XYZ, TXT, or E57 input file is available for this scan." });
+        return Results.NotFound(new { error = "No XYZ or TXT input file is available for this scan." });
+    }
+
+    // Never serve raw E57 binary as text — the E57PreviewConversionWorker writes a .xyz alongside it.
+    // Return 404 so the caller knows to retry until the XYZ is ready.
+    if (string.Equals(Path.GetExtension(inputPath), ".e57", StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.NotFound(new { error = "E57 to XYZ preview conversion is still in progress; retry shortly." });
     }
 
     response.Headers["X-Scan-Source"] = $"{safeAreaName}/{safeRoomName}/Input/{Path.GetFileName(inputPath)}";

@@ -59,6 +59,7 @@ export interface PipelineJobUploadOptions {
   randLaMinVote?: number
   randLaMinConfidence?: number
   processingDirectives?: ProcessingDirectives
+  previewOnly?: boolean
 }
 
 function trimTrailingSlash(value: string) {
@@ -194,6 +195,9 @@ export class PipelineApiClient {
     form.append('UserDirectiveIsFullScene', String(directives.isFullScene))
     form.append('AreaName', options.areaName ?? 'Area')
     form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt|e57)$/i, ''))
+    if (options.previewOnly) {
+      form.append('PreviewOnly', 'true')
+    }
 
     const response = await fetch(`${this.baseUrl}/v1/jobs/upload`, {
       method: 'POST',
