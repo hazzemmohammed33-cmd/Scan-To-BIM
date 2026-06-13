@@ -261,11 +261,24 @@ environment variable can override automatic selection. The sidecar returns only
 a validated action plan containing `schema_version`, `artifact_type`,
 `message_to_user`, `needs_user_confirmation`, and bounded actions. The model
 returns decision-only JSON without Revit metadata, geometry, or projection
-payloads. The sidecar hydrates those fields from the compact handoff,
-preserves strong wall/floor/ceiling candidates as create actions, and rejects
-unknown or duplicate source IDs. If Ollama is unreachable or returns empty,
-truncated, or invalid decision JSON, the API must not block processing: it
-invokes `execution/revit_action_plan_fallback.py` to write a deterministic
+payloads. The model-visible candidate summary (`_model_handoff_view`) exposes:
+`candidate_id`, `source_ids`, `category`, `rule_status`, `confidence`,
+`has_executable_geometry`, `has_inferred_geometry`, `point_count` (LiDAR
+point count from `evidence.point_count`), `area_m2` (surface area from
+`evidence.area_m2`), `classification_source` (`randla`|`tier_b`|`geometry`|
+`unclassified`, from `evidence.source`), and `approximate_dimension_m` (wall
+`length_m` or floor/ceiling `area_m2` from `geometry_for_revit`; null for
+other categories). The output token budget is `DEFAULT_MAX_OUTPUT_TOKENS =
+8192`, sized for up to 40 sub-threshold candidates per room. Planning requests
+enforce a 60-second timeout (`PLANNING_TIMEOUT_SECONDS = 60`); candidates
+without a decision after timeout are routed to `review`. After a successful
+LLM response, completeness is verified: any input candidate with no
+corresponding LLM decision is injected as a `review` fallback action, so the
+plan is always complete. The sidecar hydrates those fields from the compact
+handoff, preserves strong wall/floor/ceiling candidates as create actions, and
+rejects unknown or duplicate source IDs. If Ollama is unreachable or returns
+empty, truncated, or invalid decision JSON, the API must not block processing:
+it invokes `execution/revit_action_plan_fallback.py` to write a deterministic
 `*_ai_revit_action_plan.json` from the current `*_ai_revit_review.json`.
 That fallback plan preserves strong deterministic wall/floor/ceiling create
 candidates, routes ambiguous or unsupported candidates to review/ignore,

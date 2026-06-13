@@ -1,0 +1,159 @@
+# Implementation Plan: LLM Spatial Context & Autonomous Review Pass
+
+**Branch**: `016-llm-spatial-review` | **Date**: 2026-06-13 | **Spec**: [spec.md](spec.md)  
+**Input**: Feature specification from `specs/016-llm-spatial-review/spec.md`
+
+## Summary
+
+Fix silent JSON truncation (token budget 2048→8192) and expose existing spatial signals (area, point count, classification source, approximate dimension) to the LLM planning pass in `ml/ollama_revit_sidecar.py`. All data already exists in `*_ai_revit_review.json` — no C# changes required. The goal is to reduce the human review queue from 20–30 elements per room to ≤7.
+
+## Technical Context
+
+**Language/Version**: Python 3.x (sidecar only)  
+**Primary Dependencies**: FastAPI, Pydantic, httpx, Ollama API (all existing)  
+**Storage**: `*_ai_revit_review.json` artifacts in `.tmp/` (read-only from sidecar perspective)  
+**Testing**: xUnit for C# pipeline (unchanged), manual smoke test via curl for sidecar  
+**Target Platform**: Windows workstation with local Ollama instance  
+**Project Type**: Python sidecar modification only  
+**Performance Goals**: LLM review pass completes within 60 seconds for 40 candidates  
+**Constraints**: No C# changes, backward-compatible input schema, offline-safe (existing fallback preserved)  
+**Scale/Scope**: Single room: 25–40 sub-threshold candidates per planning request
+
+## Constitution Check
+
+### Deterministic Execution Boundaries
+
+**Pass.** The spatial scalars (`area_m2`, `point_count`, `source`, `length_m`) are computed deterministically by `BimExportStage` → `AiRevitReviewArtifactWriter` and written to `*_ai_revit_review.json` before the sidecar is invoked. The sidecar reads them as inputs — it does not compute geometry. The boundary is preserved: C# computes, Python LLM reads.
+
+### Versioned Handoff Contracts
+
+**Pass with doc update required.** The compact handoff format (`*_ai_revit_review.json`) already contains the needed fields. The `_model_handoff_view` schema in the sidecar is extended with new **optional** fields (null-safe reads via `.get()`). The output `RevitActionPlan` schema is unchanged. `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must be updated to document the extended candidate summary fields.
+
+### Fail-Fast Quality Gates
+
+**Pass.** FR-005 adds a completeness check: if the LLM omits decisions for any input candidate, those candidates fall back to `review`. FR-010 adds a 60-second timeout with the same fallback. Both prevent partial/invalid plans from propagating downstream.
+
+### Canonical Documentation
+
+**Update required.** `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md` must document:
+- Extended `_model_handoff_view` candidate summary fields
+- `DEFAULT_MAX_OUTPUT_TOKENS = 8192`
+- Autonomous review pass behavior (fewer human-queue items)
+
+### Local/Offline-Safe Operation
+
+**Pass.** When Ollama is unreachable, the existing fallback (all candidates → `review`) is unchanged. The new spatial signals are additive; their absence does not affect offline operation.
+
+### Runtime Source-of-Truth Defaults
+
+**Pass.** `DEFAULT_MAX_OUTPUT_TOKENS` in `ollama_revit_sidecar.py` is the single authoritative token budget. Minimum dimension thresholds live in the prompt string only (no hidden config). After update, the value is 8,192.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/016-llm-spatial-review/
+├── plan.md          ← this file
+├── research.md      ← Phase 0 (complete)
+├── data-model.md    ← Phase 1 (complete)
+├── quickstart.md    ← Phase 1 (complete)
+└── tasks.md         ← Phase 2 (/speckit-tasks command, not yet created)
+```
+
+### Source Code
+
+```text
+ml/
+└── ollama_revit_sidecar.py    ← ALL changes here
+
+plans/
+└── Scan-to-BIM_Pipeline_—_Master_Architecture.md    ← doc update required
+```
+
+No new files. No C# changes. No new Python dependencies.
+
+## Implementation Checklist
+
+All changes are confined to `ml/ollama_revit_sidecar.py` unless noted.
+
+### Change 1 — Token Budget (FR-002)
+
+```python
+# Line: DEFAULT_MAX_OUTPUT_TOKENS = 2048
+# Change to:
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+```
+
+### Change 2 — Extended Candidate Summary in `_model_handoff_view` (FR-001, FR-007)
+
+For each candidate dict, add after existing fields:
+
+```python
+evidence = c.get("evidence", {})
+geo = c.get("geometry_for_revit", {})
+category = c.get("category", "")
+
+# dimension scalar: category-specific
+if category == "Wall":
+    approx_dim = geo.get("length_m")
+elif category in ("Floor", "Ceiling"):
+    approx_dim = geo.get("area_m2")
+else:
+    approx_dim = None
+
+summary["point_count"] = evidence.get("point_count")
+summary["area_m2"] = evidence.get("area_m2")
+summary["classification_source"] = evidence.get("source")
+summary["approximate_dimension_m"] = approx_dim
+```
+
+### Change 3 — Planning Request Timeout (FR-010)
+
+In `_request_ollama_decisions`, add a 60-second timeout override (the current path uses `DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300`).
+
+```python
+PLANNING_TIMEOUT_SECONDS = 60  # module-level constant, near DEFAULT_MAX_OUTPUT_TOKENS
+```
+
+Pass this as the timeout for the planning HTTP call only. Chat and health paths keep their existing timeouts.
+
+### Change 4 — Prompt Update in `_ollama_plan_payload` (FR-006, FR-004)
+
+Add to the system/user prompt:
+
+```text
+Each candidate now includes spatial signals: point_count, area_m2, 
+classification_source (randla|tier_b|geometry|unclassified), and 
+approximate_dimension_m (wall length or floor/ceiling area in metres).
+
+Use approximate_dimension_m as a sanity check:
+- Wall < 0.5 m → route to review or ignore
+- Floor/Ceiling < 0.5 m² → route to review or ignore
+
+When spatial fields are null, the candidate lacks geometric evidence — 
+use confidence as the primary signal and prefer review when confidence < 0.8.
+```
+
+### Change 5 — Completeness Validation (FR-003, FR-005)
+
+After parsing the LLM response, check that every input `candidate_id` (or `source_ids` key) has a corresponding decision. For any missing candidate, inject a fallback:
+
+```python
+{"action": "review", "source_ids": [...], "confidence": 0.0, "reason": "llm_decision_missing"}
+```
+
+### Doc Update — Architecture Doc (canonical docs rule)
+
+In `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`, update the LLM candidate summary table to show the extended fields, and update the autonomous review pass description.
+
+## Complexity Tracking
+
+No constitution violations. No new complexity.
+
+## Phase Gate
+
+- [x] Phase 0 research complete (`research.md`)
+- [x] Phase 1 design complete (`data-model.md`, `contracts/` N/A, `quickstart.md`)
+- [ ] Phase 2 tasks (`/speckit-tasks` — next step)
+- [ ] Implementation complete

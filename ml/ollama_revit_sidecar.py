@@ -36,7 +36,8 @@ except ImportError:
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
-DEFAULT_MAX_OUTPUT_TOKENS = 2048
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+PLANNING_TIMEOUT_SECONDS = 60
 SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 
@@ -567,7 +568,7 @@ def _request_ollama_decisions(
     excluded = excluded_categories or set()
     payload = _ollama_plan_payload(compact_handoff, selected_model, user_instructions, excluded)
     try:
-        response = _ollama_request("/api/chat", payload)
+        response = _ollama_request("/api/chat", payload, timeout=PLANNING_TIMEOUT_SECONDS)
     except RuntimeError as exc:
         raise HTTPException(
             status_code=503,
@@ -578,9 +579,11 @@ def _request_ollama_decisions(
     if not isinstance(content, str) or not content.strip():
         return _fallback_decision_plan(compact_handoff, "empty_model_plan", excluded)
 
+    view = _model_handoff_view(compact_handoff, excluded)
     try:
         decoded = json.loads(content)
-        return AiDecisionPlan.model_validate(decoded)
+        plan = AiDecisionPlan.model_validate(decoded)
+        return _ensure_completeness(plan, view)
     except (json.JSONDecodeError, ValidationError):
         return _fallback_decision_plan(compact_handoff, "invalid_model_plan", excluded)
 
@@ -617,6 +620,38 @@ def _fallback_decision_plan(
     )
 
 
+def _ensure_completeness(
+    plan: AiDecisionPlan,
+    view: dict[str, Any],
+) -> AiDecisionPlan:
+    claimed: set[str] = {
+        source_id
+        for decision in plan.actions
+        for source_id in decision.source_ids
+    }
+    missing: list[AiActionDecision] = []
+    for candidate in view.get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        source_ids = [
+            s for s in candidate.get("source_ids", [])
+            if isinstance(s, str) and s.strip()
+        ]
+        if not source_ids or any(s in claimed for s in source_ids):
+            continue
+        missing.append(
+            AiActionDecision(
+                action="review",
+                source_ids=source_ids,
+                confidence=_bounded_confidence(candidate.get("confidence")),
+                reason="llm_decision_missing: human review required",
+            )
+        )
+    if not missing:
+        return plan
+    return plan.model_copy(update={"actions": plan.actions + missing})
+
+
 def _ollama_plan_payload(
     compact_handoff: dict[str, Any],
     model: str | None = None,
@@ -633,7 +668,15 @@ def _ollama_plan_payload(
         "Use review or ignore for ambiguous, tiny, disabled, or low-confidence "
         "candidates. Emit at most one action per candidate, keep every reason "
         "under 12 words, and stop immediately after the JSON object. "
-        "needs_user_confirmation must be true."
+        "needs_user_confirmation must be true.\n\n"
+        "Each candidate includes spatial scalars: point_count (LiDAR point count), "
+        "area_m2 (surface area), classification_source (randla|tier_b|geometry|"
+        "unclassified), and approximate_dimension_m (wall length or floor/ceiling "
+        "area in metres). Use these as sanity checks: route a Wall with "
+        "approximate_dimension_m < 0.5 to review or ignore; route a Floor or "
+        "Ceiling with approximate_dimension_m < 0.5 to review or ignore. When "
+        "spatial fields are null the candidate lacks geometric evidence — use "
+        "confidence as the primary signal and prefer review when confidence < 0.8."
     )
     if user_instructions:
         base_prompt += f"\n\nUser instructions: {user_instructions}"
@@ -679,11 +722,20 @@ def _model_handoff_view(
         if str(candidate.get("rule_status", "")) in CREATE_ACTION_BY_RULE:
             continue
         inference = candidate.get("inference", {})
+        evidence = candidate.get("evidence", {})
+        geo = candidate.get("geometry_for_revit", {})
+        category = candidate.get("category", "")
+        if category == "Wall":
+            approx_dim = geo.get("length_m") if isinstance(geo, dict) else None
+        elif category in ("Floor", "Ceiling"):
+            approx_dim = geo.get("area_m2") if isinstance(geo, dict) else None
+        else:
+            approx_dim = None
         summaries.append(
             {
                 "candidate_id": candidate.get("id"),
                 "source_ids": _candidate_sources(candidate),
-                "category": candidate.get("category"),
+                "category": category,
                 "rule_status": candidate.get("rule_status"),
                 "confidence": candidate.get("confidence"),
                 "has_executable_geometry": bool(candidate.get("geometry_for_revit")),
@@ -692,6 +744,10 @@ def _model_handoff_view(
                     if isinstance(inference, dict)
                     else False
                 ),
+                "point_count": evidence.get("point_count") if isinstance(evidence, dict) else None,
+                "area_m2": evidence.get("area_m2") if isinstance(evidence, dict) else None,
+                "classification_source": evidence.get("source") if isinstance(evidence, dict) else None,
+                "approximate_dimension_m": approx_dim,
             }
         )
     return {
@@ -1103,7 +1159,7 @@ def _compact_error(exc: Exception) -> str:
     return str(exc).replace("\n", " ")[:240]
 
 
-def _ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+def _ollama_request(path: str, payload: dict[str, Any], *, timeout: int | None = None) -> dict[str, Any]:
     url = f"{_ollama_base_url()}{path}"
     if path in {"/api/version", "/api/tags"}:
         request = urllib.request.Request(url, method="GET")
@@ -1114,8 +1170,9 @@ def _ollama_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
+    effective_timeout = timeout if timeout is not None else _ollama_timeout_seconds()
     try:
-        with urllib.request.urlopen(request, timeout=_ollama_timeout_seconds()) as response:
+        with urllib.request.urlopen(request, timeout=effective_timeout) as response:
             body = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         error_body = exc.read().decode("utf-8", errors="replace")

@@ -133,7 +133,7 @@ Always check `execution/` for an existing script before writing a new one. When 
 - The UI is an **npm workspace** in `ScanToBim.Studio.Ui/`; the Revit build MSBuild target runs `npm run build` automatically before copying `dist/` into the add-in output
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/015-revit-webview2-bridge/plan.md`
+Current Spec Kit plan: `specs/016-llm-spatial-review/plan.md`
 <!-- SPECKIT END -->
 
 <!-- gitnexus:start -->
