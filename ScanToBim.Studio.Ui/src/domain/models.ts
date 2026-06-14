@@ -149,6 +149,34 @@ export interface RevitReviewResponse {
   warnings: string[]
 }
 
+export interface RevitReviewQueueItem {
+  action_id: string
+  action: string
+  source_ids: string[]
+  reason: string
+  confidence: number
+  provenance: string
+  approval_state: ReviewDecisionState
+  required_for_closure: boolean
+}
+
+export interface RevitReviewDiagnostic {
+  item_kind: string
+  reason: string
+  source_ids: string[]
+  confidence: number
+}
+
+export interface RevitReviewQueueResponse {
+  schema_version: '1.0'
+  source_plan_kind: 'normalized_room_shell_plan.json'
+  source_plan_path: string
+  source_plan_identity: string
+  pending_count: number
+  items: RevitReviewQueueItem[]
+  diagnostics: RevitReviewDiagnostic[]
+}
+
 export interface RevitChatRequest {
   schema_version: '1.0'
   request_id: string

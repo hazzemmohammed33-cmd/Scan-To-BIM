@@ -5,18 +5,18 @@
 
 ## Summary
 
-Fix silent JSON truncation (token budget 2048→8192) and expose existing spatial signals (area, point count, classification source, approximate dimension) to the LLM planning pass in `ml/ollama_revit_sidecar.py`. All data already exists in `*_ai_revit_review.json` — no C# changes required. The goal is to reduce the human review queue from 20–30 elements per room to ≤7.
+Fix silent JSON truncation, expose spatial signals to the LLM planning pass, and connect the Studio's main review queue to normalized Revit blocking approvals. Classification uncertainty and topology diagnostics remain advisory. The goal is ≤7 actions requiring a human decision before drawing.
 
 ## Technical Context
 
-**Language/Version**: Python 3.x (sidecar only)  
-**Primary Dependencies**: FastAPI, Pydantic, httpx, Ollama API (all existing)  
-**Storage**: `*_ai_revit_review.json` artifacts in `.tmp/` (read-only from sidecar perspective)  
+**Language/Version**: Python 3.11, C#/.NET 10, TypeScript/React
+**Primary Dependencies**: FastAPI, Pydantic, httpx, Ollama API (all existing)
+**Storage**: `*_ai_revit_review.json` artifacts in `.tmp/` (read-only from sidecar perspective)
 **Testing**: Focused pytest suite for the Python sidecar plus end-to-end local Ollama smoke test
-**Target Platform**: Windows workstation with local Ollama instance  
-**Project Type**: Python sidecar modification only  
-**Performance Goals**: LLM review pass completes within 60 seconds for 40 candidates  
-**Constraints**: No C# changes, backward-compatible input schema, offline-safe (existing fallback preserved)  
+**Target Platform**: Windows workstation with local Ollama instance
+**Project Type**: Python sidecar, Pipeline API, and Studio WebView
+**Performance Goals**: LLM review pass completes within 60 seconds for 40 candidates
+**Constraints**: Backward-compatible classification correction path, offline-safe deterministic fallback, normalized geometry remains deterministic
 **Scale/Scope**: Single room: typically 25–40 sub-threshold candidates; obvious spatial noise is resolved deterministically and remaining model candidates are processed in bounded batches of 8 under one planning deadline
 
 ## Constitution Check
@@ -71,11 +71,11 @@ plans/
 └── Scan-to-BIM_Pipeline_—_Master_Architecture.md    ← doc update required
 ```
 
-No new files. No C# changes. No new Python dependencies.
+The corrective queue implementation changes the API and Studio UI but adds no database or cloud dependency.
 
 ## Implementation Checklist
 
-All changes are confined to `ml/ollama_revit_sidecar.py` unless noted.
+The original LLM changes remain in `ml/ollama_revit_sidecar.py`; the corrective implementation also updates the review API, Studio UI, and local service launcher.
 
 ### Change 1 — Token Budget (FR-002)
 

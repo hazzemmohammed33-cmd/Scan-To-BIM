@@ -164,3 +164,12 @@ Developer B: T006 → T007 (extend _model_handoff_view)
 - [x] T015 Replace the blanket non-strong create downgrade with deterministic category, geometry, and confidence approval gates in `ml/ollama_revit_sidecar.py`
 - [x] T016 Add focused regression coverage for batching, timeout fallback, JSON recovery, spatial signals, and guarded autonomous creates in `tests/ml/test_ollama_revit_sidecar.py`
 - [x] T017 Reconcile the canonical architecture, active spec, plan, and quickstart with the corrected runtime behavior
+
+## Phase 8: Real Revit Review Queue and Runtime Reproducibility
+
+- [x] T018 Add a normalized blocking-review queue API with source identity, action-ID decisions, and non-blocking diagnostics.
+- [x] T019 Persist reviewed normalized plans through the bounded review editor and regenerate the reviewed execution preview.
+- [x] T020 Switch the Studio main counter to normalized pending approvals and retain classifier uncertainty in a collapsed diagnostics editor.
+- [x] T021 Use `gemma4:12b-it-qat` as the primary planner with `qwen3:8b` runtime fallback, publish model/Python/module/source identity in sidecar health, and add safe repo-owned service restart validation.
+- [x] T022 Rebuild `.venv` on Python 3.11 with pinned compatible dependencies and surface deterministic fallback mode in job status.
+- [x] T023 Validate the exact `office_1` scan artifacts: 3 blocking approvals, 30 classifier diagnostics, and 19 non-blocking topology diagnostics.

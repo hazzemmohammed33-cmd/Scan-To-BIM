@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 using PointCloudEngine.Pipeline;
 using PointCloudEngine.Pipeline.Stages;
 
@@ -115,6 +116,7 @@ namespace PointCloudPipeline.Api.Jobs
                 job.ProgressStage = "Preparing Revit review artifacts";
                 await _repository.UpdateAsync(job, cancellationToken);
                 await revitArtifacts.PrepareAsync(context, job.ProcessingDirectives, cancellationToken);
+                PopulatePlanningStatus(job, context.ResolveArtifactPath("ai_revit_action_plan.json"));
                 job.ProgressPercent = (int)Math.Round(
                     (stages.Count + 1) * 100d / totalWorkUnits,
                     MidpointRounding.AwayFromZero);
@@ -189,6 +191,24 @@ namespace PointCloudPipeline.Api.Jobs
             AddArtifactIfExists("revit_execution_result.json", "revit_execution_result.json");
             AddArtifactIfExists("building.ifc", "building.ifc");
             AddArtifactIfExists("preflight_json", "preflight.json");
+        }
+
+        private static void PopulatePlanningStatus(JobRecord job, string actionPlanPath)
+        {
+            if (!File.Exists(actionPlanPath))
+            {
+                return;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllText(actionPlanPath));
+            JsonElement root = document.RootElement;
+            job.PlanningMode = root.TryGetProperty("planning_model", out JsonElement model)
+                ? model.GetString() ?? string.Empty
+                : string.Empty;
+            job.PlanningDetail =
+                root.TryGetProperty("planning_degraded_reason", out JsonElement reason)
+                    ? reason.GetString() ?? string.Empty
+                    : string.Empty;
         }
 
     }

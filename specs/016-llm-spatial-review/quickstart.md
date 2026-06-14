@@ -6,8 +6,8 @@
 
 ## Prerequisites
 
-- Ollama running locally with at least one supported model installed (`qwen3:8b` or better)
-- Python virtual environment active: `.venv\Scripts\activate`
+- Ollama running locally with `gemma4:12b-it-qat` and `qwen3:8b` installed
+- Python 3.11 virtual environment active: `.venv\Scripts\activate`
 - An existing `*_ai_revit_review.json` artifact from a previous pipeline run (or use the phase 6 test fixture at `ml/artifacts/phase6_worker_test_scene/`)
 
 ---
@@ -25,7 +25,9 @@ Verify it starts cleanly:
 curl http://127.0.0.1:8765/health
 ```
 
-Expected response includes `"configured_model"` and `"vram_available_mib"`.
+Expected response includes `"configured_model": "gemma4:12b-it-qat"`,
+`"fallback_model": "qwen3:8b"`, `"python_version"`, `"module_path"`, and
+`"source_fingerprint"`.
 
 ---
 
@@ -65,12 +67,13 @@ The suite verifies the 60-second planning deadline, batch completeness, fenced J
 
 After processing a room scan end-to-end through the API:
 
-1. Check the resulting `*_ai_revit_action_plan.json` — actions with `"action": "review"` are the items that reach the human queue.
-2. For a typical room, this count should be ≤7.
-3. Actions with `"action": "create_*"` are auto-approved and carry the LLM's `reason` and `confidence` as the audit record.
+1. Call `GET /v1/jobs/{id}/review-queue`.
+2. Confirm `pending_count` equals normalized actions with required pending approval and is ≤7.
+3. Confirm classification uncertainty and topology diagnostics appear only in their advisory collections.
+4. Save action-ID approvals through `POST /v1/jobs/{id}/review/confirm`; drawing uses the resulting `*_normalized_room_shell_plan_reviewed.json`.
 
 ---
 
 ## Run Existing Tests
 
-No C# changes are required for this feature; the handoff writer already emits the spatial scalar fields.
+The handoff writer already emits spatial scalars. The API and Studio corrective implementation define which downstream items actually block Revit drawing.

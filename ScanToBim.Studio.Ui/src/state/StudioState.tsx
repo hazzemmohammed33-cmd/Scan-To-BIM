@@ -64,7 +64,15 @@ interface StudioState {
    beginProcessing: (roomId: string, directives?: ProcessingDirectives) => void
    uploadForPreview: (roomId: string) => Promise<void>
    completeProcessing: (roomId: string) => void
-   saveReviewDecisions: (roomId: string, decisions: RevitReviewDecision[]) => Promise<RevitReviewResponse>
+    saveReviewDecisions: (
+      roomId: string,
+      decisions: RevitReviewDecision[],
+      source?: {
+        kind: 'normalized_room_shell_plan.json'
+        path: string
+        identity: string
+      },
+    ) => Promise<RevitReviewResponse>
    addActivity: (message: string, level?: ActivityEntry['level']) => void
  }
 
@@ -791,7 +799,15 @@ void (async () => {
     addActivity(`Segmented and classified previews available for ${roomId}`, 'success')
   }, [addActivity, updatePipelineJob])
 
-  const saveReviewDecisions = useCallback(async (roomId: string, decisions: RevitReviewDecision[]) => {
+  const saveReviewDecisions = useCallback(async (
+    roomId: string,
+    decisions: RevitReviewDecision[],
+    source?: {
+      kind: 'normalized_room_shell_plan.json'
+      path: string
+      identity: string
+    },
+  ) => {
     const jobId = backendJobIdsByRoom[roomId]
     if (!jobId) {
       throw new Error('No backend job is associated with this scan yet.')
@@ -800,6 +816,9 @@ void (async () => {
     const response = await pipelineApiClient.confirmReview(jobId, {
       schema_version: '1.0',
       room_id: roomId,
+      source_action_plan_path: source?.path,
+      source_plan_kind: source?.kind,
+      source_plan_identity: source?.identity,
       decisions,
     })
     setReviewedPlansByRoom((entries) => ({ ...entries, [roomId]: response }))

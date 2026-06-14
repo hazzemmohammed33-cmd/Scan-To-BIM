@@ -90,6 +90,74 @@ namespace PointCloudPipeline.Api.RevitReview
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
     }
 
+    public sealed class RevitReviewQueueResponse
+    {
+        [JsonPropertyName("schema_version")]
+        public string SchemaVersion { get; init; } = "1.0";
+
+        [JsonPropertyName("source_plan_kind")]
+        public string SourcePlanKind { get; init; } = "normalized_room_shell_plan.json";
+
+        [JsonPropertyName("source_plan_path")]
+        public string SourcePlanPath { get; init; } = string.Empty;
+
+        [JsonPropertyName("source_plan_identity")]
+        public string SourcePlanIdentity { get; init; } = string.Empty;
+
+        [JsonPropertyName("pending_count")]
+        public int PendingCount { get; init; }
+
+        [JsonPropertyName("items")]
+        public IReadOnlyList<RevitReviewQueueItem> Items { get; init; } =
+            Array.Empty<RevitReviewQueueItem>();
+
+        [JsonPropertyName("diagnostics")]
+        public IReadOnlyList<RevitReviewDiagnostic> Diagnostics { get; init; } =
+            Array.Empty<RevitReviewDiagnostic>();
+    }
+
+    public sealed class RevitReviewQueueItem
+    {
+        [JsonPropertyName("action_id")]
+        public string ActionId { get; init; } = string.Empty;
+
+        [JsonPropertyName("action")]
+        public string Action { get; init; } = string.Empty;
+
+        [JsonPropertyName("source_ids")]
+        public IReadOnlyList<string> SourceIds { get; init; } = Array.Empty<string>();
+
+        [JsonPropertyName("reason")]
+        public string Reason { get; init; } = string.Empty;
+
+        [JsonPropertyName("confidence")]
+        public double Confidence { get; init; }
+
+        [JsonPropertyName("provenance")]
+        public string Provenance { get; init; } = string.Empty;
+
+        [JsonPropertyName("approval_state")]
+        public string ApprovalState { get; init; } = "pending";
+
+        [JsonPropertyName("required_for_closure")]
+        public bool RequiredForClosure { get; init; }
+    }
+
+    public sealed class RevitReviewDiagnostic
+    {
+        [JsonPropertyName("item_kind")]
+        public string ItemKind { get; init; } = string.Empty;
+
+        [JsonPropertyName("reason")]
+        public string Reason { get; init; } = string.Empty;
+
+        [JsonPropertyName("source_ids")]
+        public IReadOnlyList<string> SourceIds { get; init; } = Array.Empty<string>();
+
+        [JsonPropertyName("confidence")]
+        public double Confidence { get; init; }
+    }
+
     public sealed class RevitReviewCounts
     {
         [JsonPropertyName("approved")]

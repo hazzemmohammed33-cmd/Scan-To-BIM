@@ -54,7 +54,8 @@ Default model:
 Environment overrides:
 
 - `OLLAMA_URL` (default `http://127.0.0.1:11434`)
-- `OLLAMA_REVIT_MODEL` (default `qwen3:8b`)
+- `OLLAMA_REVIT_MODEL` (default `gemma4:12b-it-qat`)
+- `OLLAMA_REVIT_FALLBACK_MODEL` (default `qwen3:8b`)
 - `OLLAMA_TIMEOUT_SECONDS` (default `300`)
 
 Start Ollama and pull the model:
@@ -769,15 +770,17 @@ pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
 pip install -r ml/requirements.txt
 ```
 
-Current Windows/Python 3.11 note: `ifcopenshell==0.7.0` is pinned in `requirements.txt` from the T1 handoff, but that exact wheel was not available from pip or conda-forge during local setup. The BIM-Net++ sidecar does not import IfcOpenShell, so the validated T1 sidecar environment uses `requirements-sidecar.txt`:
+Current Windows/Python 3.11 note: `requirements.txt` pins the installable
+`ifcopenshell==0.7.10` wheel. The complete local API, planning sidecar, and ML
+test environment is created from that file:
 
 ```powershell
-conda create -n scan2bim -c conda-forge --override-channels python=3.11
-conda run -n scan2bim python -m pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu121
-conda run -n scan2bim python -m pip install -r ml\requirements-sidecar.txt
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r ml\requirements.txt
 ```
 
-Resolve the `ifcopenshell` pin separately before treating `ml/requirements.txt` as a fully reproducible environment file.
+`requirements-sidecar.txt` remains available for the narrower BIM-Net++ worker
+environment when the full pipeline dependency set is not needed.
 
 **Run the sidecar manually** (from the repository root so `ml` is a package):
 

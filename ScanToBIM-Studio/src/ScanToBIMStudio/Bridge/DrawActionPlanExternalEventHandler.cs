@@ -141,7 +141,7 @@ namespace ScanToBIMStudio.Bridge
                         new RevitActionPlanExecutionOptions
                         {
                             RequireUserConfirmation = false,
-                            ShowDialogs = false,
+                            ShowDialogs = true,
                             UseLowestAvailableLevel = true
                         });
                 if (result == Result.Succeeded)

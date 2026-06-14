@@ -1,4 +1,10 @@
-import type { ArtifactKind, ProcessingDirectives, RevitReviewRequest, RevitReviewResponse } from '../domain/models.ts'
+import type {
+  ArtifactKind,
+  ProcessingDirectives,
+  RevitReviewQueueResponse,
+  RevitReviewRequest,
+  RevitReviewResponse,
+} from '../domain/models.ts'
 
 export const defaultPipelineApiBaseUrl = 'http://localhost:5055'
 const defaultApiKey = 'dev-local-key'
@@ -253,6 +259,13 @@ export class PipelineApiClient {
       body: JSON.stringify(request),
     })
     return this.parseJsonResponse<RevitReviewResponse>(response, 'save review decisions')
+  }
+
+  async getReviewQueue(id: string) {
+    const response = await fetch(`${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/review-queue`, {
+      headers: this.authHeaders(),
+    })
+    return this.parseJsonResponse<RevitReviewQueueResponse>(response, 'read Revit review queue')
   }
 
   async getScanInputText(areaName: string, roomName: string) {

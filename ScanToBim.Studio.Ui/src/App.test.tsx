@@ -149,8 +149,12 @@ function seedReviewableClassificationArtifact() {
 function mockReviewSaveFetch() {
   const classificationCsv = [
     'segment_index,label,confidence,fusion_outcome,fallback_reason,evidence_summary,palette_r,palette_g,palette_b',
-    '1,Wall,0.42,accepted,,Low confidence wall,255,0,0',
+    ...Array.from(
+      { length: 30 },
+      (_, index) => `${index + 1},Wall,0.42,accepted,,Low confidence wall,255,0,0`,
+    ),
   ].join('\n')
+  let reviewSaved = false
 
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
@@ -167,7 +171,32 @@ function mockReviewSaveFetch() {
     if (url.includes('/v1/scan-storage/artifact') && url.includes('segment_classifications.csv')) {
       return new Response(classificationCsv, { status: 200 })
     }
+    if (url.endsWith('/v1/jobs/job-101/review-queue')) {
+      return Response.json({
+        schema_version: '1.0',
+        source_plan_kind: 'normalized_room_shell_plan.json',
+        source_plan_path: reviewSaved
+          ? 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json'
+          : 'D:\\jobs\\room_normalized_room_shell_plan.json',
+        source_plan_identity: reviewSaved ? 'reviewed123' : 'source123',
+        pending_count: reviewSaved ? 0 : 1,
+        items: reviewSaved ? [] : [
+          {
+            action_id: 'opening_001',
+            action: 'create_wall_opening',
+            source_ids: ['segment_000001'],
+            reason: 'Opening requires confirmation.',
+            confidence: 0.91,
+            provenance: 'projected_open_leaf',
+            approval_state: 'pending',
+            required_for_closure: false,
+          },
+        ],
+        diagnostics: [],
+      })
+    }
     if (url.endsWith('/v1/jobs/job-101/review/confirm') && init?.method === 'POST') {
+      reviewSaved = true
       return Response.json({
         schema_version: '1.0',
         status: 'reviewed_action_plan_ready',
@@ -316,8 +345,12 @@ describe('Studio navigation and mock actions', () => {
 
     const drawButton = await screen.findByRole('button', { name: 'Create Revit Elements' })
     expect(drawButton).toBeDisabled()
+    expect(await screen.findByText(/REVIEW REQUIRED \/ 1 ITEMS/)).toBeInTheDocument()
+    expect(screen.getByText(/Classification diagnostics \(30,/)).toBeInTheDocument()
 
-    fireEvent.click(await screen.findByLabelText('Confirm Wall 01'))
+    fireEvent.change(await screen.findByLabelText('Decision for opening_001'), {
+      target: { value: 'approved' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save Review Decisions' }))
 
     await waitFor(() => expect(screen.getByText(/Reviewed draw plan ready:/)).toBeInTheDocument())

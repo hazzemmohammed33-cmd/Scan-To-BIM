@@ -11,6 +11,13 @@ param(
     [string]$PythonExe = "python",
     [string]$ScanQualityThresholds = ".\config\scan_quality_thresholds_evaluation.yaml",
     [string]$RandLaEndpoint = "http://127.0.0.1:8002/predict_randla",
+    [int]$RandLaRequestTimeoutSeconds = 180,
+    [int]$RandLaMaxPointsPerPass = 120000,
+    [double]$RandLaMinCoverage = 0.50,
+    [double]$RandLaMinVote = 0.65,
+    [double]$RandLaMinConfidence = 0.60,
+    [string]$CheckpointArea = "",
+    [string]$ProjectContext = ".\config\project_context.json",
     [ValidateSet("ifc", "revit", "both")]
     [string]$ExportMode = "revit",
     [float]$VoxelSize = 0.02,
@@ -84,6 +91,16 @@ function Get-AreaName {
     return $parts[0]
 }
 
+function Get-CheckpointArea {
+    param([System.IO.FileInfo]$RoomFile)
+
+    if (-not [string]::IsNullOrWhiteSpace($CheckpointArea)) {
+        return $CheckpointArea
+    }
+
+    return Split-Path -Leaf $RoomFile.Directory.Parent.FullName
+}
+
 function Convert-ArtifactNamePart {
     param([string]$Value)
 
@@ -116,14 +133,36 @@ function Get-ExistingModeArtifact {
     $candidates = @(
         (Join-Path $ModeFolder (Get-ModeArtifactName -AreaName $AreaName -RoomName $RoomName -Mode $Mode)),
         (Join-Path $ModeFolder "${baseName}_semantic_labels.xyz"),
-        (Join-Path $ModeFolder "${baseName}_model_semantic_labels.xyz"),
-        (Join-Path $ModeFolder "${baseName}_segmented.xyz"),
-        (Join-Path $ModeFolder "view.xyz")
+        (Join-Path $ModeFolder "${baseName}_model_semantic_labels.xyz")
     )
+
+    if ($Mode -eq "geometry") {
+        $candidates += @(
+            (Join-Path $ModeFolder "${baseName}_segmented.xyz"),
+            (Join-Path $ModeFolder "view.xyz")
+        )
+    }
 
     foreach ($candidate in $candidates) {
         $item = Get-Item -LiteralPath $candidate -ErrorAction SilentlyContinue
         if ($null -ne $item -and $item.Length -gt 0) {
+            if ($Mode -eq "integration") {
+                $classificationCsv = Join-Path $ModeFolder "${baseName}_segment_classifications.csv"
+                if (-not (Test-Path -LiteralPath $classificationCsv -PathType Leaf)) {
+                    Write-Host "Integration artifact is missing classification provenance and will be regenerated: $candidate"
+                    continue
+                }
+
+                $degradedRows = @(Import-Csv -LiteralPath $classificationCsv | Where-Object {
+                    $_.fallback_reason -like "learned inference unavailable:*" -or
+                    $_.learned_evidence_status -eq "unavailable"
+                })
+                if ($degradedRows.Count -gt 0) {
+                    Write-Host "Integration artifact used unavailable learned evidence and will be regenerated: $candidate"
+                    continue
+                }
+            }
+
             return $item.FullName
         }
     }
@@ -138,7 +177,8 @@ function Invoke-ModeRun {
         [string]$RoomName,
         [string]$Mode,
         [string]$ModeFolder,
-        [string]$Endpoint
+        [string]$Endpoint,
+        [string]$ResolvedCheckpointArea
     )
 
     $arguments = @(
@@ -153,6 +193,7 @@ function Invoke-ModeRun {
         "--python-exe", $script:ResolvedPythonExe,
         "--scan-quality-thresholds", $ScanQualityThresholds,
         "--export-mode", $ExportMode,
+        "--project-context", $ProjectContext,
         "--normal-k", $NormalK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
         "--segment-k", $SegmentK.ToString([System.Globalization.CultureInfo]::InvariantCulture),
         "--segment-angle", $SegmentAngle.ToString([System.Globalization.CultureInfo]::InvariantCulture),
@@ -163,7 +204,15 @@ function Invoke-ModeRun {
     )
 
     if ($Mode -ne "geometry") {
-        $arguments += @("--randla-endpoint", $Endpoint)
+        $arguments += @(
+            "--randla-endpoint", $Endpoint,
+            "--randla-checkpoint-area", $ResolvedCheckpointArea,
+            "--randla-request-timeout", $RandLaRequestTimeoutSeconds.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+            "--randla-max-points-per-pass", $RandLaMaxPointsPerPass.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+            "--randla-min-coverage", $RandLaMinCoverage.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+            "--randla-min-vote", $RandLaMinVote.ToString([System.Globalization.CultureInfo]::InvariantCulture),
+            "--randla-min-confidence", $RandLaMinConfidence.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        )
     }
 
     $pasteable = "dotnet " + (($arguments | ForEach-Object {
@@ -216,7 +265,7 @@ function Invoke-ModeRun {
 
     if (Test-Path $preferred) {
         Move-Item -LiteralPath $preferred -Destination $viewPath -Force
-    } else {
+    } elseif ($Mode -eq "geometry") {
         $fallback = Join-Path $ModeFolder "${baseName}_segmented.xyz"
         if (Test-Path $fallback) {
             Move-Item -LiteralPath $fallback -Destination $viewPath -Force
@@ -268,6 +317,29 @@ function Stop-ProcessesOnPort {
     }
 
     Start-Sleep -Seconds 2
+}
+
+function Write-ExistingWorkerDiagnostics {
+    param([int]$Port)
+
+    $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -eq $listener) {
+        Write-Warning "No existing RandLA worker is listening on port $Port."
+        return
+    }
+
+    $process = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
+        Write-Warning "Could not inspect the existing RandLA worker process on port $Port."
+        return
+    }
+
+    $age = (Get-Date) - $process.StartTime
+    Write-Host "Existing RandLA worker: $($process.ProcessName) [$($process.Id)], age=$([Math]::Round($age.TotalHours, 1))h"
+    if ($age.TotalHours -ge 12) {
+        Write-Warning "The retained RandLA worker is older than 12 hours. Long-lived workers have shown degraded inference latency; omit -KeepExistingRandLaWorker to restart it."
+    }
 }
 
 function Get-EndpointPort {
@@ -385,6 +457,9 @@ Write-Host "Dry run: $($DryRun.IsPresent)"
 Write-Host "Force rerun existing artifacts: $($Force.IsPresent)"
 Write-Host "Stop on first error: $($StopOnError.IsPresent)"
 Write-Host "RandLA endpoint: $RandLaEndpoint"
+Write-Host "RandLA request timeout: ${RandLaRequestTimeoutSeconds}s"
+Write-Host "RandLA max points per pass: $RandLaMaxPointsPerPass"
+Write-Host "RandLA acceptance: coverage=$RandLaMinCoverage, vote=$RandLaMinVote, confidence=$RandLaMinConfidence"
 Write-Host "Preflight Python: $script:ResolvedPythonExe"
 Write-Host "Export mode: $ExportMode"
 Write-Host "Segment plane boundary: $SegmentPlaneBoundary"
@@ -396,6 +471,8 @@ if (-not $DryRun -and -not $KeepExistingRandLaWorker) {
     Write-Host "RandLA worker will be started/validated by the first learned PipelineRunner mode on port $randLaPort."
 } elseif ($KeepExistingRandLaWorker) {
     Write-Host "Keeping any existing RandLA worker because -KeepExistingRandLaWorker was supplied."
+    $randLaPort = Get-EndpointPort -Endpoint $RandLaEndpoint
+    Write-ExistingWorkerDiagnostics -Port $randLaPort
 }
 
 $summary = New-Object System.Collections.Generic.List[object]
@@ -407,6 +484,7 @@ $modes = @(
 
 foreach ($room in $rooms) {
     $areaName = Get-AreaName -RoomFile $room -Root $resolvedInputRoot
+    $resolvedCheckpointArea = Get-CheckpointArea -RoomFile $room
     $roomName = $room.Directory.Name
     $roomRoot = Join-Path (Join-Path $resolvedOutputRoot $areaName) $roomName
     $roomFailed = $false
@@ -430,7 +508,7 @@ foreach ($room in $rooms) {
             continue
         }
 
-        $result = Invoke-ModeRun -RoomFile $room -AreaName $areaName -RoomName $roomName -Mode $mode.Name -ModeFolder $modeFolder -Endpoint $RandLaEndpoint
+        $result = Invoke-ModeRun -RoomFile $room -AreaName $areaName -RoomName $roomName -Mode $mode.Name -ModeFolder $modeFolder -Endpoint $RandLaEndpoint -ResolvedCheckpointArea $resolvedCheckpointArea
         $status = if ($DryRun) {
             "dry_run"
         } elseif ($result.ExitCode -eq 0) {

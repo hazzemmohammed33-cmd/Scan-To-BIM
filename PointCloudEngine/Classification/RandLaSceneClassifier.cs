@@ -10,7 +10,11 @@ namespace PointCloudEngine.Classification
 {
     public sealed class RandLaSceneClassifier
     {
-        private static readonly HttpClient HttpClient = new();
+        private static readonly HttpClient HttpClient = new()
+        {
+            // Per-request cancellation below is the authoritative pipeline timeout.
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
+        };
         private readonly Uri _endpoint;
 
         public RandLaSceneClassifier(Uri endpoint)

@@ -30,12 +30,21 @@ namespace PointCloudPipeline.Api.RevitReview
             RevitReviewRequest request,
             CancellationToken cancellationToken)
         {
+            string outputDirectory = Path.GetFullPath(job.OutputDirectory);
+            if (IsNormalizedPlanRequest(request))
+            {
+                return await ConfirmNormalizedPlanAsync(
+                    job,
+                    request,
+                    outputDirectory,
+                    cancellationToken);
+            }
+
             if (request.Decisions.Count == 0)
             {
                 throw new InvalidOperationException("At least one review decision is required.");
             }
 
-            string outputDirectory = Path.GetFullPath(job.OutputDirectory);
             string sourceActionPlanPath = ResolveRequestedOrArtifactPath(
                 outputDirectory,
                 request.SourceActionPlanPath,
@@ -153,6 +162,124 @@ namespace PointCloudPipeline.Api.RevitReview
             };
         }
 
+        public RevitReviewQueueResponse GetQueue(JobRecord job)
+        {
+            string outputDirectory = Path.GetFullPath(job.OutputDirectory);
+            ArtifactRecord? reviewed = job.Artifacts.FirstOrDefault(artifact =>
+                string.Equals(
+                    artifact.Kind,
+                    "normalized_room_shell_plan_reviewed.json",
+                    StringComparison.OrdinalIgnoreCase));
+            string sourcePath = reviewed?.Path
+                ?? ResolveRequestedOrArtifactPath(
+                    outputDirectory,
+                    string.Empty,
+                    job.Artifacts,
+                    JobArtifactKind.NormalizedRoomShellPlanJson);
+            EnsureInside(outputDirectory, sourcePath);
+            JsonObject plan = ReadJsonObject(sourcePath, "normalized room shell plan");
+            return BuildReviewQueue(plan, sourcePath, ComputeIdentity(sourcePath));
+        }
+
+        private async Task<RevitReviewResponse> ConfirmNormalizedPlanAsync(
+            JobRecord job,
+            RevitReviewRequest request,
+            string outputDirectory,
+            CancellationToken cancellationToken)
+        {
+            string sourcePath = ResolveRequestedOrArtifactPath(
+                outputDirectory,
+                request.SourceActionPlanPath,
+                job.Artifacts,
+                JobArtifactKind.NormalizedRoomShellPlanJson);
+            string sourceIdentity = ComputeIdentity(sourcePath);
+            if (!string.IsNullOrWhiteSpace(request.SourcePlanIdentity) &&
+                !string.Equals(
+                    request.SourcePlanIdentity,
+                    sourceIdentity,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "Source normalized plan identity changed; refresh the review before saving.");
+            }
+
+            string reviewedPath = ReviewedPath(sourcePath);
+            string previewPath = ReviewedNormalizedSiblingPath(sourcePath);
+            var decisions = request.Decisions.Select(decision => new
+            {
+                action_id = decision.ActionId,
+                state = NormalizedApprovalState(decision)
+            });
+            await RunReviewPlanAsync(
+                sourcePath,
+                reviewedPath,
+                sourceIdentity,
+                decisions,
+                cancellationToken);
+            await RunPreviewAsync(reviewedPath, previewPath, cancellationToken);
+
+            JsonObject reviewedPlan = ReadJsonObject(reviewedPath, "reviewed normalized plan");
+            int remainingReview = CountNormalizedBlocking(reviewedPlan);
+            bool drawReady = remainingReview == 0 && File.Exists(previewPath);
+            int approved = request.Decisions.Count(
+                decision => NormalizedApprovalState(decision) == "approved");
+            int rejected = request.Decisions.Count(
+                decision => NormalizedApprovalState(decision) == "rejected");
+            string reviewedIdentity = ComputeIdentity(reviewedPath);
+
+            UpsertArtifact(
+                job,
+                "normalized_room_shell_plan_reviewed.json",
+                reviewedPath,
+                reviewedIdentity);
+            UpsertArtifact(
+                job,
+                "revit_execution_preview_reviewed.json",
+                previewPath);
+            UpsertArtifact(
+                job,
+                JobArtifactKind.ReviewedActionPlan,
+                reviewedPath,
+                reviewedIdentity);
+
+            return new RevitReviewResponse
+            {
+                JobId = job.Id,
+                ReviewedPlanPath = reviewedPath,
+                ReviewedPlanIdentity = reviewedIdentity,
+                ReviewedNormalizedRoomShellPlanPath = reviewedPath,
+                ExecutionPreviewPath = previewPath,
+                UnresolvedRequiredCount = remainingReview,
+                DrawEligible = drawReady,
+                Counts = new RevitReviewCounts
+                {
+                    Approved = approved,
+                    Rejected = rejected,
+                    RemainingReview = remainingReview,
+                    DrawReady = drawReady
+                }
+            };
+        }
+
+        private async Task RunReviewPlanAsync(
+            string sourcePath,
+            string outputPath,
+            string sourceIdentity,
+            object decisions,
+            CancellationToken cancellationToken)
+        {
+            await RunPythonScriptAsync(
+                "execution/revit_action_plan_review.py",
+                new[]
+                {
+                    "--source-plan", sourcePath,
+                    "--output", outputPath,
+                    "--expected-source-identity", sourceIdentity,
+                    "--decisions-json", JsonSerializer.Serialize(decisions)
+                },
+                cancellationToken);
+        }
+
         private async Task RunTopologyAsync(
             string actionPlanPath,
             string reviewPath,
@@ -181,6 +308,146 @@ namespace PointCloudPipeline.Api.RevitReview
                 "execution/revit_execution_preview.py",
                 new[] { "--action-plan", actionPlanPath, "--output", outputPath },
                 cancellationToken);
+        }
+
+        private static RevitReviewQueueResponse BuildReviewQueue(
+            JsonObject plan,
+            string sourcePath,
+            string sourceIdentity)
+        {
+            if (!string.Equals(
+                    plan["artifact_type"]?.GetValue<string>(),
+                    "normalized_room_shell_plan",
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Review queue requires artifact_type 'normalized_room_shell_plan'.");
+            }
+
+            var items = new List<RevitReviewQueueItem>();
+            if (plan["actions"] is JsonArray actions)
+            {
+                foreach (JsonNode? node in actions)
+                {
+                    if (node is not JsonObject action ||
+                        action["parameters"]?["approval"] is not JsonObject approval ||
+                        approval["required"]?.GetValue<bool>() is not true ||
+                        !string.Equals(
+                            approval["state"]?.GetValue<string>() ?? "pending",
+                            "pending",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    items.Add(new RevitReviewQueueItem
+                    {
+                        ActionId = action["action_id"]?.GetValue<string>() ?? string.Empty,
+                        Action = action["action"]?.GetValue<string>() ?? string.Empty,
+                        SourceIds = SourceIds(action).ToArray(),
+                        Reason = action["reason"]?.GetValue<string>() ?? string.Empty,
+                        Confidence = action["confidence"]?.GetValue<double>() ?? 0,
+                        Provenance = action["parameters"]?["provenance"]?.GetValue<string>()
+                            ?? string.Empty,
+                        ApprovalState = approval["state"]?.GetValue<string>() ?? "pending",
+                        RequiredForClosure =
+                            action["parameters"]?["required_for_closure"]?.GetValue<bool>()
+                            ?? false
+                    });
+                }
+            }
+
+            var diagnostics = new List<RevitReviewDiagnostic>();
+            if (plan["diagnostics"] is JsonArray diagnosticNodes)
+            {
+                foreach (JsonNode? node in diagnosticNodes)
+                {
+                    if (node is not JsonObject diagnostic)
+                    {
+                        continue;
+                    }
+
+                    diagnostics.Add(new RevitReviewDiagnostic
+                    {
+                        ItemKind = diagnostic["item_kind"]?.GetValue<string>() ?? string.Empty,
+                        Reason = diagnostic["reason"]?.GetValue<string>() ?? string.Empty,
+                        SourceIds = SourceIds(diagnostic).ToArray(),
+                        Confidence = diagnostic["confidence"]?.GetValue<double>() ?? 0
+                    });
+                }
+            }
+
+            return new RevitReviewQueueResponse
+            {
+                SourcePlanPath = sourcePath,
+                SourcePlanIdentity = sourceIdentity,
+                PendingCount = items.Count,
+                Items = items,
+                Diagnostics = diagnostics
+            };
+        }
+
+        private static int CountNormalizedBlocking(JsonObject plan)
+        {
+            if (plan["actions"] is not JsonArray actions)
+            {
+                return 0;
+            }
+
+            return actions.Count(node =>
+            {
+                if (node is not JsonObject action ||
+                    action["parameters"]?["approval"] is not JsonObject approval ||
+                    approval["required"]?.GetValue<bool>() is not true)
+                {
+                    return false;
+                }
+
+                string state = approval["state"]?.GetValue<string>() ?? "pending";
+                if (string.Equals(state, "pending", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                bool requiredForClosure =
+                    action["parameters"]?["required_for_closure"]?.GetValue<bool>() ?? false;
+                return requiredForClosure &&
+                    string.Equals(state, "rejected", StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        private static bool IsNormalizedPlanRequest(RevitReviewRequest request) =>
+            string.Equals(
+                request.SourcePlanKind,
+                "normalized_room_shell_plan",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(
+                request.SourcePlanKind,
+                "normalized_room_shell_plan.json",
+                StringComparison.OrdinalIgnoreCase);
+
+        private static string NormalizedApprovalState(RevitReviewDecision decision)
+        {
+            string state = !string.IsNullOrWhiteSpace(decision.State)
+                ? decision.State
+                : NormalizeDecision(decision) switch
+                {
+                    "approve" or "approved" => "approved",
+                    "reject" or "rejected" or "ignore" => "rejected",
+                    _ => string.Empty
+                };
+            state = state.Trim().ToLowerInvariant();
+            if (state is not ("approved" or "rejected"))
+            {
+                throw new InvalidOperationException(
+                    $"Normalized review decision for '{decision.ActionId}' must be approved or rejected.");
+            }
+            if (string.IsNullOrWhiteSpace(decision.ActionId))
+            {
+                throw new InvalidOperationException(
+                    "Normalized review decisions require action_id.");
+            }
+            return state;
         }
 
         private async Task RunPythonScriptAsync(
@@ -720,6 +987,15 @@ namespace PointCloudPipeline.Api.RevitReview
         internal static bool HasCreatableActionsForTesting(JsonObject actionPlan) =>
             HasCreatableActions(actionPlan);
 
+        internal static RevitReviewQueueResponse BuildReviewQueueForTesting(
+            JsonObject plan,
+            string sourcePath,
+            string sourceIdentity) =>
+            BuildReviewQueue(plan, sourcePath, sourceIdentity);
+
+        internal static int CountNormalizedBlockingForTesting(JsonObject plan) =>
+            CountNormalizedBlocking(plan);
+
         internal static void ApplyApprovedDecisionForTesting(
             JsonObject action,
             JsonObject? candidate,
@@ -747,6 +1023,18 @@ namespace PointCloudPipeline.Api.RevitReview
                 ? fileName[..^actionPlanSuffix.Length]
                 : Path.GetFileNameWithoutExtension(fileName);
             return Path.Combine(Path.GetDirectoryName(sourceActionPlanPath) ?? string.Empty, $"{prefix}_{reviewedSuffix}");
+        }
+
+        private static string ReviewedNormalizedSiblingPath(string normalizedPlanPath)
+        {
+            const string normalizedSuffix = "_normalized_room_shell_plan.json";
+            string fileName = Path.GetFileName(normalizedPlanPath);
+            string prefix = fileName.EndsWith(normalizedSuffix, StringComparison.OrdinalIgnoreCase)
+                ? fileName[..^normalizedSuffix.Length]
+                : Path.GetFileNameWithoutExtension(fileName);
+            return Path.Combine(
+                Path.GetDirectoryName(normalizedPlanPath) ?? string.Empty,
+                $"{prefix}_revit_execution_preview_reviewed.json");
         }
 
         private static void AtomicWriteJson(string path, JsonObject payload)

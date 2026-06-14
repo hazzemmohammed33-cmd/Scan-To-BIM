@@ -4,11 +4,11 @@ Local Ollama bridge for AI-assisted Revit action planning.
 The model returns decisions only. This module validates those decisions, then
 hydrates trusted Revit parameters from the deterministic compact handoff.
 
-VRAM-based model selection:
-- Uses gemma4-26b-a4b-it-qat when VRAM >= 17GB (primary)
-- Falls back to gemma4-12b-it-qat when VRAM >= 11GB
-- Falls back to qwen3-8b when VRAM < 11GB or unavailable
-- OLLAMA_REVIT_MODEL env var overrides automatic selection
+Planning model policy:
+- Uses gemma4:12b-it-qat as the default primary model
+- Retries the complete planning pass with qwen3:8b when the primary is
+  unavailable, times out, or returns an invalid plan
+- OLLAMA_REVIT_MODEL and OLLAMA_REVIT_FALLBACK_MODEL override the defaults
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import hashlib
 import math
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Literal
@@ -40,6 +41,7 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
 PLANNING_TIMEOUT_SECONDS = 60
+PRIMARY_PLANNING_TIMEOUT_SECONDS = 45
 PLANNING_BATCH_SIZE = 8
 AUTO_APPROVE_MIN_CONFIDENCE = 0.8
 AUTO_APPROVE_INFERRED_MIN_CONFIDENCE = 0.9
@@ -47,13 +49,14 @@ SCHEMA_VERSION = "1.0"
 ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 
 MODEL_PRIORITY = [
-    ("gemma4:26b-a4b-it-qat", 16000),  # Primary: 26B model, ~17GB VRAM needed
-    ("gemma4:12b-it-qat", 10000),       # Fallback: 12B model, ~11GB VRAM needed
-    ("qwen3:8b", 9000),                  # Original: 8B model, ~10GB VRAM needed
+    ("gemma4:12b-it-qat", 10000),
+    ("qwen3:8b", 9000),
 ]
-DEFAULT_MODEL = MODEL_PRIORITY[-1][0]
+DEFAULT_MODEL = MODEL_PRIORITY[0][0]
+DEFAULT_FALLBACK_MODEL = MODEL_PRIORITY[1][0]
 
 MODEL_ENV_VAR = "OLLAMA_REVIT_MODEL"
+FALLBACK_MODEL_ENV_VAR = "OLLAMA_REVIT_FALLBACK_MODEL"
 VRAM_THRESHOLD_ENV_VAR = "OLLAMA_REVIT_VRAM_THRESHOLD_MIB"
 VRAM_MARGIN_MIB = 1000  # Keep 1GB headroom for other processes
 
@@ -150,6 +153,10 @@ class PlanFromFileResponse(BaseModel):
     cache_hit: bool = False
 
 
+class ModelPlanningFailure(RuntimeError):
+    pass
+
+
 app = FastAPI(title="Ollama Revit AI bridge")
 
 # Enable CORS for browser UI
@@ -202,16 +209,20 @@ def _chat_exclusions(lower_message: str) -> list[str]:
 
 @app.get("/health")
 def health():
-    """Health check endpoint for VRAM-aware model selection."""
+    """Report the exact runtime, model, and loaded source identity."""
     vram_available = _available_vram_mib()
     selected = _ollama_model()
-    # Find VRAM threshold for selected model
     threshold = next((vram for model, vram in MODEL_PRIORITY if model == selected), 0)
+    module_path = Path(__file__).resolve()
     return {
         "status": "ok",
         "vram_available_mib": vram_available,
         "configured_model": selected,
+        "fallback_model": _fallback_model(selected),
         "vram_threshold_mib": threshold,
+        "python_version": sys.version.split()[0],
+        "module_path": str(module_path),
+        "source_fingerprint": hashlib.sha256(module_path.read_bytes()).hexdigest(),
     }
 
 
@@ -300,7 +311,20 @@ async def ai_chat_stream(request: ChatRequest):
 
         # Check for explicit out-of-scope topics
         if lower_message in ("hi", "hello", "what can you do?", "help") or not lower_message:
-            yield f"data: {json.dumps({'type': 'response', 'assistant_message': 'Hi, I\'m ready to help process the current point cloud.', 'in_scope': True, 'intent': 'chat_only', 'requires_confirmation': False, 'command': {'type': 'none', 'element_scope': [], 'exclude_elements': [], 'summary_required': False}})}\n\n"
+            greeting = {
+                "type": "response",
+                "assistant_message": "Hi, I'm ready to help process the current point cloud.",
+                "in_scope": True,
+                "intent": "chat_only",
+                "requires_confirmation": False,
+                "command": {
+                    "type": "none",
+                    "element_scope": [],
+                    "exclude_elements": [],
+                    "summary_required": False,
+                },
+            }
+            yield f"data: {json.dumps(greeting)}\n\n"
             return
         
         if "recipe" in lower_message or "cook" in lower_message or "politic" in lower_message or "medical" in lower_message:
@@ -358,24 +382,46 @@ def plan_from_compact(
     excluded_categories: list[str] | None = None,
 ) -> RevitActionPlan:
     _validate_compact_handoff(compact_handoff)
-    selected_model = _ollama_model()
+    selected_model = _ready_planning_model()
     excluded = _normalize_categories(excluded_categories or [])
-    try:
-        readiness = _planning_readiness(selected_model)
-    except TypeError:
-        readiness = _planning_readiness()
-    if readiness["status"] != "ok":
-        raise HTTPException(
-            status_code=503,
-            detail=f"AI Revit planning is not ready: {readiness['detail']}",
+    fallback_model = _fallback_model(selected_model)
+    planning_started = time.monotonic()
+    overall_deadline = planning_started + PLANNING_TIMEOUT_SECONDS
+    primary_deadline = (
+        min(
+            overall_deadline,
+            planning_started + PRIMARY_PLANNING_TIMEOUT_SECONDS,
         )
-
-    decisions = _request_ollama_decisions(
-        compact_handoff,
-        selected_model,
-        user_instructions=user_instructions,
-        excluded_categories=excluded,
+        if fallback_model
+        else overall_deadline
     )
+    try:
+        decisions = _request_ollama_decisions(
+            compact_handoff,
+            selected_model,
+            user_instructions=user_instructions,
+            excluded_categories=excluded,
+            fail_fast=bool(fallback_model),
+            deadline=primary_deadline,
+        )
+    except ModelPlanningFailure:
+        fallback_readiness = _planning_readiness_for(fallback_model)
+        if fallback_readiness["status"] != "ok":
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Primary model '{selected_model}' failed and fallback planning "
+                    f"is not ready: {fallback_readiness['detail']}"
+                ),
+            )
+        selected_model = fallback_model
+        decisions = _request_ollama_decisions(
+            compact_handoff,
+            selected_model,
+            user_instructions=user_instructions,
+            excluded_categories=excluded,
+            deadline=overall_deadline,
+        )
     return _hydrate_action_plan(
         decisions,
         compact_handoff,
@@ -500,26 +546,54 @@ def _available_vram_mib() -> int:
 
 
 def _selected_model() -> str:
-    """Select the best available model based on VRAM and environment override."""
+    """Use the configured primary model."""
     env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
-    if env_model:
-        return env_model
-
-    available_vram = _available_vram_mib()
-    threshold = _vram_threshold_mib()
-
-    for model_name, required_vram in MODEL_PRIORITY:
-        required = required_vram + VRAM_MARGIN_MIB
-        if available_vram >= required:
-            return model_name
-
-    # Fallback to last model in priority list
-    return MODEL_PRIORITY[-1][0]
+    return env_model or DEFAULT_MODEL
 
 
 def _ollama_model() -> str:
     """Public API for model selection."""
     return _selected_model()
+
+
+def _fallback_model(selected_model: str) -> str:
+    fallback = os.environ.get(
+        FALLBACK_MODEL_ENV_VAR,
+        DEFAULT_FALLBACK_MODEL,
+    ).strip()
+    return fallback if fallback and fallback != selected_model else ""
+
+
+def _planning_readiness_for(model: str) -> dict[str, Any]:
+    try:
+        return _planning_readiness(model)
+    except TypeError:
+        return _planning_readiness()
+
+
+def _ready_planning_model() -> str:
+    primary = _ollama_model()
+    primary_readiness = _planning_readiness_for(primary)
+    if primary_readiness["status"] == "ok":
+        return primary
+
+    fallback = _fallback_model(primary)
+    fallback_readiness = _planning_readiness_for(fallback) if fallback else None
+    if fallback_readiness and fallback_readiness["status"] == "ok":
+        return fallback
+
+    fallback_detail = (
+        f" Fallback '{fallback}': {fallback_readiness['detail']}"
+        if fallback_readiness
+        else ""
+    )
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            f"AI Revit planning is not ready. Primary '{primary}': "
+            f"{primary_readiness['detail']}.{fallback_detail}"
+        ),
+    )
 
 
 def _planning_readiness(selected_model: str | None = None) -> dict[str, Any]:
@@ -568,6 +642,8 @@ def _request_ollama_decisions(
     selected_model: str,
     user_instructions: str | None = None,
     excluded_categories: set[str] | None = None,
+    fail_fast: bool = False,
+    deadline: float | None = None,
 ) -> AiDecisionPlan:
     """Request decisions from Ollama using the selected model."""
     excluded = excluded_categories or set()
@@ -580,7 +656,7 @@ def _request_ollama_decisions(
             actions=actions,
         )
 
-    deadline = time.monotonic() + PLANNING_TIMEOUT_SECONDS
+    deadline = deadline or (time.monotonic() + PLANNING_TIMEOUT_SECONDS)
     degraded_candidates = 0
     for start in range(0, len(candidates), PLANNING_BATCH_SIZE):
         batch_candidates = candidates[start : start + PLANNING_BATCH_SIZE]
@@ -606,6 +682,8 @@ def _request_ollama_decisions(
             )
             plan = _parse_model_decision_plan(response)
         except RuntimeError as exc:
+            if fail_fast:
+                raise ModelPlanningFailure(str(exc)) from exc
             fallback_reason = (
                 "llm_planning_timeout"
                 if "timed out" in str(exc).lower()
@@ -616,6 +694,10 @@ def _request_ollama_decisions(
             continue
 
         if plan is None:
+            if fail_fast:
+                raise ModelPlanningFailure(
+                    f"Model '{selected_model}' returned an invalid planning response."
+                )
             recovered, fallback_count = _recover_individual_decisions(
                 compact_handoff,
                 selected_model,

@@ -6,7 +6,7 @@
 
 ## Decision 1: C# Pipeline Changes Required?
 
-**Decision**: No C# changes are needed.
+**Decision**: No C# changes are needed to emit spatial signals. C# API changes are required to expose the normalized blocking-approval queue and persist reviewed normalized plans.
 
 **Rationale**: All required spatial signals already exist in the `*_ai_revit_review.json` compact handoff artifact, written by `AiRevitReviewArtifactWriter`. The serializer uses `JsonNamingPolicy.SnakeCaseLower`, so field names in JSON are:
 
@@ -86,4 +86,4 @@ All changes are confined to `ml/ollama_revit_sidecar.py`:
 7. Gate non-strong autonomous creates by category, deterministic geometry, and confidence
 8. `plans/Scan-to-BIM_Pipeline_—_Master_Architecture.md`: document extended candidate summary fields and corrected planning behavior
 
-No C# changes, no new dependencies, no schema version bumps.
+The corrected end-to-end implementation adds a backward-compatible API queue contract and keeps existing artifact schema versions.

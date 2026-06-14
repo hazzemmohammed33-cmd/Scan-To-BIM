@@ -428,7 +428,76 @@ def test_health_reports_runtime_model_selection(monkeypatch):
 
     assert result["status"] == "ok"
     assert result["configured_model"] == sidecar.DEFAULT_MODEL
+    assert result["fallback_model"] == sidecar.DEFAULT_FALLBACK_MODEL
     assert result["vram_available_mib"] == 8192
+    assert result["python_version"]
+    assert result["module_path"].endswith("ollama_revit_sidecar.py")
+    assert len(result["source_fingerprint"]) == 64
+
+
+def test_selected_model_uses_gemma_primary_without_override(monkeypatch):
+    monkeypatch.delenv(sidecar.MODEL_ENV_VAR, raising=False)
+    monkeypatch.setattr(sidecar, "_available_vram_mib", lambda: 32768)
+
+    assert sidecar._selected_model() == "gemma4:12b-it-qat"
+    assert sidecar._fallback_model(sidecar._selected_model()) == "qwen3:8b"
+
+
+def test_selected_model_allows_explicit_operator_override(monkeypatch):
+    monkeypatch.setenv(sidecar.MODEL_ENV_VAR, "custom-primary")
+    monkeypatch.setenv(sidecar.FALLBACK_MODEL_ENV_VAR, "custom-fallback")
+
+    assert sidecar._selected_model() == "custom-primary"
+    assert sidecar._fallback_model("custom-primary") == "custom-fallback"
+
+
+def test_primary_runtime_failure_retries_complete_plan_with_qwen(monkeypatch):
+    monkeypatch.delenv(sidecar.MODEL_ENV_VAR, raising=False)
+    monkeypatch.delenv(sidecar.FALLBACK_MODEL_ENV_VAR, raising=False)
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness",
+        lambda model=None: {"status": "ok", "detail": f"{model} ready"},
+    )
+    models = []
+
+    def fail_primary(path, payload, **kwargs):
+        models.append(payload["model"])
+        if payload["model"] == sidecar.DEFAULT_MODEL:
+            raise RuntimeError("primary model could not load")
+        return _valid_model_response()
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fail_primary)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert models == [sidecar.DEFAULT_MODEL, sidecar.DEFAULT_FALLBACK_MODEL]
+    assert plan.planning_model == sidecar.DEFAULT_FALLBACK_MODEL
+
+
+def test_missing_primary_uses_ready_qwen_fallback(monkeypatch):
+    monkeypatch.delenv(sidecar.MODEL_ENV_VAR, raising=False)
+    monkeypatch.delenv(sidecar.FALLBACK_MODEL_ENV_VAR, raising=False)
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness",
+        lambda model=None: {
+            "status": "ok" if model == sidecar.DEFAULT_FALLBACK_MODEL else "not_ready",
+            "detail": f"{model} readiness",
+        },
+    )
+    seen_models = []
+
+    def fallback_request(path, payload, **kwargs):
+        seen_models.append(payload["model"])
+        return _valid_model_response()
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fallback_request)
+
+    plan = sidecar.plan_from_compact(_compact_handoff())
+
+    assert seen_models == [sidecar.DEFAULT_FALLBACK_MODEL]
+    assert plan.planning_model == sidecar.DEFAULT_FALLBACK_MODEL
 
 
 def test_model_payload_excludes_deterministic_strong_candidates_and_caps_output():
@@ -508,7 +577,10 @@ def test_timeout_routes_unresolved_candidates_to_review(monkeypatch):
 
     plan = sidecar.plan_from_compact(_compact_handoff())
 
-    assert seen_timeouts == [sidecar.PLANNING_TIMEOUT_SECONDS]
+    assert seen_timeouts == [
+        sidecar.PRIMARY_PLANNING_TIMEOUT_SECONDS,
+        sidecar.PLANNING_TIMEOUT_SECONDS,
+    ]
     ambiguous = plan.actions[3:]
     assert ambiguous
     assert all(action.action == "review" for action in ambiguous)
@@ -618,7 +690,7 @@ def test_invalid_batch_retries_candidates_individually(monkeypatch):
 
     plan = sidecar.plan_from_compact(handoff)
 
-    assert calls == [2, 1, 1]
+    assert calls == [2, 2, 1, 1]
     assert sum(action.action == "ignore" for action in plan.actions) == 2
     assert not any(
         action.reason.startswith("invalid_model_plan")

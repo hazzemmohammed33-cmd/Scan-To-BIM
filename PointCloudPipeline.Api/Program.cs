@@ -457,6 +457,31 @@ app.MapGet("/v1/jobs/{id}/artifacts", [Authorize] async (string id, IJobReposito
     return job is null ? Results.NotFound() : Results.Ok(job.Artifacts);
 });
 
+app.MapGet("/v1/jobs/{id}/review-queue", [Authorize] async (
+    string id,
+    IJobRepository repository,
+    RevitReviewService reviewService,
+    CancellationToken cancellationToken) =>
+{
+    JobRecord? job = await repository.GetAsync(id, cancellationToken);
+    if (job is null)
+    {
+        return Results.NotFound();
+    }
+
+    try
+    {
+        return Results.Ok(reviewService.GetQueue(job));
+    }
+    catch (Exception ex) when (
+        ex is InvalidOperationException ||
+        ex is FileNotFoundException ||
+        ex is JsonException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 app.MapPost("/v1/jobs/{id}/review/confirm", [Authorize] async (
     string id,
     [FromBody] RevitReviewRequest request,

@@ -12,7 +12,14 @@ import { AIChatPanel } from '../components/AIChatPanel.tsx'
 import { addHostNotificationListener, drawActionPlan } from '../bridge/revitHostBridge.ts'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
-import type { HostNotification, RevitReviewDecision, RoomScan, ViewerMode, XyzPointCloud } from '../domain/models.ts'
+import type {
+  HostNotification,
+  RevitReviewDecision,
+  ReviewDecisionState,
+  RoomScan,
+  ViewerMode,
+  XyzPointCloud,
+} from '../domain/models.ts'
 import { processingStageStatus, processingStages } from './processingStages.ts'
 import {
   roomLabel,
@@ -321,6 +328,9 @@ export function ReviewPage() {
     colorLegend,
     reviewItems,
     reviewThreshold,
+    reviewQueue,
+    reviewQueueLoading,
+    reviewQueueError,
     reviewedPlan,
     reviewedDrawPlanPath,
     backendJobId,
@@ -333,6 +343,7 @@ export function ReviewPage() {
   const [manualLabels, setManualLabels] = useState<Record<number, string>>({})
   const [approvedSegments, setApprovedSegments] = useState<Set<number>>(new Set())
   const [confirmedSegments, setConfirmedSegments] = useState<Set<number>>(new Set())
+  const [actionDecisions, setActionDecisions] = useState<Record<string, ReviewDecisionState>>({})
   const [savingReview, setSavingReview] = useState(false)
   const [reviewSaveError, setReviewSaveError] = useState<string | null>(null)
   const [drawState, setDrawState] = useState<'idle' | 'queued' | 'executing' | 'succeeded' | 'rejected' | 'failed'>('idle')
@@ -393,6 +404,11 @@ export function ReviewPage() {
     ]),
   ].filter((segmentIndex) => !confirmedSegments.has(segmentIndex))
   const visibleReviewItems = reviewItems.filter((item) => !confirmedSegments.has(item.segmentIndex))
+  const blockingItems = reviewQueue?.items ?? []
+  const selectedActionCount = blockingItems.filter(
+    (item) => actionDecisions[item.action_id] === 'approved' ||
+      actionDecisions[item.action_id] === 'rejected',
+  ).length
   const drawBusy = drawState === 'queued' || drawState === 'executing'
   const hasReviewedActionPlan = Boolean(reviewedDrawPlanPath.trim())
   const hasReviewedPreview = Boolean(reviewedPlan?.reviewed_execution_preview_path?.trim())
@@ -442,7 +458,7 @@ export function ReviewPage() {
     }
   }), [addActivity, drawRequestId])
 
-  const confirmResolvedElements = async () => {
+  const saveClassificationCorrections = async () => {
     if (!pendingResolvedSegments.length) {
       return
     }
@@ -494,6 +510,36 @@ export function ReviewPage() {
     }
   }
 
+  const confirmRequiredActions = async () => {
+    if (!reviewQueue || selectedActionCount !== blockingItems.length) {
+      return
+    }
+
+    setSavingReview(true)
+    setReviewSaveError(null)
+    try {
+      const decisions = blockingItems.map<RevitReviewDecision>((item) => {
+        const state = actionDecisions[item.action_id]
+        return {
+          action_id: item.action_id,
+          decision: state === 'approved' ? 'approve' : 'reject',
+          state,
+          reason: `User ${state} normalized Revit action in Review BIM UI`,
+        }
+      })
+      await saveReviewDecisions(roomId, decisions, {
+        kind: 'normalized_room_shell_plan.json',
+        path: reviewQueue.source_plan_path,
+        identity: reviewQueue.source_plan_identity,
+      })
+      setActionDecisions({})
+    } catch (error) {
+      setReviewSaveError(error instanceof Error ? error.message : 'Could not save Revit approvals.')
+    } finally {
+      setSavingReview(false)
+    }
+  }
+
   const createRevitElements = () => {
     if (!reviewedDrawPlanPath || !backendJobId || drawBusy) {
       if (reviewedPlan?.reviewed_normalized_room_shell_plan_path && !reviewedDrawPlanPath) {
@@ -535,8 +581,12 @@ export function ReviewPage() {
           <button
             className="secondary-action"
             type="button"
-            disabled={!pendingResolvedSegments.length || savingReview}
-            onClick={() => void confirmResolvedElements()}
+            disabled={
+              !reviewQueue ||
+              selectedActionCount !== blockingItems.length ||
+              savingReview
+            }
+            onClick={() => void confirmRequiredActions()}
             data-tour="save-review"
           >
             {savingReview ? 'Saving Review...' : 'Save Review Decisions'}
@@ -587,57 +637,110 @@ export function ReviewPage() {
         <section className="issue-table" data-tour="review-table">
           <header>
             <span>
-              <TriangleAlert size={14} /> REVIEW REQUIRED / {visibleReviewItems.length} ITEMS
+              <TriangleAlert size={14} /> REVIEW REQUIRED / {reviewQueue?.pending_count ?? 0} ITEMS
             </span>
-            <small>Low confidence threshold: {Math.round(reviewThreshold * 100)}%</small>
+            <small>Only actions blocking Revit drawing appear here</small>
           </header>
           <div className="review-batch-toolbar" data-tour="review-checkbox">
-            <span>{pendingResolvedSegments.length} resolved pending confirmation</span>
+            <span>{selectedActionCount} of {blockingItems.length} decisions selected</span>
           </div>
           {reviewSaveError && <p className="inline-error">{reviewSaveError}</p>}
+          {reviewQueueError && <p className="inline-error">{reviewQueueError}</p>}
           {drawMessage && <p className="inline-error">{drawMessage}</p>}
           {reviewedPlan && (
             <p className="review-saved-note">
               Reviewed draw plan ready: {reviewedDrawPlanPath || reviewedPlan.reviewed_normalized_room_shell_plan_path}
             </p>
           )}
-          {visibleReviewItems.length === 0 && (
+          {reviewQueueLoading && <p className="issue-empty">Loading normalized Revit review queue...</p>}
+          {!reviewQueueLoading && blockingItems.length === 0 && (
             <p className="issue-empty" data-tour="review-classify-select">
-              No review-required or low-confidence segments found for this scan.
+              No normalized Revit actions require approval.
             </p>
           )}
-          {visibleReviewItems.map((item) => (
+          {blockingItems.map((item) => (
             <div
-              className={focusedSegmentIndex === item.segmentIndex ? 'issue-row focused' : 'issue-row'}
-              key={`${item.segmentIndex}-${item.reviewKind}`}
-              onClick={() => setFocusedSegmentIndex(item.segmentIndex)}
+              className="issue-row issue-row-action"
+              key={item.action_id}
             >
-              <span className="issue-approval-cell">
-                {item.reviewKind === 'review_required' || item.label === 'ReviewRequired' ? null : (
-                  <input
-                    type="checkbox"
-                    aria-label={`Confirm ${item.element}`}
-                    checked={approvedSegments.has(item.segmentIndex)}
-                    onChange={(event) => toggleApproval(item.segmentIndex, event.target.checked)}
-                    onClick={(event) => event.stopPropagation()}
-                  />
-                )}
-              </span>
-              <strong>{manualLabels[item.segmentIndex] ?? item.element}</strong>
+              <strong>{item.action.replaceAll('_', ' ')}</strong>
               <span>{item.reason}</span>
-              <small>{item.confidence === null ? '--' : `${Math.round(item.confidence * 100)}%`}</small>
+              <small>{Math.round(item.confidence * 100)}% · {item.provenance || 'deterministic'}</small>
               <select
-                value={manualLabels[item.segmentIndex] ?? ''}
-                onChange={(event) => classifySegment(item.segmentIndex, event.target.value)}
-                data-tour="review-classify-select"
+                value={actionDecisions[item.action_id] ?? 'pending'}
+                onChange={(event) => setActionDecisions((current) => ({
+                  ...current,
+                  [item.action_id]: event.target.value as ReviewDecisionState,
+                }))}
+                aria-label={`Decision for ${item.action_id}`}
               >
-                <option value="" disabled>Classify as...</option>
-                {reviewLabelOptions.map((label) => (
-                  <option value={label} key={label}>{label}</option>
-                ))}
+                <option value="pending">Choose...</option>
+                <option value="approved">Approve</option>
+                <option value="rejected">Reject</option>
               </select>
             </div>
           ))}
+          <details>
+            <summary>
+              Classification diagnostics ({visibleReviewItems.length}, threshold {Math.round(reviewThreshold * 100)}%)
+            </summary>
+            <div className="review-batch-toolbar">
+              <button
+                className="secondary-action"
+                type="button"
+                disabled={!pendingResolvedSegments.length || savingReview}
+                onClick={() => void saveClassificationCorrections()}
+              >
+                Save Classification Corrections
+              </button>
+            </div>
+            {visibleReviewItems.map((item) => (
+              <div
+                className={
+                  focusedSegmentIndex === item.segmentIndex
+                    ? 'issue-row issue-row-classification focused'
+                    : 'issue-row issue-row-classification'
+                }
+                key={`${item.segmentIndex}-${item.reviewKind}`}
+                onClick={() => setFocusedSegmentIndex(item.segmentIndex)}
+              >
+                <span className="issue-approval-cell">
+                  {item.reviewKind === 'review_required' || item.label === 'ReviewRequired' ? null : (
+                    <input
+                      type="checkbox"
+                      aria-label={`Confirm ${item.element}`}
+                      checked={approvedSegments.has(item.segmentIndex)}
+                      onChange={(event) => toggleApproval(item.segmentIndex, event.target.checked)}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  )}
+                </span>
+                <strong>{manualLabels[item.segmentIndex] ?? item.element}</strong>
+                <span>{item.reason}</span>
+                <small>{item.confidence === null ? '--' : `${Math.round(item.confidence * 100)}%`}</small>
+                <select
+                  value={manualLabels[item.segmentIndex] ?? ''}
+                  onChange={(event) => classifySegment(item.segmentIndex, event.target.value)}
+                  data-tour="review-classify-select"
+                >
+                  <option value="" disabled>Classify as...</option>
+                  {reviewLabelOptions.map((label) => (
+                    <option value={label} key={label}>{label}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </details>
+          <details>
+            <summary>Topology diagnostics ({reviewQueue?.diagnostics.length ?? 0}, non-blocking)</summary>
+            {(reviewQueue?.diagnostics ?? []).map((item, index) => (
+              <div className="issue-row issue-row-diagnostic" key={`${item.item_kind}-${index}`}>
+                <strong>{item.item_kind}</strong>
+                <span>{item.reason}</span>
+                <small>{Math.round(item.confidence * 100)}%</small>
+              </div>
+            ))}
+          </details>
         </section>
       </div>
     </StudioShell>

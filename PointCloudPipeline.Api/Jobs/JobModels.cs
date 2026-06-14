@@ -77,6 +77,8 @@ namespace PointCloudPipeline.Api.Jobs
         public string ProgressStage { get; set; } = "Queued";
         public string? FailureCode { get; set; }
         public string? ErrorMessage { get; set; }
+        public string PlanningMode { get; set; } = string.Empty;
+        public string PlanningDetail { get; set; } = string.Empty;
         public DateTimeOffset CreatedAtUtc { get; init; }
         public DateTimeOffset? StartedAtUtc { get; set; }
         public DateTimeOffset? CompletedAtUtc { get; set; }
@@ -121,6 +123,8 @@ namespace PointCloudPipeline.Api.Jobs
                 startedAtUtc = StartedAtUtc,
                 completedAtUtc = CompletedAtUtc,
                 errorMessage = ErrorMessage,
+                planningMode = PlanningMode,
+                planningDetail = PlanningDetail,
                 artifactCount = Artifacts.Count
             };
         }

@@ -88,7 +88,7 @@ Rooms typically produce 25-40 sub-threshold candidates. The current output token
 
 ### Measurable Outcomes
 
-- **SC-001**: Human review queue per room is reduced to 7 or fewer items for a typical room (previously 20-30), measured across a set of representative test scans.
+- **SC-001**: The normalized Revit blocking-approval queue contains 7 or fewer items for a typical room. Low-confidence classifier rows, LLM deferrals resolved by topology, and read-only topology diagnostics are measured separately and MUST NOT inflate this queue.
 - **SC-002**: LLM response is complete and passes schema validation for rooms with up to 40 sub-threshold candidates at an 8,192-token output budget, with zero truncation failures.
 - **SC-003**: Every input candidate has a corresponding output decision — 0% silent omission rate.
 - **SC-004**: Decisions on candidates with approximate dimension below minimum plausible threshold (e.g., wall < 0.5m, floor < 0.5m²) route to `review` or `ignore` in at least 90% of cases.
@@ -118,5 +118,6 @@ Rooms typically produce 25-40 sub-threshold candidates. The current output token
 - The C# `BimExportStage` already computes approximate dimensions and point counts for candidates as part of the existing geometry export — these values need to be surfaced in the compact handoff JSON, not computed from scratch.
 - The classification source is already tracked in the segment classification artifacts and is available at export time. It is an open pipeline-produced string; current values include `randla`, `tier_b`, `fusion`, `geometry`, and `unclassified`.
 - A "typical room" for SC-001 measurement is defined as a single enclosed room scan with 1,000–50,000 points.
+- "Human review queue" means normalized actions with `parameters.approval.required=true` and `state=pending`. Classification uncertainty and topology diagnostics remain visible as advisory evidence.
 - Minimum plausible dimension thresholds (wall < 0.5m, floor/ceiling < 0.5m²) are hardcoded in the LLM prompt string. They are heuristic starting values; promotion to configurable project context is deferred until real scan data justifies it.
 - Mobile or multi-room batch processing is out of scope for this feature — single-room processing flow only.

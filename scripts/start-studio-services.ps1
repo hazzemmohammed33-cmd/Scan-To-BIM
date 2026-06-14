@@ -3,11 +3,71 @@ param(
     [switch]$NoOllama,
     [switch]$NoSidecar,
     [switch]$NoApi,
-    [string]$Model = "qwen3:8b"
+    [switch]$Restart,
+    [string]$Model = "gemma4:12b-it-qat",
+    [string]$FallbackModel = "qwen3:8b"
 )
 
 $ErrorActionPreference = "Stop"
 $root = "D:\ITI\PCO project\PointCloudPipeline"
+$venvPythonPath = Join-Path $root ".venv\Scripts\python.exe"
+
+function Get-ListeningProcess {
+    param([int]$Port)
+
+    $connection = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $connection) {
+        return $null
+    }
+    return Get-CimInstance Win32_Process -Filter "ProcessId=$($connection.OwningProcess)"
+}
+
+function Test-RepoOwnedProcess {
+    param($ProcessInfo)
+
+    return $ProcessInfo -and
+        $ProcessInfo.CommandLine -and
+        $ProcessInfo.CommandLine.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+function Stop-RepoListenerForRestart {
+    param(
+        [int]$Port,
+        [string]$ServiceName
+    )
+
+    $processInfo = Get-ListeningProcess -Port $Port
+    if (-not $processInfo) {
+        return
+    }
+    if (-not $Restart) {
+        return
+    }
+    if (-not (Test-RepoOwnedProcess -ProcessInfo $processInfo)) {
+        throw "$ServiceName port $Port is owned by a process outside this repository: $($processInfo.CommandLine)"
+    }
+
+    Write-Host "Stopping repo-owned $ServiceName process $($processInfo.ProcessId)..."
+    Stop-Process -Id $processInfo.ProcessId -Force
+    Start-Sleep -Milliseconds 500
+}
+
+function Assert-PythonRuntime {
+    if (-not (Test-Path -LiteralPath $venvPythonPath -PathType Leaf)) {
+        throw "Python 3.11 virtual environment is missing at $venvPythonPath. Recreate it with: py -3.11 -m venv .venv"
+    }
+
+    $version = & $venvPythonPath -c "import sys; print('.'.join(map(str, sys.version_info[:3])))"
+    if ($LASTEXITCODE -ne 0 -or -not $version.StartsWith("3.11.")) {
+        throw "The sidecar requires Python 3.11; $venvPythonPath reports '$version'."
+    }
+
+    & $venvPythonPath -c "import numpy, fastapi, pydantic; print(numpy.__version__)" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "The Python 3.11 environment failed its NumPy/FastAPI/Pydantic import check."
+    }
+}
 
 # Find Ollama executable
 $ollamaPaths = @(
@@ -38,7 +98,6 @@ if (-not $NoOllama) {
     $ollamaRunning = Get-Process -Name "ollama" -ErrorAction SilentlyContinue
     if (-not $ollamaRunning) {
         Write-Host "Starting Ollama..."
-        & $ollamaExe serve 2>&1 | Out-Null
         $startedOllama = Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden -PassThru
         Start-Sleep -Seconds 2
     }
@@ -51,6 +110,10 @@ if (-not $NoOllama) {
         # Pull the required model
         Write-Host "Ensuring model '$Model' is available..."
         & $ollamaExe pull $Model 2>&1 | Out-Null
+        if ($FallbackModel -and $FallbackModel -ne $Model) {
+            Write-Host "Ensuring fallback model '$FallbackModel' is available..."
+            & $ollamaExe pull $FallbackModel 2>&1 | Out-Null
+        }
     } catch {
         Write-Warning "Ollama may not be running or model unavailable: $_"
     }
@@ -59,59 +122,68 @@ if (-not $NoOllama) {
 # Start Revit Sidecar (ollama_revit_sidecar) if not disabled
 if (-not $NoSidecar) {
     Write-Host "Checking Revit Sidecar..."
-    
-    # Check if sidecar port is already in use
-    $sidecarPortInUse = Get-NetTCPConnection -LocalPort 8765 -ErrorAction SilentlyContinue | Where-Object { $_.State -eq "Listen" }
-    if ($sidecarPortInUse) {
-        Write-Host "Sidecar already running on port 8765"
+
+    Assert-PythonRuntime
+    Stop-RepoListenerForRestart -Port 8765 -ServiceName "Revit Sidecar"
+    $sidecarProcessInfo = Get-ListeningProcess -Port 8765
+    $sidecarPath = Join-Path $root "ml\ollama_revit_sidecar.py"
+    $expectedFingerprint = (Get-FileHash -LiteralPath $sidecarPath -Algorithm SHA256).Hash.ToLowerInvariant()
+
+    if ($sidecarProcessInfo) {
+        $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -Method Get -TimeoutSec 2
+        if ($health.configured_model -ne $Model -or
+            $health.fallback_model -ne $FallbackModel -or
+            $health.source_fingerprint -ne $expectedFingerprint -or
+            -not ([string]$health.python_version).StartsWith("3.11.")) {
+            throw "Existing sidecar does not match model/source/Python expectations. Run this script with -Restart."
+        }
+        Write-Host "Sidecar already running with verified model and source fingerprint."
     } else {
         Write-Host "Starting Revit Sidecar..."
-        
-        $venvPythonPath = Join-Path $root ".venv\Scripts\python.exe"
-        if (Test-Path $venvPythonPath) {
-            $pythonExe = [PSCustomObject]@{ Source = $venvPythonPath }
-        } else {
-            $pythonExe = Get-Command "python" -ErrorAction SilentlyContinue
-        }
-        $sidecarPath = Join-Path $root "ml\ollama_revit_sidecar.py"
-        
+
         if (-not (Test-Path $sidecarPath)) {
-            Write-Warning "Sidecar script not found at: $sidecarPath"
-            return
+            throw "Sidecar script not found at: $sidecarPath"
         }
-        
-        if ($pythonExe) {
-            Write-Host "Using Python to run sidecar with uvicorn..."
-            $sidecarStartInfo = New-Object System.Diagnostics.ProcessStartInfo
-            $sidecarStartInfo.FileName = $pythonExe.Source
-            $sidecarStartInfo.Arguments = "-m uvicorn ollama_revit_sidecar:app --host 127.0.0.1 --port 8765"
-            $sidecarStartInfo.WorkingDirectory = Join-Path $root "ml"
-            $sidecarStartInfo.CreateNoWindow = $false
-            $sidecarStartInfo.UseShellExecute = $false
-            $sidecarProcess = [System.Diagnostics.Process]::Start($sidecarStartInfo)
-            
-            # Wait for sidecar to become available (up to 15 seconds)
-            $timeout = (Get-Date).AddSeconds(15)
-            $sidecarFound = $false
-            while ((Get-Date) -lt $timeout) {
-                try {
-                    $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -Method Get -TimeoutSec 2
-                    Write-Host "Sidecar is running on port 8765 - Model: $($health.configured_model)"
-                    $sidecarFound = $true
-                    break
-                } catch {
-                    if ($sidecarProcess.HasExited) {
-                        Write-Warning "Sidecar exited with code: $($sidecarProcess.ExitCode)"
-                        break
-                    }
-                    Start-Sleep -Milliseconds 500
+
+        Write-Host "Using verified Python 3.11 environment to run sidecar..."
+        $sidecarStartInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $sidecarStartInfo.FileName = $venvPythonPath
+        $sidecarAppDirectory = Join-Path $root "ml"
+        $sidecarStartInfo.Arguments = "-m uvicorn --app-dir `"$sidecarAppDirectory`" ollama_revit_sidecar:app --host 127.0.0.1 --port 8765"
+        $sidecarStartInfo.WorkingDirectory = $root
+        $sidecarStartInfo.CreateNoWindow = $true
+        $sidecarStartInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+        $sidecarStartInfo.UseShellExecute = $false
+        $sidecarStartInfo.Environment["OLLAMA_REVIT_MODEL"] = $Model
+        $sidecarStartInfo.Environment["OLLAMA_REVIT_FALLBACK_MODEL"] = $FallbackModel
+        $sidecarProcess = [System.Diagnostics.Process]::Start($sidecarStartInfo)
+
+        $timeout = (Get-Date).AddSeconds(15)
+        $sidecarFound = $false
+        while ((Get-Date) -lt $timeout) {
+            try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:8765/health" -Method Get -TimeoutSec 2
+                if ($health.configured_model -ne $Model) {
+                    throw "Sidecar selected '$($health.configured_model)' instead of '$Model'."
                 }
+                if ($health.fallback_model -ne $FallbackModel) {
+                    throw "Sidecar selected fallback '$($health.fallback_model)' instead of '$FallbackModel'."
+                }
+                if ($health.source_fingerprint -ne $expectedFingerprint) {
+                    throw "Sidecar source fingerprint does not match $sidecarPath."
+                }
+                Write-Host "Sidecar verified on port 8765 - Primary: $($health.configured_model), Fallback: $($health.fallback_model)"
+                $sidecarFound = $true
+                break
+            } catch {
+                if ($sidecarProcess.HasExited) {
+                    throw "Sidecar exited with code $($sidecarProcess.ExitCode)."
+                }
+                Start-Sleep -Milliseconds 500
             }
-            if (-not $sidecarFound -and -not $sidecarProcess.HasExited) {
-                Write-Warning "Sidecar may not be responding yet. Check console for errors."
-            }
-        } else {
-            Write-Warning "Python not found in PATH. Install Python to use sidecar."
+        }
+        if (-not $sidecarFound) {
+            throw "Sidecar did not become ready with the expected model and source fingerprint."
         }
     }
 }
@@ -119,10 +191,14 @@ if (-not $NoSidecar) {
 # Start Pipeline API if not disabled
 if (-not $NoApi) {
     Write-Host "Checking Pipeline API..."
-    
-    # Check if API port is already in use
-    $apiPortInUse = Get-NetTCPConnection -LocalPort 5055 -ErrorAction SilentlyContinue | Where-Object { $_.State -eq "Listen" }
-    if ($apiPortInUse) {
+
+    Assert-PythonRuntime
+    Stop-RepoListenerForRestart -Port 5055 -ServiceName "Pipeline API"
+    $apiProcessInfo = Get-ListeningProcess -Port 5055
+    if ($apiProcessInfo) {
+        if (-not (Test-RepoOwnedProcess -ProcessInfo $apiProcessInfo)) {
+            throw "Pipeline API port 5055 is owned by a process outside this repository: $($apiProcessInfo.CommandLine)"
+        }
         Write-Host "Pipeline API already running on port 5055"
     } else {
         $dotnetExe = Get-Command "dotnet" -ErrorAction SilentlyContinue
@@ -138,7 +214,9 @@ if (-not $NoApi) {
         $apiStartInfo.Arguments = "run --project `"$apiProject`""
         $apiStartInfo.WorkingDirectory = $root
         $apiStartInfo.CreateNoWindow = $true
+        $apiStartInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
         $apiStartInfo.UseShellExecute = $false
+        $apiStartInfo.Environment["ApiJobs__PythonExecutable"] = $venvPythonPath
         [System.Diagnostics.Process]::Start($apiStartInfo) | Out-Null
         
         # Wait for API to become available

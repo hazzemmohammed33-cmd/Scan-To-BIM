@@ -28,7 +28,7 @@ scipy==1.12.0
 open3d==0.18.0
 #Open3D. Used for working with 3D data, especially point clouds, meshes, and 3D visualization.
 
-ifcopenshell==0.7.0
+ifcopenshell==0.7.10
 #IfcOpenShell. Used to read, write, and process IFC files, which are common BIM/building model files.
 
 scikit-learn>=1.3

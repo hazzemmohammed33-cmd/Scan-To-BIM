@@ -257,11 +257,14 @@ instead of a raw list of every skipped segment.
 The optional local AI planning bridge is `ml/ollama_revit_sidecar.py`, served
 with `python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port
 8765`. It exposes `GET /health` and `POST /ai/plan-from-compact`, uses local
-Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`). Model selection
-is automatic based on VRAM availability: `gemma4-26b-a4b-it-qat` (primary,
-requires ~17GB VRAM), `gemma4-12b-it-qat` (fallback, requires ~11GB VRAM),
-or `qwen3-8b` (fallback, requires ~10GB VRAM). The `OLLAMA_REVIT_MODEL`
-environment variable can override automatic selection. The sidecar returns only
+Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`). The default planning
+chain is `gemma4:12b-it-qat` primary with `qwen3:8b` fallback. The sidecar
+retries the complete bounded planning pass with Qwen when Gemma is unavailable,
+times out, or returns an invalid plan; `planning_model` records the model that
+actually produced the result. `OLLAMA_REVIT_MODEL` and
+`OLLAMA_REVIT_FALLBACK_MODEL` are explicit operator overrides. `GET /health`
+reports both models, Python version, loaded module path, and SHA-256 source
+fingerprint so stale processes fail startup validation. The sidecar returns only
 a validated action plan containing `schema_version`, `artifact_type`,
 `message_to_user`, `needs_user_confirmation`, and bounded actions. The model
 returns decision-only JSON without Revit metadata, geometry, or projection
@@ -302,6 +305,8 @@ That fallback plan preserves strong deterministic wall/floor/ceiling create
 candidates, routes ambiguous or unsupported candidates to review/ignore,
 preserves source IDs and coordinate status, requires user confirmation, and
 records `planning_model: "deterministic_fallback"` plus the degraded reason.
+The API copies `planning_model` and `planning_degraded_reason` into job status
+as `planningMode` and `planningDetail`.
 Both the Ollama sidecar and deterministic fallback accept user instructions and
 excluded categories. Excluded categories are removed from the model-visible
 handoff, are not preserved as strong deterministic candidates, and cannot be
@@ -449,12 +454,27 @@ folder, queues one draw request at a time, and raises `ExternalEvent`.
 The `ExternalEvent` handler revalidates the active document, exact reviewed
 bytes, schema, unresolved approvals, coordinate/preflight gates, and duplicate
 ledger before executing through the shared native action-plan executor. WebView
-draw requests skip the modal confirmation dialog and return rejection/failure
-text through host notifications instead of native popups; ribbon execution may
-still ask for explicit confirmation. Host notifications report queued,
+draw requests skip the general creation confirmation because approval already
+happened in Review BIM. If the same execution identity was created previously,
+the shared executor opens a native redraw confirmation; confirming creates
+another copy and cancelling leaves the document unchanged. Other rejection or
+failure details still return through host notifications. Host notifications report queued,
 executing, succeeded, rejected, or failed draw state back to the web UI,
 including the execution-result path after success. Arbitrary browser geometry
 editing remains out of scope.
+
+The Studio has three distinct review signals. The main `REVIEW REQUIRED` queue
+comes from `GET /v1/jobs/{id}/review-queue` and contains only normalized actions
+whose approval is required and pending; these are the decisions that block a
+reviewed draw plan. Low-confidence rows from `*_segment_classifications.csv`
+remain in a collapsed classification diagnostics/editor panel. Read-only
+opening, structural, relationship, and partition diagnostics from
+`*_normalized_room_shell_plan.json` remain visible in a separate non-blocking
+panel. Saving main-queue decisions posts action IDs plus the exact normalized
+source identity, writes `*_normalized_room_shell_plan_reviewed.json` through
+`execution/revit_action_plan_review.py`, and regenerates the reviewed preview.
+Optional rejected actions are resolved and skipped; pending actions and rejected
+closure-required walls remain blocking.
 
 The add-in computes a SHA-256 identity from the exact saved action-plan bytes
 plus canonical approval states for normalized plans,
@@ -464,9 +484,8 @@ requests temporarily target every level-bound create/place action to the
 lowest available Revit level before preflight and transaction execution so
 reviewed plans that still say `Level 1` do not fail in projects whose lowest
 level has a different name. If the execution identity already exists in the
-active document, the ribbon user may cancel or explicitly confirm drawing
-another copy; WebView requests reject duplicate identities without showing a
-native dialog. After explicit confirmation for ribbon runs and
+active document, ribbon and WebView users may cancel or explicitly confirm
+drawing another copy. After explicit redraw confirmation and
 immediately before transaction start, it recomputes the SHA-256 identity from
 the current exact file bytes, approval states, consolidation provenance, and
 the same transform identity used at load time; it rejects a mismatch with the loaded identity, and
@@ -827,15 +846,31 @@ emit the AI Revit review artifact and do not emit the compatibility
 For real executions, the script stops existing TCP listeners/connections on the
 configured learned endpoint port before the first learned mode. This keeps the
 `8002` model-only validation workflow from accidentally reusing a stale worker;
-`-KeepExistingRandLaWorker` is the explicit opt-out.
+`-KeepExistingRandLaWorker` is the explicit opt-out. When that opt-out is used,
+the runner reports the retained process age and warns after 12 hours because
+long-lived workers have demonstrated materially slower inference despite
+unchanged point count, checkpoint, and selected block count.
 Batch failures are scoped to the current room by default: a failed mode records
 `status: "failed"` in `classification_modes_summary.json`, skips any remaining
 modes for that room, records them as `skipped_after_room_failure`, and continues
 with the next room. `-ContinueOnError` tries the remaining modes in the same room
 after a mode failure, while `-StopOnError` restores fail-fast behavior for the
 whole batch. Reruns skip any mode folder that already has a non-empty primary
-review artifact or legacy semantic XYZ output; pass `-Force` to regenerate
-existing mode artifacts.
+review artifact or legacy semantic XYZ output; raw `*_segmented.xyz` is accepted
+as complete only for geometry mode because it is an intermediate when a learned
+mode fails before semantic classification. Pass `-Force` to regenerate existing
+mode artifacts. Learned runs default to a 180-second RandLA request timeout,
+configurable with `-RandLaRequestTimeoutSeconds`; the classifier disables
+`HttpClient`'s shorter built-in timeout so this pipeline setting is authoritative.
+The batch runner forwards the same checkpoint, maximum-points, coverage, vote,
+confidence, and project-context controls used by the Revit-integrated runner.
+For a single S3DIS room-file input, the checkpoint area is inferred from the
+room folder's parent (for example `Area_1`) and can be overridden with
+`-CheckpointArea`.
+An existing integration artifact is regenerated when its classification
+provenance reports unavailable learned inference, preventing a stale
+geometry-fallback result from being presented beside a newer successful
+model-only run.
 
 The CSV now includes learned provenance, fusion outcome, geometry plausibility,
 fallback reason, and checkpoint identity so another developer can trace whether

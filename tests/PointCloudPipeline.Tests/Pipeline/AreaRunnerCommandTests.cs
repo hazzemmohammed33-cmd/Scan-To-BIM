@@ -49,6 +49,12 @@ public sealed class AreaRunnerCommandTests
         Assert.Contains("[double]$CurvatureThreshold = 0.03", source);
         Assert.Contains("[bool]$SegmentPlaneBoundary = $true", source);
         Assert.Contains("[double]$SegmentPlaneOffsetThreshold = 0.03", source);
+        Assert.Contains("[int]$RandLaRequestTimeoutSeconds = 180", source);
+        Assert.Contains("[int]$RandLaMaxPointsPerPass = 120000", source);
+        Assert.Contains("[double]$RandLaMinCoverage = 0.50", source);
+        Assert.Contains("[double]$RandLaMinVote = 0.65", source);
+        Assert.Contains("[double]$RandLaMinConfidence = 0.60", source);
+        Assert.Contains("[string]$CheckpointArea = \"\"", source);
         Assert.Contains("--normal-k", source);
         Assert.Contains("--segment-k", source);
         Assert.Contains("--segment-angle", source);
@@ -56,7 +62,22 @@ public sealed class AreaRunnerCommandTests
         Assert.Contains("--curvature-threshold", source);
         Assert.Contains("--segment-plane-boundary", source);
         Assert.Contains("--segment-plane-offset-threshold", source);
+        Assert.Contains("--randla-request-timeout", source);
+        Assert.Contains("--randla-checkpoint-area", source);
+        Assert.Contains("Get-CheckpointArea", source);
+        Assert.Contains("--randla-max-points-per-pass", source);
+        Assert.Contains("--randla-min-coverage", source);
+        Assert.Contains("--randla-min-vote", source);
+        Assert.Contains("--randla-min-confidence", source);
+        Assert.Contains("learned inference unavailable:", source);
+        Assert.Contains("Write-ExistingWorkerDiagnostics", source);
+        Assert.Contains("older than 12 hours", source);
+        Assert.Contains("if ($Mode -eq \"geometry\")", source);
         Assert.Contains("Segment plane offset threshold:", source);
+
+        string classifierSource = File.ReadAllText(
+            FindRepositoryFile("PointCloudEngine", "Classification", "RandLaSceneClassifier.cs"));
+        Assert.Contains("Timeout = System.Threading.Timeout.InfiniteTimeSpan", classifierSource);
     }
 
     private static string FindRepositoryFile(params string[] relativeParts)

@@ -7,6 +7,7 @@ import type {
   PipelineArtifact,
   ProcessingDirectives,
   RevitMapping,
+  RevitReviewQueueResponse,
   RoomScan,
   ViewerMode,
   XyzPointCloud,
@@ -668,6 +669,55 @@ function useClassificationCsv(roomId: string, enabled: boolean) {
   return csv
 }
 
+function useRevitReviewQueue(roomId: string) {
+  const { artifactRevision, backendJobIdsByRoom } = useStudioState()
+  const [queue, setQueue] = useState<RevitReviewQueueResponse | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const jobId = backendJobIdsByRoom[roomId]
+
+  useEffect(() => {
+    let cancelled = false
+    if (!jobId) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setQueue(null)
+          setError(null)
+        }
+      })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    setLoading(true)
+    void pipelineApiClient.getReviewQueue(jobId)
+      .then((response) => {
+        if (!cancelled) {
+          setQueue(response)
+          setError(null)
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setQueue(null)
+          setError(reason instanceof Error ? reason.message : 'Could not load Revit review queue')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [artifactRevision, jobId])
+
+  return { queue, loading, error }
+}
+
 function useClassificationColorLegend(roomId: string, mode: ViewerMode) {
   const csv = useClassificationCsv(roomId, mode === 'classified')
   return csv ? parseClassificationColorLegend(csv) : []
@@ -979,6 +1029,7 @@ export function useReviewViewModel() {
   const room = rooms.find((entry) => entry.id === roomId)
   const pointCloud = usePointCloudViewModel(roomId ?? '', 'classified')
   const classificationCsv = useClassificationCsv(paramRoomId ?? roomId ?? '', true)
+  const normalizedReview = useRevitReviewQueue(roomId ?? '')
   const directives = processingDirectivesByRoom[roomId ?? ''] ?? { originalInstruction: '', excludedElements: [], isFullScene: true }
   const excludedSegmentIndexes = classificationCsv
     ? excludedSegmentIndexesFromClassificationCsv(classificationCsv, directives.excludedElements)
@@ -1006,6 +1057,9 @@ export function useReviewViewModel() {
     room,
     colorLegend,
     reviewItems,
+    reviewQueue: normalizedReview.queue,
+    reviewQueueLoading: normalizedReview.loading,
+    reviewQueueError: normalizedReview.error,
     reviewThreshold: classificationReviewConfidenceThreshold,
     reviewedPlan,
     reviewedDrawPlanPath: reviewedDrawPlanPath ?? '',

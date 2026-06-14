@@ -1635,16 +1635,53 @@ input[type="range"] {
 
 .issue-row {
   display: grid;
-  grid-template-columns: 18px minmax(120px, 0.72fr) minmax(
-      160px,
-      1fr
-    ) 58px minmax(128px, 150px);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-height: 42px;
   padding: 0 14px;
   border-bottom: 1px solid rgb(var(--outline-rgb) / 80%);
   cursor: pointer;
+}
+
+.issue-row-action {
+  grid-template-columns:
+    minmax(0, 0.75fr)
+    minmax(0, 1.35fr)
+    minmax(0, 0.75fr)
+    minmax(0, 0.55fr);
+}
+
+.issue-row-classification {
+  grid-template-columns:
+    2rem
+    minmax(0, 0.72fr)
+    minmax(0, 1fr)
+    minmax(0, 0.38fr)
+    minmax(0, 0.65fr);
+}
+
+.issue-row-diagnostic {
+  grid-template-columns:
+    minmax(0, 0.75fr)
+    minmax(0, 1.5fr)
+    minmax(0, 0.4fr);
+}
+
+.issue-row > * {
+  min-width: 0;
+  padding: 0 0.75rem;
+}
+
+.issue-row > * + * {
+  border-left: 1px solid rgb(var(--outline-rgb) / 75%);
+}
+
+.issue-row > :first-child {
+  padding-left: 0;
+}
+
+.issue-row > :last-child {
+  padding-right: 0;
 }
 
 .issue-row:hover,
@@ -1664,8 +1701,9 @@ input[type="range"] {
 }
 
 .issue-approval-cell {
-  width: 18px;
-  min-width: 18px;
+  width: 2rem;
+  min-width: 2rem;
+  height: 100%;
   display: grid;
   place-items: center;
   overflow: visible;
@@ -1676,11 +1714,16 @@ input[type="range"] {
 }
 
 .issue-row span,
-.issue-row small {
+.issue-row small,
+.issue-row strong {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.issue-row span,
+.issue-row small {
   color: var(--text-muted);
 }
 
@@ -2432,8 +2475,27 @@ input[type="range"] {
   }
 
   .issue-row {
-    grid-template-columns: 18px 1fr auto;
-    padding: 8px 10px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0.5rem 0.625rem;
+  }
+
+  .issue-row-action,
+  .issue-row-diagnostic {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .issue-row-classification {
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+  }
+
+  .issue-row > * {
+    padding: 0.4rem 0;
+    border-left: 0;
+  }
+
+  .issue-row > * + * {
+    border-top: 1px solid rgb(var(--outline-rgb) / 55%);
   }
 
   .issue-row span {
@@ -2442,9 +2504,16 @@ input[type="range"] {
 
   .issue-row .issue-approval-cell {
     grid-column: 1;
+    grid-row: 1;
+    border-top: 0;
   }
 
   .issue-row strong {
+    grid-column: 1 / -1;
+    border-top: 0;
+  }
+
+  .issue-row-classification strong {
     grid-column: 2 / -1;
   }
 

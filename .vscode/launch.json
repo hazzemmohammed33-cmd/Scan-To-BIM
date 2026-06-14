@@ -20,6 +20,9 @@
             "program": "${workspaceFolder}/PointCloudPipeline.Api/bin/Debug/net10.0/PointCloudPipeline.Api.dll",
             "args": [],
             "cwd": "${workspaceFolder}",
+            "env": {
+                "ApiJobs__PythonExecutable": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+            },
             "stopAtEntry": false,
             "console": "internalConsole"
         }
