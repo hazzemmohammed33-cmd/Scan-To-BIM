@@ -682,6 +682,13 @@ uses review fallback instead of quiet Tier-B fallback:
 `fusion_outcome = occluded_window_span_review_required`,
 `geometry_plausibility_status = occluded_window_boundary_insufficient`, and
 `fallback_reason = occluded_window_span_uncertain`.
+Small coplanar bridge fragments between two nearby window segments now have an
+explicit Tier-B promotion path as well: if a segment stays below the configured
+bridge point-count threshold, remains close to two window anchors, and lies on
+the same coplanar window band between them, the classifier may promote it to
+`Window` during window-instance normalization. The active defaults are
+`WindowSecondaryBridgeMaxPointCount = 120` and
+`WindowSecondaryBridgeMaxDistanceM = 0.30 m`.
 Final segment records now keep:
 
 - `source`

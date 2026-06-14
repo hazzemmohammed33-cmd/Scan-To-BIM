@@ -228,6 +228,7 @@ namespace PointCloudEngine.Pipeline.Stages
             IReadOnlyList<RandLaSegmentVote>? votes)
         {
             var results = new List<SegmentClassification>(context.SegmentFeatures!.Count);
+            IReadOnlyDictionary<int, SegmentFeatures> featuresBySegment = context.SegmentFeatures.ToDictionary(feature => feature.SegmentIndex);
             Dictionary<int, RandLaSegmentVote>? votesBySegment = votes?.ToDictionary(v => v.SegmentIndex, v => v);
             IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors = BuildRandLaWindowEvidenceAnchors(
                 context.SegmentFeatures!,
@@ -471,6 +472,21 @@ namespace PointCloudEngine.Pipeline.Stages
                         CheckpointSnapshot = prediction.CheckpointSnapshot,
                         EvidenceSummary = $"window rejected: no RandLA window evidence within {WindowNeighborhoodDistance(thresholds):F2}m"
                     });
+                    continue;
+                }
+
+                if (prediction != null &&
+                    votesBySegment != null &&
+                    TryPromoteSmallWindowBridge(
+                        feature,
+                        tierB,
+                        featuresBySegment,
+                        tierBBySegment,
+                        randLaWindowEvidenceAnchors,
+                        thresholds,
+                        out SegmentClassification? bridgeClassification))
+                {
+                    results.Add(bridgeClassification!);
                     continue;
                 }
 
@@ -846,6 +862,118 @@ namespace PointCloudEngine.Pipeline.Stages
                 if (BoundingBoxDistance(feature, anchor) <= maxDistance &&
                     RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, maxDistance + 0.20f))
                 {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryPromoteSmallWindowBridge(
+            SegmentFeatures feature,
+            SegmentClassification tierB,
+            IReadOnlyDictionary<int, SegmentFeatures> featuresBySegment,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors,
+            TierBThresholds thresholds,
+            out SegmentClassification? classification)
+        {
+            classification = null;
+            if (feature.PointCount > thresholds.WindowSecondaryBridgeMaxPointCount)
+            {
+                return false;
+            }
+
+            if (Math.Abs(feature.NormalZ) > thresholds.WindowSecondarySmallFragmentMaxAbsNormalZ)
+            {
+                return false;
+            }
+
+            float maxGap = thresholds.WindowSecondaryBridgeMaxDistanceM;
+            var anchors = new List<SegmentFeatures>();
+
+            foreach (SegmentFeatures anchor in randLaWindowEvidenceAnchors)
+            {
+                if (anchor.SegmentIndex != feature.SegmentIndex &&
+                    BoundingBoxDistance(feature, anchor) <= maxGap &&
+                    RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, maxGap))
+                {
+                    anchors.Add(anchor);
+                }
+            }
+
+            foreach (SegmentClassification candidate in tierBBySegment.Values)
+            {
+                if (candidate.SegmentIndex == feature.SegmentIndex || candidate.Label != SegmentLabel.Window)
+                {
+                    continue;
+                }
+
+                if (!featuresBySegment.TryGetValue(candidate.SegmentIndex, out SegmentFeatures? anchorFeature))
+                {
+                    continue;
+                }
+
+                if (BoundingBoxDistance(feature, anchorFeature) <= maxGap &&
+                    RangesOverlap(feature.MinZ, feature.MaxZ, anchorFeature.MinZ, anchorFeature.MaxZ, maxGap))
+                {
+                    anchors.Add(anchorFeature);
+                }
+            }
+
+            anchors = anchors
+                .DistinctBy(anchor => anchor.SegmentIndex)
+                .ToList();
+
+            if (anchors.Count < 2)
+            {
+                return false;
+            }
+
+            float centroidX = feature.CentroidX;
+            float centroidY = feature.CentroidY;
+            float centroidZ = feature.CentroidZ;
+
+            for (int i = 0; i < anchors.Count - 1; i++)
+            {
+                for (int j = i + 1; j < anchors.Count; j++)
+                {
+                    SegmentFeatures a = anchors[i];
+                    SegmentFeatures b = anchors[j];
+
+                    bool samePlane =
+                        Math.Abs(a.CentroidZ - b.CentroidZ) <= maxGap &&
+                        Math.Abs(centroidZ - a.CentroidZ) <= maxGap &&
+                        Math.Abs(centroidZ - b.CentroidZ) <= maxGap;
+                    bool betweenX =
+                        centroidX >= Math.Min(a.CentroidX, b.CentroidX) - maxGap &&
+                        centroidX <= Math.Max(a.CentroidX, b.CentroidX) + maxGap &&
+                        Math.Abs(centroidY - a.CentroidY) <= maxGap &&
+                        Math.Abs(centroidY - b.CentroidY) <= maxGap;
+                    bool betweenY =
+                        centroidY >= Math.Min(a.CentroidY, b.CentroidY) - maxGap &&
+                        centroidY <= Math.Max(a.CentroidY, b.CentroidY) + maxGap &&
+                        Math.Abs(centroidX - a.CentroidX) <= maxGap &&
+                        Math.Abs(centroidX - b.CentroidX) <= maxGap;
+
+                    if (!samePlane || (!betweenX && !betweenY))
+                    {
+                        continue;
+                    }
+
+                    classification = new SegmentClassification
+                    {
+                        SegmentIndex = tierB.SegmentIndex,
+                        Label = SegmentLabel.Window,
+                        Confidence = Math.Max(tierB.Confidence, 0.61f),
+                        Source = "fusion",
+                        FusionOutcome = "geometry_window_bridge_between_window_segments",
+                        LearnedEvidenceStatus = "bridge_window_promotion",
+                        PromotionStatus = "review_only",
+                        GeometryPlausibilityStatus = "plausible_window_bridge",
+                        FallbackReason = "small coplanar bridge fragment between window segments",
+                        EvidenceSummary = "bridge window promotion: small coplanar fragment lies between two window segments"
+                    };
                     return true;
                 }
             }

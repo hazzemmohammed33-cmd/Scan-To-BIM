@@ -56,6 +56,26 @@ public sealed class RuleBasedSegmentClassifierTests
         Assert.Contains("classify.column_context_pass", result.MethodIds);
     }
 
+    [Fact]
+    public void Classify_PromotesSmallBridgeFragmentBetweenTwoWindowSegments()
+    {
+        var classifier = new RuleBasedSegmentClassifier(RoomBands(), Thresholds());
+        SegmentFeatures leftWindow = WindowFeature(1, xOffset: 0.00f);
+        SegmentFeatures bridgeFragment = BridgeFeature(2, xOffset: 0.25f);
+        SegmentFeatures rightWindow = WindowFeature(3, xOffset: 0.55f);
+
+        IReadOnlyList<SegmentClassification> results = classifier.Classify(new[]
+        {
+            leftWindow,
+            bridgeFragment,
+            rightWindow
+        });
+
+        Assert.Equal(SegmentLabel.Window, results.Single(c => c.SegmentIndex == 1).Label);
+        Assert.Equal(SegmentLabel.Window, results.Single(c => c.SegmentIndex == 2).Label);
+        Assert.Equal(SegmentLabel.Window, results.Single(c => c.SegmentIndex == 3).Label);
+    }
+
     private static TierBThresholds Thresholds() => new()
     {
         ColumnMinHeightM = 1.6f,
@@ -94,6 +114,62 @@ public sealed class RuleBasedSegmentClassifierTests
             planarity: 0.80f,
             verticality: 0.90f,
             normalZ: 0.0f);
+
+    private static SegmentFeatures WindowFeature(int segmentIndex, float xOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 160,
+        HasRgb = true,
+        AverageRed = 170f,
+        AverageGreen = 205f,
+        AverageBlue = 235f,
+        RgbStdDev = 28f,
+        RgbRange = 92f,
+        Planarity = 0.78f,
+        Verticality = 0.82f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.95f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.06f,
+        MinY = 0.0f,
+        MaxY = 0.9f,
+        MinZ = 0.85f,
+        MaxZ = 1.75f,
+        SizeX = 0.06f,
+        SizeY = 0.9f,
+        SizeZ = 0.90f,
+        CentroidX = xOffset + 0.03f,
+        CentroidY = 0.45f,
+        CentroidZ = 1.30f
+    };
+
+    private static SegmentFeatures BridgeFeature(int segmentIndex, float xOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 90,
+        HasRgb = true,
+        AverageRed = 175f,
+        AverageGreen = 208f,
+        AverageBlue = 236f,
+        RgbStdDev = 22f,
+        RgbRange = 84f,
+        Planarity = 0.70f,
+        Verticality = 0.80f,
+        NormalZ = 0.02f,
+        AreaM2 = 0.18f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.05f,
+        MinY = 0.02f,
+        MaxY = 0.88f,
+        MinZ = 0.88f,
+        MaxZ = 1.72f,
+        SizeX = 0.05f,
+        SizeY = 0.86f,
+        SizeZ = 0.84f,
+        CentroidX = xOffset + 0.025f,
+        CentroidY = 0.45f,
+        CentroidZ = 1.30f
+    };
 
     private static SegmentFeatures Feature(
         int segmentIndex,

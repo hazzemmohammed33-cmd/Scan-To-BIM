@@ -228,6 +228,39 @@ public sealed class SegmentClassificationStageFusionTests
     }
 
     [Fact]
+    public void BuildFinalClassifications_PromotesSmallBridgeFragmentBetweenTwoWindowSegments()
+    {
+        SegmentFeatures leftWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures bridgeFragment = BridgeWindowFeature(1, 0.30f);
+        SegmentFeatures rightWindow = WindowFeature(2, 0.62f);
+
+        var context = Context(leftWindow, bridgeFragment, rightWindow);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(leftWindow, SegmentLabel.Window),
+            Classification(bridgeFragment, SegmentLabel.Clutter),
+            Classification(rightWindow, SegmentLabel.Window));
+        var prediction = Prediction(pointCount: 3);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1),
+            AcceptedWindowVote(2)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        Assert.Equal(SegmentLabel.Window, results[1].Label);
+        Assert.Equal("fusion", results[1].Source);
+        Assert.Equal("geometry_window_bridge_between_window_segments", results[1].FusionOutcome);
+        Assert.Equal("plausible_window_bridge", results[1].GeometryPlausibilityStatus);
+    }
+
+    [Fact]
     public void BuildFinalClassifications_DoesNotCompleteNearbyFragmentWithoutVerticalOverlap()
     {
         SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
@@ -1056,5 +1089,24 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 2.0f,
         SizeY = 2.0f,
         SizeZ = 0.08f
+    };
+
+    private static SegmentFeatures BridgeWindowFeature(int segmentIndex, float xOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 90,
+        Planarity = 0.72f,
+        Verticality = 0.78f,
+        NormalZ = 0.03f,
+        AreaM2 = 0.16f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.05f,
+        MinY = 0.05f,
+        MaxY = 0.75f,
+        MinZ = 0.82f,
+        MaxZ = 1.68f,
+        SizeX = 0.05f,
+        SizeY = 0.70f,
+        SizeZ = 0.86f
     };
 }

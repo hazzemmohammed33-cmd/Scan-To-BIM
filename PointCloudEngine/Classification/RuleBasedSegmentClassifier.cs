@@ -288,7 +288,13 @@ namespace PointCloudEngine.Classification
             float thickness = Math.Min(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float area = Math.Max(0f, Safe(feature.AreaM2));
             bool smallAdjacentFragment = IsSmallWindowAdjacentFragment(feature, selectedGroup);
+            bool bridgeFragment = IsSmallWindowBridgeFragment(feature, selectedGroup);
             if (smallAdjacentFragment)
+            {
+                return true;
+            }
+
+            if (bridgeFragment)
             {
                 return true;
             }
@@ -344,6 +350,78 @@ namespace PointCloudEngine.Classification
                 if (verticalTouchOrOverlap && planTouchOrOverlap)
                 {
                     return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsSmallWindowBridgeFragment(
+            SegmentFeatures feature,
+            IReadOnlyList<WindowInstanceCandidate> selectedGroup)
+        {
+            if (feature.PointCount > _thresholds.WindowSecondaryBridgeMaxPointCount)
+            {
+                return false;
+            }
+
+            if (Math.Abs(Safe(feature.NormalZ)) > _thresholds.WindowSecondarySmallFragmentMaxAbsNormalZ)
+            {
+                return false;
+            }
+
+            var anchors = selectedGroup
+                .Select(candidate => candidate.Feature)
+                .Where(anchor => anchor.SegmentIndex != feature.SegmentIndex)
+                .Where(anchor => BoundingBoxDistance(feature, anchor) <= _thresholds.WindowSecondaryBridgeMaxDistanceM)
+                .Where(anchor => RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, _thresholds.WindowSecondaryBridgeMaxDistanceM))
+                .ToList();
+
+            if (anchors.Count < 2)
+            {
+                return false;
+            }
+
+            float centroidX = Safe(feature.CentroidX);
+            float centroidY = Safe(feature.CentroidY);
+            float centroidZ = Safe(feature.CentroidZ);
+
+            for (int i = 0; i < anchors.Count - 1; i++)
+            {
+                for (int j = i + 1; j < anchors.Count; j++)
+                {
+                    SegmentFeatures a = anchors[i];
+                    SegmentFeatures b = anchors[j];
+
+                    if (!RangesOverlap(a.MinZ, a.MaxZ, b.MinZ, b.MaxZ, _thresholds.WindowSecondaryBridgeMaxDistanceM))
+                    {
+                        continue;
+                    }
+
+                    bool samePlane =
+                        Math.Abs(Safe(a.CentroidZ) - Safe(b.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidZ - Safe(a.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidZ - Safe(b.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
+                    if (!samePlane)
+                    {
+                        continue;
+                    }
+
+                    bool xBrackets =
+                        centroidX >= Math.Min(Safe(a.CentroidX), Safe(b.CentroidX)) - _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        centroidX <= Math.Max(Safe(a.CentroidX), Safe(b.CentroidX)) + _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidY - Safe(a.CentroidY)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidY - Safe(b.CentroidY)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
+                    bool yBrackets =
+                        centroidY >= Math.Min(Safe(a.CentroidY), Safe(b.CentroidY)) - _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        centroidY <= Math.Max(Safe(a.CentroidY), Safe(b.CentroidY)) + _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidX - Safe(a.CentroidX)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
+                        Math.Abs(centroidX - Safe(b.CentroidX)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
+
+                    if (xBrackets || yBrackets)
+                    {
+                        return true;
+                    }
                 }
             }
 
@@ -408,6 +486,11 @@ namespace PointCloudEngine.Classification
                 return true;
             }
 
+            if (IsSmallWindowBridgeInstanceCandidate(feature, classification, score))
+            {
+                return true;
+            }
+
             float height = Math.Max(0f, Safe(feature.SizeZ));
             float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
             float area = Math.Max(0f, Safe(feature.AreaM2));
@@ -430,6 +513,48 @@ namespace PointCloudEngine.Classification
                 zAboveFloor <= Math.Min(_thresholds.OpeningMaxSillHeightM, 1.05f);
 
             return geometryPlausible && enoughWindowColorSignal && score >= _thresholds.WindowInstanceMinPromoteScore * 0.70f;
+        }
+
+        private bool IsSmallWindowBridgeInstanceCandidate(
+            SegmentFeatures feature,
+            SegmentClassification classification,
+            float score)
+        {
+            if (feature.PointCount > _thresholds.WindowSecondaryBridgeMaxPointCount ||
+                !feature.HasRgb ||
+                classification.Label == SegmentLabel.Door ||
+                classification.Label == SegmentLabel.Floor ||
+                classification.Label == SegmentLabel.FloorCandidate ||
+                classification.Label == SegmentLabel.Ceiling ||
+                classification.Label == SegmentLabel.CeilingCandidate)
+            {
+                return false;
+            }
+
+            float height = Math.Max(0f, Safe(feature.SizeZ));
+            float width = Math.Max(Math.Max(0f, Safe(feature.SizeX)), Math.Max(0f, Safe(feature.SizeY)));
+            float area = Math.Max(0f, Safe(feature.AreaM2));
+            float zAboveFloor = Safe(feature.MinZ) - _zBands.Floor.High;
+            float absNormalZ = Math.Abs(Safe(feature.NormalZ));
+            bool geometryPlausible =
+                absNormalZ <= _thresholds.StructuralWallRecoveryNormalZAbsMax + 0.10f &&
+                height >= Math.Max(0.6f, _thresholds.WindowSecondarySmallFragmentMaxPointCount > 0 ? 0.6f : 0.6f) &&
+                height <= _thresholds.WindowStrongColorMaxHeightM &&
+                width >= Math.Max(0.15f, _thresholds.WindowNeighborMinWidthM * 0.35f) &&
+                width <= _thresholds.WindowMaxWidthM &&
+                area >= 0.08f &&
+                area <= _thresholds.WindowMaxSegmentAreaM2 &&
+                zAboveFloor > _thresholds.OpeningMinSillHeightM - 0.15f &&
+                zAboveFloor <= Math.Min(_thresholds.OpeningMaxSillHeightM, 1.10f);
+
+            float colorContrast = ColorContrast(feature);
+            bool enoughWindowColorSignal =
+                HasStrongAverageWindowColor(feature, colorContrast) &&
+                (Safe(feature.RgbStdDev) >= _thresholds.WindowMinRgbStdDev * 0.75f ||
+                 Safe(feature.RgbRange) >= _thresholds.WindowMinRgbRange * 0.85f ||
+                 colorContrast >= _thresholds.WindowColorContrastMin * 0.80f);
+
+            return geometryPlausible && enoughWindowColorSignal && score >= _thresholds.WindowInstanceMinPromoteScore * 0.40f;
         }
 
         private float WindowInstanceScore(SegmentFeatures feature, SegmentClassification classification)
@@ -3151,6 +3276,8 @@ namespace PointCloudEngine.Classification
         public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
         public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
+        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 120;
+        public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.30f;
 
         public TierBThresholds Validate()
         {
@@ -3309,6 +3436,9 @@ namespace PointCloudEngine.Classification
                 throw new InvalidOperationException($"{nameof(WindowSecondarySmallFragmentMaxPointCount)} must be > 0.");
             RequirePositive(WindowSecondarySmallFragmentMaxDistanceM, nameof(WindowSecondarySmallFragmentMaxDistanceM));
             RequireFinite(WindowSecondarySmallFragmentMaxAbsNormalZ, nameof(WindowSecondarySmallFragmentMaxAbsNormalZ));
+            if (WindowSecondaryBridgeMaxPointCount <= 0)
+                throw new InvalidOperationException($"{nameof(WindowSecondaryBridgeMaxPointCount)} must be > 0.");
+            RequirePositive(WindowSecondaryBridgeMaxDistanceM, nameof(WindowSecondaryBridgeMaxDistanceM));
 
             return this;
         }
@@ -3485,7 +3615,9 @@ namespace PointCloudEngine.Classification
                 WindowInstanceMinPromoteScore = Classification.DoorWindowReview.WindowInstanceMinPromoteScore,
                 WindowSecondarySmallFragmentMaxPointCount = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxPointCount,
                 WindowSecondarySmallFragmentMaxDistanceM = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxDistanceM,
-                WindowSecondarySmallFragmentMaxAbsNormalZ = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxAbsNormalZ
+                WindowSecondarySmallFragmentMaxAbsNormalZ = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxAbsNormalZ,
+                WindowSecondaryBridgeMaxPointCount = Classification.DoorWindowReview.WindowSecondaryBridgeMaxPointCount,
+                WindowSecondaryBridgeMaxDistanceM = Classification.DoorWindowReview.WindowSecondaryBridgeMaxDistanceM
             };
         }
     }
@@ -3558,6 +3690,8 @@ namespace PointCloudEngine.Classification
         public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
         public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
+        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 120;
+        public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.18f;
     }
 
     public sealed class HvacCandidateRuleConfig
