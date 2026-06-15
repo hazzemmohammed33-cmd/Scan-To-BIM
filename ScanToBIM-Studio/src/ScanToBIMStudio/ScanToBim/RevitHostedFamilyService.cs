@@ -240,27 +240,36 @@ namespace ScanToBIMStudio.ScanToBim
         {
             FamilyMatchDecision decision = familyAction.Parameters.FamilyMatch;
             OpeningGeometry opening = openingAction.Parameters.Opening;
-            double width =
-                opening.RoundedWidthM ??
-                opening.WidthM ??
-                decision.EstimatedWidthM ??
-                0;
-            double height =
-                opening.RoundedHeightM ??
-                opening.HeightM ??
-                decision.EstimatedHeightM ??
-                0;
+            bool hasExplicitTarget =
+                decision.RoundedTargetDimensionsM.Count >= 2 &&
+                IsPositiveFinite(decision.RoundedTargetDimensionsM[0]) &&
+                IsPositiveFinite(decision.RoundedTargetDimensionsM[1]);
+            double width = hasExplicitTarget
+                ? decision.RoundedTargetDimensionsM[0]
+                : opening.RoundedWidthM ??
+                    opening.WidthM ??
+                    decision.EstimatedWidthM ??
+                    0;
+            double height = hasExplicitTarget
+                ? decision.RoundedTargetDimensionsM[1]
+                : opening.RoundedHeightM ??
+                    opening.HeightM ??
+                    decision.EstimatedHeightM ??
+                    0;
             decision.EstimatedWidthM =
                 opening.EstimatedWidthM ?? opening.WidthM;
             decision.EstimatedHeightM =
                 opening.EstimatedHeightM ?? opening.HeightM;
             decision.EstimatedSillM =
                 opening.EstimatedSillM ?? opening.BaseOrSillM;
-            decision.RoundedTargetDimensionsM = new List<double>
+            if (!hasExplicitTarget)
             {
-                width,
-                height
-            };
+                decision.RoundedTargetDimensionsM = new List<double>
+                {
+                    width,
+                    height
+                };
+            }
             string category = string.Equals(
                 opening.Kind,
                 "window",
@@ -274,6 +283,11 @@ namespace ScanToBIMStudio.ScanToBim
                     height);
             decision.VerificationToleranceM ??= 0.005;
         }
+
+        private static bool IsPositiveFinite(double value) =>
+            value > 0 &&
+            !double.IsNaN(value) &&
+            !double.IsInfinity(value);
 
         private static BuiltInCategory Category(AiRevitAction familyAction)
         {

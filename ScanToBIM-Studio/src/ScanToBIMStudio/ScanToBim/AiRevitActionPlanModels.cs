@@ -469,6 +469,9 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("door_rounding_m")]
         public double DoorRoundingM { get; set; }
 
+        [JsonPropertyName("door_frame_width_allowance_m")]
+        public double DoorFrameWidthAllowanceM { get; set; }
+
         [JsonPropertyName("structural_section_rounding_m")]
         public double StructuralSectionRoundingM { get; set; }
 

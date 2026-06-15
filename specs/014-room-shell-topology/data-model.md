@@ -64,6 +64,8 @@ Fields:
 - host-coordinate center/interval
 - `estimated_width_m`, `estimated_height_m`, `estimated_sill_m`
 - `rounded_width_m`, `rounded_height_m`
+- Door hosted-family target width equals `rounded_width_m` plus
+  `door_frame_width_allowance_m`; opening and raw fallback geometry do not.
 - corner points, confidence, evidence
 - approval and execution state
 

@@ -26,6 +26,7 @@ DEFAULT_TOLERANCES = {
     "column_vertical_overlap_ratio": 0.60,
     "window_rounding_m": 0.05,
     "door_rounding_m": 0.10,
+    "door_frame_width_allowance_m": 0.075,
     "structural_section_rounding_m": 0.05,
     "beam_unobserved_depth_m": 0.30,
     "type_dimension_verify_m": 0.005,
@@ -170,6 +171,7 @@ def build_normalized_plan(
     )
     structural_actions, structural_review_items = _build_structural_actions(
         candidates,
+        ceiling_elevation=top,
         level=level,
         tolerances=tolerances,
     )
@@ -531,6 +533,7 @@ def _build_openings(
                 evidence_bounds,
                 wall_hosts,
                 tolerances["opening_host_m"],
+                prefer_parallel_extent=opening_kind == "window",
             )
             if (
                 opening_kind == "door"
@@ -596,6 +599,11 @@ def _build_openings(
             ]
             rounded_width = _round_to_step(estimated_width, rounding)
             rounded_height = _round_to_step(estimated_height, rounding)
+            family_target_width = (
+                rounded_width + tolerances["door_frame_width_allowance_m"]
+                if opening_kind == "door"
+                else rounded_width
+            )
             opening.update(
                 {
                     "estimated_width_m": estimated_width,
@@ -673,12 +681,12 @@ def _build_openings(
                             opening["estimated_height_m"],
                         ],
                         "rounded_target_dimensions_m": [
-                            opening["rounded_width_m"],
+                            family_target_width,
                             opening["rounded_height_m"],
                         ],
                         "generated_type_name": _generated_type_name(
                             opening_kind,
-                            opening["rounded_width_m"],
+                            family_target_width,
                             opening["rounded_height_m"],
                         ),
                         "verification_tolerance_m": tolerances[
@@ -768,6 +776,7 @@ def _generated_type_name(
 def _build_structural_actions(
     candidates: list[dict[str, Any]],
     *,
+    ceiling_elevation: float,
     level: str,
     tolerances: dict[str, float],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -839,10 +848,20 @@ def _build_structural_actions(
         horizontal_x = bounds.width >= bounds.depth
         length = bounds.width if horizontal_x else bounds.depth
         section_width = bounds.depth if horizontal_x else bounds.width
-        section_depth = bounds.height
-        if length <= 0 or section_width <= 0 or section_depth <= 0:
+        soffit_elevation = bounds.minimum[2]
+        section_depth = ceiling_elevation - soffit_elevation
+        if length <= 0 or section_width <= 0:
             diagnostics.append(
                 _structural_review_item(group, "beam", "invalid grouped envelope")
+            )
+            continue
+        if section_depth <= tolerances["vertical_bound_m"]:
+            diagnostics.append(
+                _structural_review_item(
+                    group,
+                    "beam",
+                    "detected beam soffit must be below the dominant ceiling",
+                )
             )
             continue
         rounded = [
@@ -864,17 +883,16 @@ def _build_structural_actions(
                 )
             )
             continue
-        depth_inferred = rounded[1] <= 0
-        if depth_inferred:
-            rounded[1] = _round_to_step(
-                tolerances["beam_unobserved_depth_m"],
-                tolerances["structural_section_rounding_m"],
+        if rounded[1] <= 0:
+            diagnostics.append(
+                _structural_review_item(
+                    group,
+                    "beam",
+                    "ceiling-connected beam depth is thinner than the configured rounding resolution",
+                )
             )
-        z = (
-            bounds.maximum[2] + rounded[1] / 2.0
-            if depth_inferred
-            else bounds.center[2]
-        )
+            continue
+        z = ceiling_elevation - rounded[1] / 2.0
         centerline = (
             [[bounds.minimum[0], bounds.center[1], z],
              [bounds.maximum[0], bounds.center[1], z]]
@@ -895,25 +913,18 @@ def _build_structural_actions(
                 "length_m": length,
                 "estimated_section_m": [section_width, section_depth],
                 "rounded_section_m": rounded,
-                "section_depth_inferred": depth_inferred,
-                "observed_soffit_elevation_m": (
-                    bounds.center[2] if depth_inferred else None
-                ),
+                "section_depth_inferred": True,
+                "observed_soffit_elevation_m": soffit_elevation,
             },
             rounded=rounded,
             tolerances=tolerances,
         )
-        if depth_inferred:
-            beam_action["reason"] = (
-                "Beam soffit evidence supports the centerline and width; "
-                f"depth is unobserved and proposed as {rounded[1]:.3f} m."
-            )
-            beam_action["parameters"]["rule_status"] = "inferred_beam_depth"
-            beam_action["parameters"]["provenance"] = "inferred_unobserved_depth"
-            beam_action["parameters"]["approval"] = {
-                "required": True,
-                "state": "pending",
-            }
+        beam_action["reason"] = (
+            "Beam evidence supplies the soffit and width; the section extends "
+            "upward to the dominant ceiling base."
+        )
+        beam_action["parameters"]["rule_status"] = "beam_soffit_to_ceiling"
+        beam_action["parameters"]["provenance"] = "ceiling_connected_depth"
         actions.append(beam_action)
     return actions, diagnostics
 
@@ -2020,20 +2031,44 @@ def _nearest_host(
     bounds: Bounds,
     wall_hosts: dict[str, dict[str, Any]],
     maximum_distance: float,
+    *,
+    prefer_parallel_extent: bool = False,
 ) -> str:
-    distances = {
-        key: _bounds_to_host_distance(
-            bounds,
-            action["parameters"]["geometry_for_revit"]["centerline"],
-        )
-        for key, action in wall_hosts.items()
+    distances: dict[str, float] = {}
+    parallel_hosts: set[str] = set()
+    for key, action in wall_hosts.items():
+        line = action["parameters"]["geometry_for_revit"]["centerline"]
+        distances[key] = _bounds_to_host_distance(bounds, line)
+        if prefer_parallel_extent:
+            horizontal = abs(line[1][0] - line[0][0]) >= abs(
+                line[1][1] - line[0][1]
+            )
+            parallel_extent = bounds.width if horizontal else bounds.depth
+            perpendicular_extent = bounds.depth if horizontal else bounds.width
+            if (
+                parallel_extent >= 0.35
+                and parallel_extent >= perpendicular_extent * 2.0
+            ):
+                parallel_hosts.add(key)
+    eligible = {
+        key: distance
+        for key, distance in distances.items()
+        if distance <= maximum_distance
     }
-    ordered = sorted(distances.items(), key=lambda item: (item[1], item[0]))
-    host_key, distance = ordered[0]
-    if distance > maximum_distance:
+    if parallel_hosts:
+        aligned = {
+            key: distance
+            for key, distance in eligible.items()
+            if key in parallel_hosts
+        }
+        if aligned:
+            eligible = aligned
+    if not eligible:
         raise TopologyValidationError(
             "Opening observation is not close enough to a completed host wall."
         )
+    ordered = sorted(eligible.items(), key=lambda item: (item[1], item[0]))
+    host_key, distance = ordered[0]
     if len(ordered) > 1 and abs(ordered[1][1] - distance) <= 1e-6:
         raise TopologyValidationError(
             "Opening observation has an ambiguous host wall."

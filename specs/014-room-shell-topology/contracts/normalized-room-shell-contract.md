@@ -80,6 +80,7 @@ written to the artifact.
 | `column_vertical_overlap_ratio` | 0.60 |
 | `window_rounding_m` | 0.05 |
 | `door_rounding_m` | 0.10 |
+| `door_frame_width_allowance_m` | 0.075 |
 | `structural_section_rounding_m` | 0.05 |
 | `beam_unobserved_depth_m` | 0.30 |
 | `type_dimension_verify_m` | 0.005 |

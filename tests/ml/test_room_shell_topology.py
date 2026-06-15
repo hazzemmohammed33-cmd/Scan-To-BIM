@@ -330,6 +330,15 @@ def test_open_door_prefers_host_gap_and_requires_floor_contact():
     )
     assert opening["parameters"]["host_key"] == "wall:east"
     assert opening["parameters"]["opening"]["width_m"] == pytest.approx(0.9)
+    family = next(
+        item for item in result["actions"] if item["action"] == "place_hosted_family"
+    )
+    assert family["parameters"]["family_match"][
+        "rounded_target_dimensions_m"
+    ] == pytest.approx([0.975, 2.1])
+    assert family["parameters"]["family_match"]["generated_type_name"].startswith(
+        "ScanToBIM_Door_975x"
+    )
 
     door["evidence"]["source_bounds"]["min"][2] = 0.8
     result = topology.build_normalized_plan(
@@ -381,6 +390,13 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
                 [5.0, 2.2, 2.3],
                 evidence={"opening_kind": "window"},
             ),
+            fixtures._candidate(
+                "window_top",
+                "Window",
+                [4.9, 1.0, 2.35],
+                [5.0, 2.2, 2.6],
+                evidence={"opening_kind": "window"},
+            ),
         ]
     )
     plan = create_action_plan()
@@ -391,6 +407,7 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
         [
             fixtures._action("window_left_review", "review", "window_left"),
             fixtures._action("window_right_review", "review", "window_right"),
+            fixtures._action("window_top_review", "review", "window_top"),
         ]
     )
 
@@ -409,8 +426,13 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
         if item["action"] == "create_wall_opening"
     ]
     assert len(openings) == 1
-    assert openings[0]["source_ids"] == ["window_left", "window_right"]
+    assert sorted(openings[0]["source_ids"]) == [
+        "window_left",
+        "window_right",
+        "window_top",
+    ]
     assert openings[0]["parameters"]["opening"]["width_m"] == pytest.approx(1.2)
+    assert openings[0]["parameters"]["opening"]["height_m"] == pytest.approx(1.7)
     family = next(
         item
         for item in result["actions"]
@@ -419,6 +441,9 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
     assert family["parameters"]["family_match"]["estimated_width_m"] == pytest.approx(
         1.2
     )
+    assert family["parameters"]["family_match"][
+        "rounded_target_dimensions_m"
+    ] == pytest.approx([1.2, 1.7])
     assert family["parameters"]["execution_state"] == "ready"
     opening = openings[0]["parameters"]["opening"]
     assert opening["estimated_width_m"] == pytest.approx(1.2)
@@ -428,6 +453,32 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
         "raw_opening_approved": False,
         "authorized_by_candidate_approval": True,
     }
+
+
+def test_window_host_selection_prefers_parallel_wall_at_corner():
+    def host(host_key, centerline):
+        return {
+            "parameters": {
+                "host_key": host_key,
+                "geometry_for_revit": {"centerline": centerline},
+            }
+        }
+
+    hosts = {
+        "wall:south": host("wall:south", [[0, 0, 0], [5, 0, 0]]),
+        "wall:west": host("wall:west", [[0, 0, 0], [0, 4, 0]]),
+    }
+    top_window_band = topology.Bounds(
+        minimum=(-0.10, 0.004, 2.75),
+        maximum=(-0.01, 2.30, 3.10),
+    )
+
+    assert topology._nearest_host(
+        top_window_band,
+        hosts,
+        0.35,
+        prefer_parallel_extent=True,
+    ) == "wall:west"
 
 
 def test_rounds_window_and_door_targets_without_changing_estimates():
@@ -470,7 +521,7 @@ def test_groups_columns_and_beams_into_native_actions():
     )
 
 
-def test_thin_beam_infers_review_gated_depth():
+def test_thin_beam_extends_from_detected_soffit_to_ceiling():
     review = create_review_handoff()
     review["candidates"] = [
         fixtures._candidate(
@@ -483,6 +534,7 @@ def test_thin_beam_infers_review_gated_depth():
 
     actions, diagnostics = topology._build_structural_actions(
         review["candidates"],
+        ceiling_elevation=3.1519165,
         level="Level 1",
         tolerances=topology.DEFAULT_TOLERANCES,
     )
@@ -492,17 +544,69 @@ def test_thin_beam_infers_review_gated_depth():
     beam = actions[0]
     assert beam["action"] == "create_beam"
     assert beam["parameters"]["approval"] == {
-        "required": True,
-        "state": "pending",
+        "required": False,
+        "state": "approved",
     }
     assert beam["parameters"]["geometry_for_revit"]["rounded_section_m"] == [
         0.45,
-        0.30,
+        0.90,
     ]
     assert beam["parameters"]["geometry_for_revit"]["section_depth_inferred"]
     assert beam["parameters"]["geometry_for_revit"]["elevation_m"] == (
-        pytest.approx(2.436)
+        pytest.approx(2.7019165)
     )
+    assert beam["parameters"]["geometry_for_revit"][
+        "observed_soffit_elevation_m"
+    ] == pytest.approx(2.271)
+    assert beam["parameters"]["rule_status"] == "beam_soffit_to_ceiling"
+
+
+def test_beam_with_vertical_face_still_uses_soffit_to_ceiling_depth():
+    review = create_review_handoff()
+    review["candidates"] = [
+        fixtures._candidate(
+            "observed_beam_face",
+            "Beam",
+            [0.5, 1.8, 2.70],
+            [4.5, 2.2, 3.14],
+        )
+    ]
+
+    actions, diagnostics = topology._build_structural_actions(
+        review["candidates"],
+        ceiling_elevation=3.15,
+        level="Level 1",
+        tolerances=topology.DEFAULT_TOLERANCES,
+    )
+
+    assert diagnostics == []
+    geometry = actions[0]["parameters"]["geometry_for_revit"]
+    assert geometry["estimated_section_m"] == pytest.approx([0.4, 0.45])
+    assert geometry["rounded_section_m"] == pytest.approx([0.4, 0.45])
+    assert geometry["elevation_m"] == pytest.approx(2.925)
+
+
+def test_beam_soffit_at_or_above_ceiling_is_review_only():
+    review = create_review_handoff()
+    review["candidates"] = [
+        fixtures._candidate(
+            "invalid_beam",
+            "Beam",
+            [0.5, 1.8, 3.15],
+            [4.5, 2.2, 3.20],
+        )
+    ]
+
+    actions, diagnostics = topology._build_structural_actions(
+        review["candidates"],
+        ceiling_elevation=3.15,
+        level="Level 1",
+        tolerances=topology.DEFAULT_TOLERANCES,
+    )
+
+    assert actions == []
+    assert len(diagnostics) == 1
+    assert "soffit must be below" in diagnostics[0]["reason"]
 
 
 def test_column_grouping_requires_substantial_vertical_overlap():
@@ -796,8 +900,8 @@ def test_relationship_cleanup_extends_beam_to_perpendicular_outer_faces():
     )
     geometry = beam["parameters"]["geometry_for_revit"]
 
-    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 2.925])
-    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 2.925])
+    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 2.875])
+    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 2.875])
     assert geometry["length_m"] == pytest.approx(5.20)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (
         "beam_centerline_to_two_outer_faces"
@@ -860,6 +964,7 @@ def test_relationship_cleanup_fixes_office_1_column_and_beam_shape():
                 [-15.391, 36.633667, 2.286],
             ),
         ],
+        ceiling_elevation=3.1519165,
         level="Level 1",
         tolerances=topology.DEFAULT_TOLERANCES,
     )
@@ -884,10 +989,10 @@ def test_relationship_cleanup_fixes_office_1_column_and_beam_shape():
         "generated_type_name"
     ] == "ScanToBIM_Column_500x300mm"
     assert beam_geometry["centerline"][0] == pytest.approx(
-        [-15.608, 33.650999999999996, 2.436]
+        [-15.608, 33.650999999999996, 2.7019165]
     )
     assert beam_geometry["centerline"][1] == pytest.approx(
-        [-15.608, 36.745200000000004, 2.436]
+        [-15.608, 36.745200000000004, 2.7019165]
     )
     assert beam_geometry["length_m"] == pytest.approx(3.094200000000007)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (

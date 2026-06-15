@@ -345,7 +345,11 @@ before sizing. Width is measured along the host direction; height and sill are
 measured vertically from the resolved floor. Fragment bounds are evidence only,
 not final Revit dimensions. The grouped estimate remains immutable audit
 evidence while target window dimensions are rounded to `0.05 m` and target door
-dimensions are rounded to `0.10 m`. Revit family matching first reuses a
+opening dimensions are rounded to `0.10 m`. For doors, the hosted-family target
+width adds a configurable total frame allowance of `0.075 m` after opening
+rounding, so the family's clear opening aligns with the scan while its frame
+extends beyond that span. The measured opening geometry and raw fallback remain
+unchanged. Revit family matching first reuses a
 matching `ScanToBIM_*` generated type, then accepts the nearest compatible
 loaded type, and otherwise duplicates the nearest resizable type, writes the
 rounded dimensions, regenerates, and verifies the result within `5 mm`.
@@ -355,6 +359,11 @@ grouped-evidence raw opening fallback after family attempts fail; the candidate
 is realized at most once. Door observations must also contain credible floor contact, full-height
 evidence, and at least a plausible leaf-width span; tiny learned-label
 fragments are never inflated to default doorway dimensions.
+Window host selection is orientation-aware at room corners: when a nearby
+fragment has a clear dominant plan span, the completed wall parallel to that
+span is preferred over a closer perpendicular wall endpoint. This keeps thin
+header or transom fragments with the main window group so their vertical extent
+contributes to the final grouped height.
 
 Schema `1.1` also promotes supported `Column` and `Beam` evidence into native
 actions. Column fragments group only when their footprints overlap or are
@@ -365,11 +374,19 @@ to `0.05 m`; the Revit layer applies the same generated-type reuse,
 duplicate/resize, regenerate, and verify lifecycle before placing native column
 or structural-framing `FamilyInstance` elements. Columns prefer the
 architectural `M_Rectangular Column` family in `OST_Columns`; structural-column
-families are fallback content. When beam evidence is a thin horizontal soffit
-surface, the observed width and centerline remain evidence while an unobserved
-depth defaults to `0.30 m`, requires explicit approval, and shifts the beam
-location line upward by half that depth. An observed width that rounds to a
-non-positive dimension remains review-only.
+families are fallback content. Beam vertical geometry follows a deterministic
+soffit-to-ceiling rule: the lowest observed beam elevation is the soffit, the
+dominant ceiling elevation is the section top, and the native beam location
+line is placed halfway between them. This applies both to thin horizontal
+soffit evidence and to beam segments that already include a vertical face, so
+all accepted beams terminate at the ceiling base. The observed width and
+soffit remain audit evidence, while the ceiling-connected depth is rounded to
+`0.05 m` for family matching. The rounded section top remains anchored to the
+ceiling base, so rounding may adjust the modeled soffit by at most `0.025 m`.
+A beam whose soffit is at or above the ceiling, or whose width/depth rounds to
+a non-positive dimension, remains review-only. The legacy
+`beam_unobserved_depth_m` tolerance remains readable for schema compatibility
+but no longer controls beam depth.
 After the four normalized shell walls and structural actions are built, a
 deterministic relationship cleanup pass uses only the normalized shell walls as
 face targets. Wall endpoints extend to adjacent wall outer faces for execution
