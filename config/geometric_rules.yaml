@@ -133,6 +133,7 @@ classification:
     min_bottom_height_ratio: 0.60
     min_bottom_distance_above_floor_m: 1.60
     ceiling_side_wall_distance_m: 0.45
+    min_point_count: 200
   door_window_review:
     enable_color_evidence: true
     min_color_delta: 20.0
@@ -174,6 +175,10 @@ classification:
     window_secondary_small_fragment_max_abs_normal_z: 0.45
     window_secondary_bridge_max_point_count: 500
     window_secondary_bridge_max_distance_m: 0.30
+    window_vertical_completion_horizontal_containment_ratio: 0.80
+    window_vertical_completion_max_gap_height_ratio: 0.50
+    window_vertical_completion_cap_coverage_ratio: 0.50
+    window_vertical_completion_containment_tolerance_m: 0.05
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]
     opening_review: [255, 190, 40]

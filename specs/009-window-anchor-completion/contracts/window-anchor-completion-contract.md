@@ -56,3 +56,34 @@ Tests must cover:
 - learned-unavailable fallback preservation
 
 Current focused validation lives in `tests/PointCloudPipeline.Tests/Pipeline/SegmentClassificationStageFusionTests.cs`.
+
+## Vertical Rectangle Completion
+
+The touching-boundary rule above remains unchanged. A separate post-fusion pass
+supports vertically fragmented windows:
+
+1. Select the largest strong learned `Window` seed in each overlapping
+   wall-plane cluster.
+2. Keep the seed horizontal bounds fixed and search upward by at most half the
+   seed height.
+3. Accept only final `Window` or `opening_review` caps on the same plane whose
+   own horizontal span is at least 80% inside the seed span.
+4. Require a compatible cap band whose horizontal union covers at least 50% of
+   the seed width, then close the rectangle at the highest qualifying cap.
+5. Relabel a whole enclosed segment as `Window` only when it passes the same
+   plane/orientation/thickness gates, has 80% horizontal containment, and its
+   full vertical bounds fit with 0.05 m tolerance.
+
+This path is intentionally allowed to override any previous semantic label,
+including accepted clutter, but it never clips a segment or widens the seed.
+Completed records use:
+
+```text
+label: Window
+source: fusion
+fusion_outcome: window_vertical_rectangle_completion
+geometry_plausibility_status: plausible_window_vertical_rectangle_member
+method_id: classify.window_vertical_rectangle_completion
+evidence_summary: includes anchor id, cap ids, containment ratio,
+                  original label/outcome, and rectangle bounds
+```

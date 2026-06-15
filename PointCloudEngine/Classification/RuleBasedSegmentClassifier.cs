@@ -2092,6 +2092,11 @@ namespace PointCloudEngine.Classification
             out ClassificationDecision? decision)
         {
             decision = null;
+            if (feature.PointCount < _thresholds.BeamMinPointCount)
+            {
+                return false;
+            }
+
             (float shortest, float middle, float longest) = SortedExtents(feature);
             if (longest < _thresholds.BeamMinLengthM ||
                 shortest > _thresholds.BeamMaxCrossSectionM ||
@@ -3266,6 +3271,7 @@ namespace PointCloudEngine.Classification
         public float BeamMinBottomHeightRatio { get; set; } = 0.6f;
         public float BeamMinBottomDistanceAboveFloorM { get; set; } = 1.6f;
         public float BeamCeilingSideWallDistanceM { get; set; } = 0.45f;
+        public int BeamMinPointCount { get; set; } = 200;
         public float OpeningColorContrastMin { get; set; } = 25.0f;
         public bool EmitWindowCandidates { get; set; } = true;
         public float WindowColorContrastMin { get; set; } = 35.0f;
@@ -3302,6 +3308,10 @@ namespace PointCloudEngine.Classification
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
         public int WindowSecondaryBridgeMaxPointCount { get; set; } = 500;
         public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.30f;
+        public float WindowVerticalCompletionHorizontalContainmentRatio { get; set; } = 0.80f;
+        public float WindowVerticalCompletionMaxGapHeightRatio { get; set; } = 0.50f;
+        public float WindowVerticalCompletionCapCoverageRatio { get; set; } = 0.50f;
+        public float WindowVerticalCompletionContainmentToleranceM { get; set; } = 0.05f;
 
         public TierBThresholds Validate()
         {
@@ -3417,6 +3427,8 @@ namespace PointCloudEngine.Classification
             RequirePositive(BeamMaxCrossSectionM, nameof(BeamMaxCrossSectionM));
             RequirePositive(BeamWallSpanToleranceM, nameof(BeamWallSpanToleranceM));
             RequirePositive(BeamMaxDepthZM, nameof(BeamMaxDepthZM));
+            if (BeamMinPointCount <= 0)
+                throw new InvalidOperationException($"{nameof(BeamMinPointCount)} must be > 0.");
             if (!float.IsFinite(BeamMinBottomHeightRatio) || BeamMinBottomHeightRatio < 0f || BeamMinBottomHeightRatio > 1f)
                 throw new InvalidOperationException($"{nameof(BeamMinBottomHeightRatio)} must be finite and between 0 and 1.");
             RequirePositive(BeamMinBottomDistanceAboveFloorM, nameof(BeamMinBottomDistanceAboveFloorM));
@@ -3463,6 +3475,18 @@ namespace PointCloudEngine.Classification
             if (WindowSecondaryBridgeMaxPointCount <= 0)
                 throw new InvalidOperationException($"{nameof(WindowSecondaryBridgeMaxPointCount)} must be > 0.");
             RequirePositive(WindowSecondaryBridgeMaxDistanceM, nameof(WindowSecondaryBridgeMaxDistanceM));
+            RequireUnitInterval(
+                WindowVerticalCompletionHorizontalContainmentRatio,
+                nameof(WindowVerticalCompletionHorizontalContainmentRatio));
+            RequireUnitInterval(
+                WindowVerticalCompletionMaxGapHeightRatio,
+                nameof(WindowVerticalCompletionMaxGapHeightRatio));
+            RequireUnitInterval(
+                WindowVerticalCompletionCapCoverageRatio,
+                nameof(WindowVerticalCompletionCapCoverageRatio));
+            RequirePositive(
+                WindowVerticalCompletionContainmentToleranceM,
+                nameof(WindowVerticalCompletionContainmentToleranceM));
 
             return this;
         }
@@ -3606,6 +3630,7 @@ namespace PointCloudEngine.Classification
                 BeamMinBottomHeightRatio = Classification.Beam.MinBottomHeightRatio,
                 BeamMinBottomDistanceAboveFloorM = Classification.Beam.MinBottomDistanceAboveFloorM,
                 BeamCeilingSideWallDistanceM = Classification.Beam.CeilingSideWallDistanceM,
+                BeamMinPointCount = Classification.Beam.MinPointCount,
                 OpeningColorContrastMin = Classification.DoorWindowReview.OpeningColorContrastMin,
                 EmitWindowCandidates = Classification.DoorWindowReview.EmitWindowCandidates,
                 WindowColorContrastMin = Classification.DoorWindowReview.WindowColorContrastMin,
@@ -3641,7 +3666,11 @@ namespace PointCloudEngine.Classification
                 WindowSecondarySmallFragmentMaxDistanceM = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxDistanceM,
                 WindowSecondarySmallFragmentMaxAbsNormalZ = Classification.DoorWindowReview.WindowSecondarySmallFragmentMaxAbsNormalZ,
                 WindowSecondaryBridgeMaxPointCount = Classification.DoorWindowReview.WindowSecondaryBridgeMaxPointCount,
-                WindowSecondaryBridgeMaxDistanceM = Classification.DoorWindowReview.WindowSecondaryBridgeMaxDistanceM
+                WindowSecondaryBridgeMaxDistanceM = Classification.DoorWindowReview.WindowSecondaryBridgeMaxDistanceM,
+                WindowVerticalCompletionHorizontalContainmentRatio = Classification.DoorWindowReview.WindowVerticalCompletionHorizontalContainmentRatio,
+                WindowVerticalCompletionMaxGapHeightRatio = Classification.DoorWindowReview.WindowVerticalCompletionMaxGapHeightRatio,
+                WindowVerticalCompletionCapCoverageRatio = Classification.DoorWindowReview.WindowVerticalCompletionCapCoverageRatio,
+                WindowVerticalCompletionContainmentToleranceM = Classification.DoorWindowReview.WindowVerticalCompletionContainmentToleranceM
             };
         }
     }
@@ -3716,6 +3745,10 @@ namespace PointCloudEngine.Classification
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
         public int WindowSecondaryBridgeMaxPointCount { get; set; } = 500;
         public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.30f;
+        public float WindowVerticalCompletionHorizontalContainmentRatio { get; set; } = 0.80f;
+        public float WindowVerticalCompletionMaxGapHeightRatio { get; set; } = 0.50f;
+        public float WindowVerticalCompletionCapCoverageRatio { get; set; } = 0.50f;
+        public float WindowVerticalCompletionContainmentToleranceM { get; set; } = 0.05f;
     }
 
     public sealed class HvacCandidateRuleConfig
@@ -3824,5 +3857,6 @@ namespace PointCloudEngine.Classification
         public float MinBottomHeightRatio { get; set; } = 0.6f;
         public float MinBottomDistanceAboveFloorM { get; set; } = 1.6f;
         public float CeilingSideWallDistanceM { get; set; } = 0.45f;
+        public int MinPointCount { get; set; } = 200;
     }
 }

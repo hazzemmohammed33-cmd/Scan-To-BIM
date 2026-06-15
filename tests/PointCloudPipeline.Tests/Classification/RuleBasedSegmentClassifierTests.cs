@@ -20,7 +20,8 @@ public sealed class RuleBasedSegmentClassifierTests
             maxZ: 2.65f,
             linearity: 0.85f,
             planarity: 0.60f,
-            normalZ: 0.90f);
+            normalZ: 0.90f,
+            pointCount: 200);
         SegmentFeatures wallA = Wall(2, minX: -0.08f, maxX: 0.02f);
         SegmentFeatures wallB = Wall(3, minX: 3.35f, maxX: 3.45f);
 
@@ -29,6 +30,32 @@ public sealed class RuleBasedSegmentClassifierTests
 
         Assert.Equal(SegmentLabel.Beam, result.Label);
         Assert.Contains("classify.beam_span_ceiling_context", result.MethodIds);
+    }
+
+    [Fact]
+    public void Classify_IgnoresBeamSpeckleBelowMinimumPointCount()
+    {
+        var classifier = new RuleBasedSegmentClassifier(RoomBands(), Thresholds());
+        SegmentFeatures beamSpeckle = Feature(
+            segmentIndex: 1,
+            minX: 0.0f,
+            maxX: 3.4f,
+            minY: 0.20f,
+            maxY: 0.45f,
+            minZ: 2.35f,
+            maxZ: 2.65f,
+            linearity: 0.85f,
+            planarity: 0.60f,
+            normalZ: 0.90f,
+            pointCount: 199);
+        SegmentFeatures wallA = Wall(2, minX: -0.08f, maxX: 0.02f);
+        SegmentFeatures wallB = Wall(3, minX: 3.35f, maxX: 3.45f);
+
+        SegmentClassification result = classifier.Classify(new[] { beamSpeckle, wallA, wallB })
+            .Single(c => c.SegmentIndex == 1);
+
+        Assert.NotEqual(SegmentLabel.Beam, result.Label);
+        Assert.DoesNotContain("classify.beam_span_ceiling_context", result.MethodIds);
     }
 
     [Fact]
@@ -92,7 +119,8 @@ public sealed class RuleBasedSegmentClassifierTests
         BeamMinBottomHeightRatio = 0.60f,
         BeamMinBottomDistanceAboveFloorM = 1.60f,
         BeamWallSpanToleranceM = 0.35f,
-        BeamCeilingSideWallDistanceM = 0.45f
+        BeamCeilingSideWallDistanceM = 0.45f,
+        BeamMinPointCount = 200
     };
 
     private static ZBands RoomBands() => new()
@@ -182,10 +210,11 @@ public sealed class RuleBasedSegmentClassifierTests
         float linearity,
         float planarity,
         float verticality = 0.20f,
-        float normalZ = 0.0f) => new()
+        float normalZ = 0.0f,
+        int pointCount = 100) => new()
     {
         SegmentIndex = segmentIndex,
-        PointCount = 100,
+        PointCount = pointCount,
         Linearity = linearity,
         Planarity = planarity,
         Verticality = verticality,

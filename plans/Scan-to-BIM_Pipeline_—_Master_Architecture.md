@@ -369,7 +369,16 @@ Schema `1.1` also promotes supported `Column` and `Beam` evidence into native
 actions. Column fragments group only when their footprints overlap or are
 within `0.10 m` and their vertical spans overlap by at least 60% of the shorter
 span. Beam fragments group by compatible direction, elevation, collinearity,
-proximity, and interval continuity. Rectangular structural sections are rounded
+proximity, and interval continuity. Beam candidates below the configured
+minimum point-count threshold are ignored regardless of whether the beam label
+comes from geometric rules, integrated RandLA fusion, or model-only inference,
+so dust-like speckles do not render as thin structural members. As a final
+classification invariant before artifacts are written, any remaining `Beam`
+label below the threshold is rewritten to `Clutter` with fusion outcome
+`beam_removed_below_minimum_point_count`; the learned Beam vote remains only as
+provenance evidence. The active default is
+`classification.beam.min_point_count: 200` in `config/geometric_rules.yaml`.
+Rectangular structural sections are rounded
 to `0.05 m`; the Revit layer applies the same generated-type reuse,
 duplicate/resize, regenerate, and verify lifecycle before placing native column
 or structural-framing `FamilyInstance` elements. Columns prefer the
@@ -712,6 +721,40 @@ and lies on the same vertical plane between them, the classifier promotes it to
 geometrically sandwich the small segment. The active defaults are
 `WindowSecondaryBridgeMaxPointCount = 500` and
 `WindowSecondaryBridgeMaxDistanceM = 0.30 m`.
+
+After ordinary RandLA/Tier-B fusion, integration also runs an order-independent
+segment-wise vertical rectangle completion pass. Within each overlapping
+wall-plane anchor cluster, the largest strong learned `Window` segment seeds a
+fixed-width vertical corridor. The pass searches upward by at most `50%` of the
+seed height for final `Window` or `opening_review` cap fragments on the same
+plane. Each cap must place at least `80%` of its own horizontal span inside the
+seed span, and cap fragments at a compatible elevation must jointly cover at
+least `50%` of the seed width. The highest qualifying cap band closes the
+rectangle; the seed width is never widened.
+
+A whole segment becomes `Window` with `fusion_outcome =
+window_vertical_rectangle_completion` only when it is on the same wall plane,
+passes the existing vertical-orientation and window-fragment thickness gates,
+has at least `80%` of its own horizontal span inside the corridor, and has full
+vertical bounds inside the seed-bottom-to-cap-top rectangle with `0.05 m`
+tolerance. This path may override any prior semantic label, including accepted
+learned clutter, because the decision is segment-wise geometric containment;
+segments are never clipped. Provenance records the anchor ID, cap IDs,
+containment ratio, original label/outcome, rectangle bounds, and method ID
+`classify.window_vertical_rectangle_completion`. The active defaults live under
+`classification.door_window_review` in `config/geometric_rules.yaml`:
+
+When a rectangle is proven, an earlier small-bridge promotion is retained only
+if the whole segment lies inside at least one proven corridor. An outside
+bridge is restored to its Tier-B label with `fusion_outcome =
+window_bridge_excluded_by_vertical_rectangle`; ordinary bridge behavior is
+unchanged when no vertical rectangle is proven.
+
+- `window_vertical_completion_horizontal_containment_ratio: 0.80`
+- `window_vertical_completion_max_gap_height_ratio: 0.50`
+- `window_vertical_completion_cap_coverage_ratio: 0.50`
+- `window_vertical_completion_containment_tolerance_m: 0.05`
+
 Final segment records now keep:
 
 - `source`

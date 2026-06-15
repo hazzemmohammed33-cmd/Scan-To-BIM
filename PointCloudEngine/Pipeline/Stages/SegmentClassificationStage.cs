@@ -107,19 +107,83 @@ namespace PointCloudEngine.Pipeline.Stages
                 }
             }
 
-            context.SegmentClassifications = context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model
-                ? BuildModelOnlyClassifications(context, prediction, votes)
+            IReadOnlyList<SegmentClassification> classifications =
+                context.Config.FeatureExtraction.ClassificationMode == ClassificationMode.Model
+                ? BuildModelOnlyClassifications(context, thresholds, prediction, votes)
                 : BuildFinalClassifications(
                     context,
                     tierBBySegment,
                     thresholds,
                     prediction,
                     votes);
+            context.SegmentClassifications = RemoveLowPointCountBeamLabels(
+                context.SegmentFeatures,
+                classifications,
+                thresholds.BeamMinPointCount);
 
             context.Logger.Info($"  Predictions: {context.SegmentClassifications.Count:N0} segments");
             LogCounts(context);
             EnsureNoUnknown(context);
             WriteClassificationArtifacts(context);
+        }
+
+        private static IReadOnlyList<SegmentClassification> RemoveLowPointCountBeamLabels(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyList<SegmentClassification> classifications,
+            int minimumPointCount)
+        {
+            IReadOnlyDictionary<int, SegmentFeatures> featuresBySegment =
+                features.ToDictionary(feature => feature.SegmentIndex);
+
+            return classifications
+                .Select(classification =>
+                {
+                    if (classification.Label != SegmentLabel.Beam ||
+                        !featuresBySegment.TryGetValue(
+                            classification.SegmentIndex,
+                            out SegmentFeatures? feature) ||
+                        feature.PointCount >= minimumPointCount)
+                    {
+                        return classification;
+                    }
+
+                    string reason =
+                        $"beam point count {feature.PointCount} below minimum {minimumPointCount}";
+                    return new SegmentClassification
+                    {
+                        SegmentIndex = classification.SegmentIndex,
+                        Label = SegmentLabel.Clutter,
+                        Confidence = classification.Confidence,
+                        Source = "classification_filter",
+                        DecisionTier = classification.DecisionTier,
+                        FusionOutcome = "beam_removed_below_minimum_point_count",
+                        ResidualReason = reason,
+                        PromotionStatus = "review_only",
+                        MethodIds = classification.MethodIds
+                            .Concat(["classification.beam_min_point_count_filter"])
+                            .Distinct(StringComparer.Ordinal)
+                            .ToArray(),
+                        ContextEvidence = classification.ContextEvidence,
+                        LearnedEvidenceStatus = classification.LearnedEvidenceStatus,
+                        LearnedCoverageRatio = classification.LearnedCoverageRatio,
+                        LearnedWinningVoteRatio = classification.LearnedWinningVoteRatio,
+                        LearnedMeanConfidence = classification.LearnedMeanConfidence,
+                        LearnedWinningRawClassId = classification.LearnedWinningRawClassId,
+                        LearnedWinningRawClassName = classification.LearnedWinningRawClassName,
+                        LearnedMappedLabel = classification.LearnedMappedLabel,
+                        LearnedTopCompetingClasses = classification.LearnedTopCompetingClasses,
+                        GeometryPlausibilityStatus = "rejected_beam_below_minimum_point_count",
+                        FallbackReason = reason,
+                        RandLaLabelSpace = classification.RandLaLabelSpace,
+                        CheckpointArea = classification.CheckpointArea,
+                        CheckpointSnapshot = classification.CheckpointSnapshot,
+                        EvidenceSummary =
+                            $"beam label removed before artifact output: {reason}; " +
+                            $"original_source={classification.Source}; " +
+                            $"original_outcome={classification.FusionOutcome}"
+                    };
+                })
+                .ToArray();
         }
 
         private static bool CanAttemptRandLa(PipelineContext context, out string reason)
@@ -164,6 +228,7 @@ namespace PointCloudEngine.Pipeline.Stages
 
         private static IReadOnlyList<SegmentClassification> BuildModelOnlyClassifications(
             PipelineContext context,
+            TierBThresholds thresholds,
             RandLaScenePrediction? prediction,
             IReadOnlyList<RandLaSegmentVote>? votes)
         {
@@ -180,10 +245,18 @@ namespace PointCloudEngine.Pipeline.Stages
             var results = new List<SegmentClassification>(votes.Count);
             foreach (RandLaSegmentVote vote in votes)
             {
+                SegmentFeatures? feature = context.SegmentFeatures!
+                    .FirstOrDefault(candidate => candidate.SegmentIndex == vote.SegmentIndex);
                 bool hasMappedLabel = vote.WinningLabel.HasValue;
-                SegmentLabel label = hasMappedLabel && vote.Accepted
+                bool beamBelowMinimum =
+                    vote.WinningLabel == SegmentLabel.Beam &&
+                    (feature == null || feature.PointCount < thresholds.BeamMinPointCount);
+                SegmentLabel label = hasMappedLabel && vote.Accepted && !beamBelowMinimum
                     ? vote.WinningLabel!.Value
                     : SegmentLabel.ReviewRequired;
+                string rejectionReason = beamBelowMinimum
+                    ? $"beam point count {feature?.PointCount ?? 0} below minimum {thresholds.BeamMinPointCount}"
+                    : vote.RejectionReason;
 
                 results.Add(new SegmentClassification
                 {
@@ -192,11 +265,13 @@ namespace PointCloudEngine.Pipeline.Stages
                     Confidence = vote.MeanConfidence,
                     Source = "randla_model_only",
                     DecisionTier = "model_only",
-                    FusionOutcome = vote.Accepted
+                    FusionOutcome = vote.Accepted && !beamBelowMinimum
                         ? "model_only_accepted"
-                        : "model_only_review_required",
+                        : beamBelowMinimum
+                            ? "beam_below_minimum_point_count"
+                            : "model_only_review_required",
                     PromotionStatus = "review_only",
-                    ResidualReason = vote.Accepted ? string.Empty : vote.RejectionReason,
+                    ResidualReason = vote.Accepted && !beamBelowMinimum ? string.Empty : rejectionReason,
                     MethodIds = new[] { "classification.randla_model_only" },
                     LearnedEvidenceStatus = vote.Status,
                     LearnedCoverageRatio = vote.CoverageRatio,
@@ -207,11 +282,13 @@ namespace PointCloudEngine.Pipeline.Stages
                     LearnedMappedLabel = vote.WinningLabel,
                     LearnedTopCompetingClasses = vote.TopCompetingClasses,
                     GeometryPlausibilityStatus = "not_applied_model_only",
-                    FallbackReason = vote.Accepted ? null : vote.RejectionReason,
+                    FallbackReason = vote.Accepted && !beamBelowMinimum ? null : rejectionReason,
                     RandLaLabelSpace = prediction.LabelSpace,
                     CheckpointArea = prediction.CheckpointArea,
                     CheckpointSnapshot = prediction.CheckpointSnapshot,
-                    EvidenceSummary = hasMappedLabel
+                    EvidenceSummary = beamBelowMinimum
+                        ? $"model-only beam ignored: {rejectionReason}"
+                        : hasMappedLabel
                         ? $"model-only vote: coverage={vote.CoverageRatio:F2}; vote_ratio={vote.WinningVoteRatio:F2}; mean_confidence={vote.MeanConfidence:F2}; mapped_points={vote.MappedPredictionCount}/{vote.SegmentPointCount}"
                         : $"model-only vote requires review: {vote.RejectionReason}"
                 });
@@ -345,9 +422,13 @@ namespace PointCloudEngine.Pipeline.Stages
                     votesBySegment.TryGetValue(feature.SegmentIndex, out RandLaSegmentVote? vote) &&
                     vote.WinningLabel.HasValue)
                 {
+                    bool beamBelowMinimum =
+                        vote.WinningLabel == SegmentLabel.Beam &&
+                        feature.PointCount < thresholds.BeamMinPointCount;
                     bool modelPriorityAccepted =
-                        vote.Accepted ||
-                        IsSoftModelPriorityVote(vote, context.Config.RandLa);
+                        !beamBelowMinimum &&
+                        (vote.Accepted ||
+                         IsSoftModelPriorityVote(vote, context.Config.RandLa));
 
                     if (modelPriorityAccepted &&
                         BoardCompletion.TryComplete(feature, vote, out BoardCompletionEvidence boardEvidence))
@@ -388,7 +469,9 @@ namespace PointCloudEngine.Pipeline.Stages
                         continue;
                     }
 
-                    if (vote.Accepted && vote.WinningLabel.Value != SegmentLabel.Clutter)
+                    if (!beamBelowMinimum &&
+                        vote.Accepted &&
+                        vote.WinningLabel.Value != SegmentLabel.Clutter)
                     {
                         RandLaGeometryPlausibilityResult plausibility =
                             RandLaGeometryPlausibility.Evaluate(vote.WinningLabel.Value, feature);
@@ -429,9 +512,13 @@ namespace PointCloudEngine.Pipeline.Stages
                     fallbackReason = rejectedVote.RejectionReason;
                     if (rejectedVote.Accepted && rejectedVote.WinningLabel.HasValue)
                     {
-                        fallbackReason = RandLaGeometryPlausibility
-                            .Evaluate(rejectedVote.WinningLabel.Value, feature)
-                            .Reason;
+                        fallbackReason =
+                            rejectedVote.WinningLabel == SegmentLabel.Beam &&
+                            feature.PointCount < thresholds.BeamMinPointCount
+                                ? $"beam point count {feature.PointCount} below minimum {thresholds.BeamMinPointCount}"
+                                : RandLaGeometryPlausibility
+                                    .Evaluate(rejectedVote.WinningLabel.Value, feature)
+                                    .Reason;
                     }
                 }
                 else if (prediction != null)
@@ -717,10 +804,19 @@ namespace PointCloudEngine.Pipeline.Stages
                 });
             }
 
-            return PromoteFinalWindowBridges(
+            IReadOnlyList<SegmentClassification> bridgeCompleted =
+                PromoteFinalWindowBridges(
                 context.SegmentFeatures,
                 results,
                 thresholds);
+
+            return ApplyWindowVerticalRectangleCompletion(
+                context.SegmentFeatures,
+                tierBBySegment,
+                thresholds,
+                randLaWindowEvidenceAnchors,
+                bridgeCompleted,
+                results);
         }
 
         private static bool IsWallLikeGeometry(SegmentLabel label) =>
@@ -944,6 +1040,551 @@ namespace PointCloudEngine.Pipeline.Stages
                    vote.CoverageRatio >= minimumCoverageRatio &&
                    vote.MeanConfidence >= minimumMeanConfidence &&
                    vote.WinningVoteRatio >= softVoteRatio;
+        }
+
+        private static IReadOnlyList<SegmentClassification> ApplyWindowVerticalRectangleCompletion(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            TierBThresholds thresholds,
+            IReadOnlyList<SegmentFeatures> randLaWindowEvidenceAnchors,
+            IReadOnlyList<SegmentClassification> classifications,
+            IReadOnlyList<SegmentClassification> preBridgeClassifications)
+        {
+            if (randLaWindowEvidenceAnchors.Count == 0)
+            {
+                return classifications;
+            }
+
+            var resultByIndex = classifications.ToDictionary(classification => classification.SegmentIndex);
+            var preBridgeByIndex = preBridgeClassifications.ToDictionary(
+                classification => classification.SegmentIndex);
+            var bridgePromotedSegmentIndexes = classifications
+                .Where(IsWindowBridgePromotion)
+                .Select(classification => classification.SegmentIndex)
+                .ToHashSet();
+            IReadOnlyList<SegmentFeatures> selectedSeeds =
+                SelectLargestWindowSeedPerPlaneCluster(randLaWindowEvidenceAnchors, thresholds);
+
+            if (selectedSeeds.Count == 0)
+            {
+                return classifications;
+            }
+
+            var completedSegmentIndexes = new HashSet<int>();
+            var protectedBridgeSegmentIndexes = new HashSet<int>();
+            var scopedBridgeSegmentIndexes = new HashSet<int>();
+            bool hasProvenRectangle = false;
+            foreach (SegmentFeatures seed in selectedSeeds)
+            {
+                WindowRectangleAxis axis = InferWindowRectangleAxis(seed);
+                (float seedHorizontalMin, float seedHorizontalMax) = HorizontalBounds(seed, axis);
+                float seedWidth = seedHorizontalMax - seedHorizontalMin;
+                float seedHeight = Math.Max(0f, seed.MaxZ - seed.MinZ);
+                if (seedWidth <= 0.001f || seedHeight <= 0.001f)
+                {
+                    continue;
+                }
+
+                float maxGap = seedHeight * thresholds.WindowVerticalCompletionMaxGapHeightRatio;
+                SegmentFeatures[] capCandidates = features
+                    .Where(candidate =>
+                        candidate.SegmentIndex != seed.SegmentIndex &&
+                        IsWindowVerticalCapCandidate(candidate.SegmentIndex, tierBBySegment, resultByIndex) &&
+                        IsVerticalWindowRectangleGeometry(candidate, thresholds) &&
+                        IsSameWindowRectanglePlane(seed, candidate, axis, thresholds) &&
+                        HorizontalContainmentRatio(candidate, axis, seedHorizontalMin, seedHorizontalMax) >=
+                            thresholds.WindowVerticalCompletionHorizontalContainmentRatio &&
+                        candidate.MinZ >= seed.MaxZ - thresholds.WindowVerticalCompletionContainmentToleranceM &&
+                        Math.Max(0f, candidate.MinZ - seed.MaxZ) <= maxGap)
+                    .OrderBy(candidate => candidate.MinZ)
+                    .ThenBy(candidate => candidate.SegmentIndex)
+                    .ToArray();
+
+                WindowCapBand? capBand = FindHighestQualifyingWindowCapBand(
+                    capCandidates,
+                    axis,
+                    seedHorizontalMin,
+                    seedHorizontalMax,
+                    thresholds);
+                if (capBand == null)
+                {
+                    continue;
+                }
+
+                hasProvenRectangle = true;
+                float rectangleTop = capBand.Members.Max(member => member.MaxZ);
+                string capIds = string.Join(",", capBand.Members
+                    .Select(member => member.SegmentIndex)
+                    .OrderBy(index => index)
+                    .Select(index => $"segment_{index:D6}"));
+
+                foreach (SegmentFeatures candidate in features.Where(candidate =>
+                             bridgePromotedSegmentIndexes.Contains(candidate.SegmentIndex) &&
+                             IsInWindowRectanglePlaneAndVerticalBand(
+                                 candidate,
+                                 seed,
+                                 axis,
+                                 rectangleTop,
+                                 thresholds)))
+                {
+                    scopedBridgeSegmentIndexes.Add(candidate.SegmentIndex);
+                    if (IsInsideWindowRectangle(
+                        candidate,
+                        seed,
+                        axis,
+                        seedHorizontalMin,
+                        seedHorizontalMax,
+                        rectangleTop,
+                        thresholds))
+                    {
+                        protectedBridgeSegmentIndexes.Add(candidate.SegmentIndex);
+                    }
+                }
+
+                foreach (SegmentFeatures candidate in features)
+                {
+                    if (completedSegmentIndexes.Contains(candidate.SegmentIndex) ||
+                        !resultByIndex.TryGetValue(candidate.SegmentIndex, out SegmentClassification? original) ||
+                        original.Label == SegmentLabel.Window ||
+                        !IsVerticalWindowRectangleGeometry(candidate, thresholds) ||
+                        !IsSameWindowRectanglePlane(seed, candidate, axis, thresholds))
+                    {
+                        continue;
+                    }
+
+                    float containmentRatio = HorizontalContainmentRatio(
+                        candidate,
+                        axis,
+                        seedHorizontalMin,
+                        seedHorizontalMax);
+                    float tolerance = thresholds.WindowVerticalCompletionContainmentToleranceM;
+                    if (containmentRatio < thresholds.WindowVerticalCompletionHorizontalContainmentRatio ||
+                        candidate.MinZ < seed.MinZ - tolerance ||
+                        candidate.MaxZ > rectangleTop + tolerance)
+                    {
+                        continue;
+                    }
+
+                    resultByIndex[candidate.SegmentIndex] = CompleteWindowRectangleClassification(
+                        original,
+                        seed,
+                        capIds,
+                        containmentRatio,
+                        seedHorizontalMin,
+                        seedHorizontalMax,
+                        rectangleTop,
+                        axis);
+                    completedSegmentIndexes.Add(candidate.SegmentIndex);
+                }
+            }
+
+            foreach (int segmentIndex in hasProvenRectangle
+                         ? scopedBridgeSegmentIndexes.Except(protectedBridgeSegmentIndexes)
+                         : Array.Empty<int>())
+            {
+                SegmentClassification preBridge = preBridgeByIndex[segmentIndex];
+                resultByIndex[segmentIndex] = IsWindowBridgePromotion(preBridge)
+                    ? RestoreTierBOutsideWindowRectangle(
+                        preBridge,
+                        tierBBySegment[segmentIndex])
+                    : preBridge;
+            }
+
+            return classifications
+                .Select(classification => resultByIndex[classification.SegmentIndex])
+                .ToArray();
+        }
+
+        private static bool IsInsideWindowRectangle(
+            SegmentFeatures candidate,
+            SegmentFeatures seed,
+            WindowRectangleAxis axis,
+            float horizontalMin,
+            float horizontalMax,
+            float rectangleTop,
+            TierBThresholds thresholds)
+        {
+            float tolerance = thresholds.WindowVerticalCompletionContainmentToleranceM;
+            return IsVerticalWindowRectangleGeometry(candidate, thresholds) &&
+                   IsSameWindowRectanglePlane(seed, candidate, axis, thresholds) &&
+                   HorizontalContainmentRatio(candidate, axis, horizontalMin, horizontalMax) >=
+                       thresholds.WindowVerticalCompletionHorizontalContainmentRatio &&
+                   candidate.MinZ >= seed.MinZ - tolerance &&
+                   candidate.MaxZ <= rectangleTop + tolerance;
+        }
+
+        private static bool IsInWindowRectanglePlaneAndVerticalBand(
+            SegmentFeatures candidate,
+            SegmentFeatures seed,
+            WindowRectangleAxis axis,
+            float rectangleTop,
+            TierBThresholds thresholds)
+        {
+            float tolerance = thresholds.WindowVerticalCompletionContainmentToleranceM;
+            return IsVerticalWindowRectangleGeometry(candidate, thresholds) &&
+                   IsSameWindowRectanglePlane(seed, candidate, axis, thresholds) &&
+                   candidate.MinZ >= seed.MinZ - tolerance &&
+                   candidate.MaxZ <= rectangleTop + tolerance;
+        }
+
+        private static bool IsWindowBridgePromotion(SegmentClassification classification) =>
+            string.Equals(
+                classification.FusionOutcome,
+                "geometry_window_bridge_between_window_segments",
+                StringComparison.Ordinal) ||
+            string.Equals(
+                classification.FusionOutcome,
+                "final_window_bridge_contagion",
+                StringComparison.Ordinal);
+
+        private static SegmentClassification RestoreTierBOutsideWindowRectangle(
+            SegmentClassification bridgeClassification,
+            SegmentClassification tierB) => new()
+        {
+            SegmentIndex = tierB.SegmentIndex,
+            Label = tierB.Label,
+            Confidence = tierB.Confidence,
+            Source = "tier_b",
+            DecisionTier = tierB.DecisionTier,
+            FusionOutcome = "window_bridge_excluded_by_vertical_rectangle",
+            ResidualReason = tierB.ResidualReason,
+            PromotionStatus = tierB.PromotionStatus,
+            MethodIds = tierB.MethodIds,
+            ContextEvidence = tierB.ContextEvidence,
+            LearnedEvidenceStatus = bridgeClassification.LearnedEvidenceStatus,
+            LearnedCoverageRatio = bridgeClassification.LearnedCoverageRatio,
+            LearnedWinningVoteRatio = bridgeClassification.LearnedWinningVoteRatio,
+            LearnedMeanConfidence = bridgeClassification.LearnedMeanConfidence,
+            LearnedWinningRawClassId = bridgeClassification.LearnedWinningRawClassId,
+            LearnedWinningRawClassName = bridgeClassification.LearnedWinningRawClassName,
+            LearnedMappedLabel = bridgeClassification.LearnedMappedLabel,
+            LearnedTopCompetingClasses = bridgeClassification.LearnedTopCompetingClasses,
+            GeometryPlausibilityStatus = tierB.GeometryPlausibilityStatus,
+            FallbackReason = "window bridge promotion lies outside every proven vertical window rectangle",
+            RandLaLabelSpace = bridgeClassification.RandLaLabelSpace,
+            CheckpointArea = bridgeClassification.CheckpointArea,
+            CheckpointSnapshot = bridgeClassification.CheckpointSnapshot,
+            EvidenceSummary =
+                $"window bridge excluded by vertical rectangle; restored_tier_b_label={tierB.Label}; " +
+                $"bridge_outcome={bridgeClassification.FusionOutcome}"
+        };
+
+        private static IReadOnlyList<SegmentFeatures> SelectLargestWindowSeedPerPlaneCluster(
+            IReadOnlyList<SegmentFeatures> anchors,
+            TierBThresholds thresholds)
+        {
+            SegmentFeatures[] eligible = anchors
+                .Where(anchor => IsVerticalWindowRectangleGeometry(anchor, thresholds))
+                .OrderBy(anchor => anchor.SegmentIndex)
+                .ToArray();
+            var visited = new HashSet<int>();
+            var selected = new List<SegmentFeatures>();
+
+            foreach (SegmentFeatures anchor in eligible)
+            {
+                if (!visited.Add(anchor.SegmentIndex))
+                {
+                    continue;
+                }
+
+                var cluster = new List<SegmentFeatures> { anchor };
+                var pending = new Queue<SegmentFeatures>();
+                pending.Enqueue(anchor);
+                while (pending.Count > 0)
+                {
+                    SegmentFeatures current = pending.Dequeue();
+                    foreach (SegmentFeatures candidate in eligible)
+                    {
+                        if (visited.Contains(candidate.SegmentIndex) ||
+                            !WindowAnchorsShareCluster(current, candidate, thresholds))
+                        {
+                            continue;
+                        }
+
+                        visited.Add(candidate.SegmentIndex);
+                        cluster.Add(candidate);
+                        pending.Enqueue(candidate);
+                    }
+                }
+
+                selected.Add(cluster
+                    .OrderByDescending(WindowVerticalCompletionArea)
+                    .ThenBy(candidate => candidate.SegmentIndex)
+                    .First());
+            }
+
+            return selected
+                .OrderByDescending(WindowVerticalCompletionArea)
+                .ThenBy(seed => seed.SegmentIndex)
+                .ToArray();
+        }
+
+        private static WindowCapBand? FindHighestQualifyingWindowCapBand(
+            IReadOnlyList<SegmentFeatures> capCandidates,
+            WindowRectangleAxis axis,
+            float seedHorizontalMin,
+            float seedHorizontalMax,
+            TierBThresholds thresholds)
+        {
+            if (capCandidates.Count == 0)
+            {
+                return null;
+            }
+
+            var bands = new List<WindowCapBand>();
+            foreach (SegmentFeatures candidate in capCandidates)
+            {
+                WindowCapBand? band = bands.FirstOrDefault(existing =>
+                    existing.Members.Any(member =>
+                        RangesOverlap(
+                            member.MinZ,
+                            member.MaxZ,
+                            candidate.MinZ,
+                            candidate.MaxZ,
+                            thresholds.WindowVerticalCompletionContainmentToleranceM)));
+                if (band == null)
+                {
+                    bands.Add(new WindowCapBand(candidate));
+                }
+                else
+                {
+                    band.Members.Add(candidate);
+                }
+            }
+
+            float seedWidth = seedHorizontalMax - seedHorizontalMin;
+            return bands
+                .Select(band => new
+                {
+                    Band = band,
+                    Coverage = HorizontalUnionCoverage(
+                        band.Members,
+                        axis,
+                        seedHorizontalMin,
+                        seedHorizontalMax) / seedWidth,
+                    Top = band.Members.Max(member => member.MaxZ)
+                })
+                .Where(entry => entry.Coverage >= thresholds.WindowVerticalCompletionCapCoverageRatio)
+                .OrderByDescending(entry => entry.Top)
+                .ThenByDescending(entry => entry.Coverage)
+                .Select(entry => entry.Band)
+                .FirstOrDefault();
+        }
+
+        private static bool IsWindowVerticalCapCandidate(
+            int segmentIndex,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            IReadOnlyDictionary<int, SegmentClassification> resultByIndex)
+        {
+            if (resultByIndex.TryGetValue(segmentIndex, out SegmentClassification? final) &&
+                (final.Label == SegmentLabel.Window ||
+                 IsOpeningReviewCandidate(final)))
+            {
+                return true;
+            }
+
+            return tierBBySegment.TryGetValue(segmentIndex, out SegmentClassification? tierB) &&
+                   IsOpeningReviewCandidate(tierB);
+        }
+
+        private static bool IsOpeningReviewCandidate(SegmentClassification classification) =>
+            classification.Label == SegmentLabel.ReviewRequired &&
+            string.Equals(
+                classification.ContextEvidence?.ReviewSubtype,
+                "opening_review",
+                StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsVerticalWindowRectangleGeometry(
+            SegmentFeatures feature,
+            TierBThresholds thresholds)
+        {
+            float thickness = Math.Min(Math.Max(0f, feature.SizeX), Math.Max(0f, feature.SizeY));
+            return Math.Abs(feature.NormalZ) <= thresholds.WindowSecondarySmallFragmentMaxAbsNormalZ &&
+                   thickness <= thresholds.WindowNeighborMaxFrameThicknessM;
+        }
+
+        private static bool WindowAnchorsShareCluster(
+            SegmentFeatures first,
+            SegmentFeatures second,
+            TierBThresholds thresholds)
+        {
+            WindowRectangleAxis axis = InferWindowRectangleAxis(first);
+            if (axis != InferWindowRectangleAxis(second) ||
+                !IsSameWindowRectanglePlane(first, second, axis, thresholds))
+            {
+                return false;
+            }
+
+            (float firstMin, float firstMax) = HorizontalBounds(first, axis);
+            (float secondMin, float secondMax) = HorizontalBounds(second, axis);
+            return RangesOverlap(firstMin, firstMax, secondMin, secondMax, 0f);
+        }
+
+        private static bool IsSameWindowRectanglePlane(
+            SegmentFeatures seed,
+            SegmentFeatures candidate,
+            WindowRectangleAxis axis,
+            TierBThresholds thresholds)
+        {
+            if (axis != InferWindowRectangleAxis(candidate))
+            {
+                return false;
+            }
+
+            (float seedMin, float seedMax) = PlaneBounds(seed, axis);
+            (float candidateMin, float candidateMax) = PlaneBounds(candidate, axis);
+            return AxisGap(seedMin, seedMax, candidateMin, candidateMax) <=
+                   thresholds.WindowNeighborMaxPlaneOffsetM;
+        }
+
+        private static float HorizontalContainmentRatio(
+            SegmentFeatures feature,
+            WindowRectangleAxis axis,
+            float rectangleMin,
+            float rectangleMax)
+        {
+            (float featureMin, float featureMax) = HorizontalBounds(feature, axis);
+            float featureWidth = featureMax - featureMin;
+            if (featureWidth <= 0.001f)
+            {
+                return 0f;
+            }
+
+            float overlap = Math.Max(0f, Math.Min(featureMax, rectangleMax) - Math.Max(featureMin, rectangleMin));
+            return Math.Clamp(overlap / featureWidth, 0f, 1f);
+        }
+
+        private static float HorizontalUnionCoverage(
+            IReadOnlyList<SegmentFeatures> features,
+            WindowRectangleAxis axis,
+            float rectangleMin,
+            float rectangleMax)
+        {
+            var intervals = features
+                .Select(feature => HorizontalBounds(feature, axis))
+                .Select(bounds => (
+                    Min: Math.Max(bounds.Min, rectangleMin),
+                    Max: Math.Min(bounds.Max, rectangleMax)))
+                .Where(interval => interval.Max > interval.Min)
+                .OrderBy(interval => interval.Min)
+                .ToArray();
+            if (intervals.Length == 0)
+            {
+                return 0f;
+            }
+
+            float union = 0f;
+            float currentMin = intervals[0].Min;
+            float currentMax = intervals[0].Max;
+            for (int index = 1; index < intervals.Length; index++)
+            {
+                if (intervals[index].Min <= currentMax)
+                {
+                    currentMax = Math.Max(currentMax, intervals[index].Max);
+                    continue;
+                }
+
+                union += currentMax - currentMin;
+                currentMin = intervals[index].Min;
+                currentMax = intervals[index].Max;
+            }
+
+            return union + currentMax - currentMin;
+        }
+
+        private static SegmentClassification CompleteWindowRectangleClassification(
+            SegmentClassification original,
+            SegmentFeatures seed,
+            string capIds,
+            float containmentRatio,
+            float horizontalMin,
+            float horizontalMax,
+            float rectangleTop,
+            WindowRectangleAxis axis)
+        {
+            IReadOnlyList<string> methodIds = original.MethodIds
+                .Concat(new[] { "classify.window_vertical_rectangle_completion" })
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            string originalOutcome = string.IsNullOrWhiteSpace(original.FusionOutcome)
+                ? "not_evaluated"
+                : original.FusionOutcome;
+
+            return new SegmentClassification
+            {
+                SegmentIndex = original.SegmentIndex,
+                Label = SegmentLabel.Window,
+                Confidence = Math.Max(original.Confidence, 0.62f),
+                Source = "fusion",
+                DecisionTier = original.DecisionTier,
+                FusionOutcome = "window_vertical_rectangle_completion",
+                ResidualReason = original.ResidualReason,
+                PromotionStatus = original.PromotionStatus,
+                MethodIds = methodIds,
+                ContextEvidence = original.ContextEvidence,
+                LearnedEvidenceStatus = original.LearnedEvidenceStatus,
+                LearnedCoverageRatio = original.LearnedCoverageRatio,
+                LearnedWinningVoteRatio = original.LearnedWinningVoteRatio,
+                LearnedMeanConfidence = original.LearnedMeanConfidence,
+                LearnedWinningRawClassId = original.LearnedWinningRawClassId,
+                LearnedWinningRawClassName = original.LearnedWinningRawClassName,
+                LearnedMappedLabel = original.LearnedMappedLabel,
+                LearnedTopCompetingClasses = original.LearnedTopCompetingClasses,
+                GeometryPlausibilityStatus = "plausible_window_vertical_rectangle_member",
+                FallbackReason = original.FallbackReason,
+                RandLaLabelSpace = original.RandLaLabelSpace,
+                CheckpointArea = original.CheckpointArea,
+                CheckpointSnapshot = original.CheckpointSnapshot,
+                EvidenceSummary =
+                    $"window vertical rectangle completion: anchor_id=segment_{seed.SegmentIndex:D6}; " +
+                    $"cap_ids={capIds}; containment_ratio={containmentRatio:F3}; " +
+                    $"original_label={original.Label}; original_outcome={originalOutcome}; " +
+                    $"rectangle_axis={axis}; horizontal=[{horizontalMin:F3},{horizontalMax:F3}]; " +
+                    $"vertical=[{seed.MinZ:F3},{rectangleTop:F3}]"
+            };
+        }
+
+        private static float WindowVerticalCompletionArea(SegmentFeatures feature)
+        {
+            WindowRectangleAxis axis = InferWindowRectangleAxis(feature);
+            (float horizontalMin, float horizontalMax) = HorizontalBounds(feature, axis);
+            return Math.Max(0f, horizontalMax - horizontalMin) *
+                   Math.Max(0f, feature.MaxZ - feature.MinZ);
+        }
+
+        private static WindowRectangleAxis InferWindowRectangleAxis(SegmentFeatures feature) =>
+            feature.SizeX <= feature.SizeY
+                ? WindowRectangleAxis.HorizontalY
+                : WindowRectangleAxis.HorizontalX;
+
+        private static (float Min, float Max) HorizontalBounds(
+            SegmentFeatures feature,
+            WindowRectangleAxis axis) =>
+            axis == WindowRectangleAxis.HorizontalY
+                ? (feature.MinY, feature.MaxY)
+                : (feature.MinX, feature.MaxX);
+
+        private static (float Min, float Max) PlaneBounds(
+            SegmentFeatures feature,
+            WindowRectangleAxis axis) =>
+            axis == WindowRectangleAxis.HorizontalY
+                ? (feature.MinX, feature.MaxX)
+                : (feature.MinY, feature.MaxY);
+
+        private enum WindowRectangleAxis
+        {
+            HorizontalX,
+            HorizontalY
+        }
+
+        private sealed class WindowCapBand
+        {
+            public WindowCapBand(SegmentFeatures member)
+            {
+                Members.Add(member);
+            }
+
+            public List<SegmentFeatures> Members { get; } = new();
         }
 
         private static bool IsNearRandLaWindowEvidence(

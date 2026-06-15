@@ -348,6 +348,15 @@ Integrated model fusion changes window behavior:
 - Wall-like or review fragments near a learned window anchor may be completed
   as `Window` only when deterministic boundary/indentation support exists.
 - Otherwise, nearby uncertain spans become `ReviewRequired`.
+- A separate post-fusion vertical rectangle pass may complete whole segments of
+  any prior label, including accepted clutter, when a strong learned window
+  seed and upper window/review cap band prove a fixed-width corridor. Cap and
+  enclosed segments must be on the same wall plane, at least `80%` horizontally
+  contained by the seed span, vertically oriented, and within the existing
+  window-fragment thickness limit. Caps must lie no more than `50%` of the seed
+  height above it and jointly cover at least `50%` of the seed width. Enclosed
+  segment bounds use a `0.05 m` tolerance; no segment is clipped and the seed
+  width cannot expand.
 
 ## Beam-Like Rules
 
@@ -358,9 +367,16 @@ visible finish-surface recovery.
 
 Beam-like candidate geometry:
 
+- Point count >= `200`.
 - Longest extent >= `1.2 m`.
 - Short and middle extents <= `0.65 m`.
 - Not vertically dominant.
+
+After all geometric/model fusion paths complete, a final invariant removes any
+remaining `Beam` label whose segment point count is below the configured
+threshold. The authoritative label becomes `Clutter` with outcome
+`beam_removed_below_minimum_point_count`, preventing low-support Beam labels
+from appearing in classification and Revit handoff artifacts.
 - Vertical depth <= `0.6 m`.
 - Bottom height at least `1.6 m` above floor.
 - Bottom height ratio >= `0.60` of room height.
@@ -528,6 +544,7 @@ These are the most important current defaults:
 | HVAC cross-section | `<= 0.6 m` |
 | HVAC ceiling distance | `<= 0.75 m` |
 | HVAC wall-clearance downgrade | `<= 0.35 m` |
+| Beam-like point count | `>= 200` |
 | Beam-like length | `>= 1.2 m` |
 | Beam-like cross-section | `<= 0.65 m` |
 | Beam-like depth | `<= 0.6 m` |
