@@ -374,7 +374,6 @@ namespace PointCloudEngine.Classification
                 .Select(candidate => candidate.Feature)
                 .Where(anchor => anchor.SegmentIndex != feature.SegmentIndex)
                 .Where(anchor => BoundingBoxDistance(feature, anchor) <= _thresholds.WindowSecondaryBridgeMaxDistanceM)
-                .Where(anchor => RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, _thresholds.WindowSecondaryBridgeMaxDistanceM))
                 .ToList();
 
             if (anchors.Count < 2)
@@ -382,43 +381,15 @@ namespace PointCloudEngine.Classification
                 return false;
             }
 
-            float centroidX = Safe(feature.CentroidX);
-            float centroidY = Safe(feature.CentroidY);
-            float centroidZ = Safe(feature.CentroidZ);
-
             for (int i = 0; i < anchors.Count - 1; i++)
             {
                 for (int j = i + 1; j < anchors.Count; j++)
                 {
-                    SegmentFeatures a = anchors[i];
-                    SegmentFeatures b = anchors[j];
-
-                    if (!RangesOverlap(a.MinZ, a.MaxZ, b.MinZ, b.MaxZ, _thresholds.WindowSecondaryBridgeMaxDistanceM))
-                    {
-                        continue;
-                    }
-
-                    bool samePlane =
-                        Math.Abs(Safe(a.CentroidZ) - Safe(b.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidZ - Safe(a.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidZ - Safe(b.CentroidZ)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
-                    if (!samePlane)
-                    {
-                        continue;
-                    }
-
-                    bool xBrackets =
-                        centroidX >= Math.Min(Safe(a.CentroidX), Safe(b.CentroidX)) - _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        centroidX <= Math.Max(Safe(a.CentroidX), Safe(b.CentroidX)) + _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidY - Safe(a.CentroidY)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidY - Safe(b.CentroidY)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
-                    bool yBrackets =
-                        centroidY >= Math.Min(Safe(a.CentroidY), Safe(b.CentroidY)) - _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        centroidY <= Math.Max(Safe(a.CentroidY), Safe(b.CentroidY)) + _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidX - Safe(a.CentroidX)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM &&
-                        Math.Abs(centroidX - Safe(b.CentroidX)) <= _thresholds.WindowSecondaryBridgeMaxDistanceM;
-
-                    if (xBrackets || yBrackets)
+                    if (IsCoplanarWindowBridge(
+                        feature,
+                        anchors[i],
+                        anchors[j],
+                        _thresholds.WindowSecondaryBridgeMaxDistanceM))
                     {
                         return true;
                     }
@@ -427,6 +398,59 @@ namespace PointCloudEngine.Classification
 
             return false;
         }
+
+        private static bool IsCoplanarWindowBridge(
+            SegmentFeatures feature,
+            SegmentFeatures a,
+            SegmentFeatures b,
+            float tolerance)
+        {
+            bool planeNormalX =
+                Safe(feature.SizeX) <= Safe(feature.SizeY) &&
+                Safe(a.SizeX) <= Safe(a.SizeY) &&
+                Safe(b.SizeX) <= Safe(b.SizeY);
+
+            float featurePlane = planeNormalX ? Safe(feature.CentroidX) : Safe(feature.CentroidY);
+            float aPlane = planeNormalX ? Safe(a.CentroidX) : Safe(a.CentroidY);
+            float bPlane = planeNormalX ? Safe(b.CentroidX) : Safe(b.CentroidY);
+            bool coplanar =
+                Math.Abs(featurePlane - aPlane) <= tolerance &&
+                Math.Abs(featurePlane - bPlane) <= tolerance &&
+                Math.Abs(aPlane - bPlane) <= tolerance;
+            if (!coplanar)
+            {
+                return false;
+            }
+
+            float featureSpan = planeNormalX ? Safe(feature.CentroidY) : Safe(feature.CentroidX);
+            float aSpan = planeNormalX ? Safe(a.CentroidY) : Safe(a.CentroidX);
+            float bSpan = planeNormalX ? Safe(b.CentroidY) : Safe(b.CentroidX);
+            bool betweenInPlane =
+                IsBetween(featureSpan, aSpan, bSpan, tolerance) &&
+                IsBetween(Safe(feature.CentroidZ), Safe(a.CentroidZ), Safe(b.CentroidZ), tolerance);
+            bool verticallyBracketed =
+                IsBetween(Safe(feature.CentroidZ), Safe(a.CentroidZ), Safe(b.CentroidZ), tolerance) &&
+                RangesOverlap(
+                    planeNormalX ? feature.MinY : feature.MinX,
+                    planeNormalX ? feature.MaxY : feature.MaxX,
+                    Math.Min(planeNormalX ? a.MinY : a.MinX, planeNormalX ? b.MinY : b.MinX),
+                    Math.Max(planeNormalX ? a.MaxY : a.MaxX, planeNormalX ? b.MaxY : b.MaxX),
+                    tolerance);
+            bool horizontallyBracketed =
+                IsBetween(featureSpan, aSpan, bSpan, tolerance) &&
+                RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    Math.Min(a.MinZ, b.MinZ),
+                    Math.Max(a.MaxZ, b.MaxZ),
+                    tolerance);
+
+            return betweenInPlane || verticallyBracketed || horizontallyBracketed;
+        }
+
+        private static bool IsBetween(float value, float a, float b, float tolerance) =>
+            value >= Math.Min(a, b) - tolerance &&
+            value <= Math.Max(a, b) + tolerance;
 
         private bool IsSmallWindowAdjacentFragment(
             SegmentFeatures feature,
@@ -3276,7 +3300,7 @@ namespace PointCloudEngine.Classification
         public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
         public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
-        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 120;
+        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 500;
         public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.30f;
 
         public TierBThresholds Validate()
@@ -3690,8 +3714,8 @@ namespace PointCloudEngine.Classification
         public int WindowSecondarySmallFragmentMaxPointCount { get; set; } = 200;
         public float WindowSecondarySmallFragmentMaxDistanceM { get; set; } = 0.15f;
         public float WindowSecondarySmallFragmentMaxAbsNormalZ { get; set; } = 0.45f;
-        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 120;
-        public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.18f;
+        public int WindowSecondaryBridgeMaxPointCount { get; set; } = 500;
+        public float WindowSecondaryBridgeMaxDistanceM { get; set; } = 0.30f;
     }
 
     public sealed class HvacCandidateRuleConfig

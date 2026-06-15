@@ -220,6 +220,103 @@ namespace PointCloudEngine.Pipeline.Stages
             return results;
         }
 
+        private static IReadOnlyList<SegmentClassification> PromoteFinalWindowBridges(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyList<SegmentClassification> classifications,
+            TierBThresholds thresholds)
+        {
+            var featureBySegment = features.ToDictionary(feature => feature.SegmentIndex);
+            var windowAnchors = classifications
+                .Where(classification => classification.Label == SegmentLabel.Window)
+                .Select(classification => featureBySegment.TryGetValue(
+                    classification.SegmentIndex,
+                    out SegmentFeatures? feature)
+                    ? feature
+                    : null)
+                .Where(feature => feature != null)
+                .Select(feature => feature!)
+                .ToArray();
+
+            if (windowAnchors.Length < 2)
+            {
+                return classifications;
+            }
+
+            return classifications
+                .Select(classification =>
+                {
+                    if (classification.Label == SegmentLabel.Window ||
+                        !featureBySegment.TryGetValue(classification.SegmentIndex, out SegmentFeatures? feature) ||
+                        feature.PointCount > thresholds.WindowSecondaryBridgeMaxPointCount ||
+                        Math.Abs(feature.NormalZ) > thresholds.WindowSecondarySmallFragmentMaxAbsNormalZ)
+                    {
+                        return classification;
+                    }
+
+                    var nearbyAnchors = windowAnchors
+                        .Where(anchor =>
+                            anchor.SegmentIndex != feature.SegmentIndex &&
+                            BoundingBoxDistance(feature, anchor) <= thresholds.WindowSecondaryBridgeMaxDistanceM)
+                        .ToArray();
+                    if (nearbyAnchors.Length < 2)
+                    {
+                        return classification;
+                    }
+
+                    for (int i = 0; i < nearbyAnchors.Length - 1; i++)
+                    {
+                        for (int j = i + 1; j < nearbyAnchors.Length; j++)
+                        {
+                            if (!IsCoplanarWindowBridge(
+                                feature,
+                                nearbyAnchors[i],
+                                nearbyAnchors[j],
+                                thresholds.WindowSecondaryBridgeMaxDistanceM))
+                            {
+                                continue;
+                            }
+
+                            return WithFinalWindowBridgePromotion(classification);
+                        }
+                    }
+
+                    return classification;
+                })
+                .ToArray();
+        }
+
+        private static SegmentClassification WithFinalWindowBridgePromotion(
+            SegmentClassification classification) => new()
+        {
+            SegmentIndex = classification.SegmentIndex,
+            Label = SegmentLabel.Window,
+            Confidence = Math.Max(classification.Confidence, 0.61f),
+            Source = "fusion",
+            DecisionTier = classification.DecisionTier,
+            FusionOutcome = "final_window_bridge_contagion",
+            ResidualReason = classification.ResidualReason,
+            PromotionStatus = classification.PromotionStatus,
+            MethodIds = classification.MethodIds
+                .Concat(["classify.final_window_bridge_contagion"])
+                .Distinct(StringComparer.Ordinal)
+                .ToArray(),
+            ContextEvidence = classification.ContextEvidence,
+            LearnedEvidenceStatus = classification.LearnedEvidenceStatus,
+            LearnedCoverageRatio = classification.LearnedCoverageRatio,
+            LearnedWinningVoteRatio = classification.LearnedWinningVoteRatio,
+            LearnedMeanConfidence = classification.LearnedMeanConfidence,
+            LearnedWinningRawClassId = classification.LearnedWinningRawClassId,
+            LearnedWinningRawClassName = classification.LearnedWinningRawClassName,
+            LearnedMappedLabel = classification.LearnedMappedLabel,
+            LearnedTopCompetingClasses = classification.LearnedTopCompetingClasses,
+            GeometryPlausibilityStatus = "plausible_final_window_bridge",
+            FallbackReason = "small coplanar segment sandwiched between two final window segments",
+            RandLaLabelSpace = classification.RandLaLabelSpace,
+            CheckpointArea = classification.CheckpointArea,
+            CheckpointSnapshot = classification.CheckpointSnapshot,
+            EvidenceSummary = "final window bridge contagion: small coplanar segment lies between two final window segments"
+        };
+
         private static IReadOnlyList<SegmentClassification> BuildFinalClassifications(
             PipelineContext context,
             IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
@@ -620,7 +717,10 @@ namespace PointCloudEngine.Pipeline.Stages
                 });
             }
 
-            return results;
+            return PromoteFinalWindowBridges(
+                context.SegmentFeatures,
+                results,
+                thresholds);
         }
 
         private static bool IsWallLikeGeometry(SegmentLabel label) =>
@@ -895,8 +995,7 @@ namespace PointCloudEngine.Pipeline.Stages
             foreach (SegmentFeatures anchor in randLaWindowEvidenceAnchors)
             {
                 if (anchor.SegmentIndex != feature.SegmentIndex &&
-                    BoundingBoxDistance(feature, anchor) <= maxGap &&
-                    RangesOverlap(feature.MinZ, feature.MaxZ, anchor.MinZ, anchor.MaxZ, maxGap))
+                    BoundingBoxDistance(feature, anchor) <= maxGap)
                 {
                     anchors.Add(anchor);
                 }
@@ -914,8 +1013,7 @@ namespace PointCloudEngine.Pipeline.Stages
                     continue;
                 }
 
-                if (BoundingBoxDistance(feature, anchorFeature) <= maxGap &&
-                    RangesOverlap(feature.MinZ, feature.MaxZ, anchorFeature.MinZ, anchorFeature.MaxZ, maxGap))
+                if (BoundingBoxDistance(feature, anchorFeature) <= maxGap)
                 {
                     anchors.Add(anchorFeature);
                 }
@@ -930,33 +1028,11 @@ namespace PointCloudEngine.Pipeline.Stages
                 return false;
             }
 
-            float centroidX = feature.CentroidX;
-            float centroidY = feature.CentroidY;
-            float centroidZ = feature.CentroidZ;
-
             for (int i = 0; i < anchors.Count - 1; i++)
             {
                 for (int j = i + 1; j < anchors.Count; j++)
                 {
-                    SegmentFeatures a = anchors[i];
-                    SegmentFeatures b = anchors[j];
-
-                    bool samePlane =
-                        Math.Abs(a.CentroidZ - b.CentroidZ) <= maxGap &&
-                        Math.Abs(centroidZ - a.CentroidZ) <= maxGap &&
-                        Math.Abs(centroidZ - b.CentroidZ) <= maxGap;
-                    bool betweenX =
-                        centroidX >= Math.Min(a.CentroidX, b.CentroidX) - maxGap &&
-                        centroidX <= Math.Max(a.CentroidX, b.CentroidX) + maxGap &&
-                        Math.Abs(centroidY - a.CentroidY) <= maxGap &&
-                        Math.Abs(centroidY - b.CentroidY) <= maxGap;
-                    bool betweenY =
-                        centroidY >= Math.Min(a.CentroidY, b.CentroidY) - maxGap &&
-                        centroidY <= Math.Max(a.CentroidY, b.CentroidY) + maxGap &&
-                        Math.Abs(centroidX - a.CentroidX) <= maxGap &&
-                        Math.Abs(centroidX - b.CentroidX) <= maxGap;
-
-                    if (!samePlane || (!betweenX && !betweenY))
+                    if (!IsCoplanarWindowBridge(feature, anchors[i], anchors[j], maxGap))
                     {
                         continue;
                     }
@@ -980,6 +1056,54 @@ namespace PointCloudEngine.Pipeline.Stages
 
             return false;
         }
+
+        private static bool IsCoplanarWindowBridge(
+            SegmentFeatures feature,
+            SegmentFeatures a,
+            SegmentFeatures b,
+            float tolerance)
+        {
+            bool planeNormalX =
+                feature.SizeX <= feature.SizeY &&
+                a.SizeX <= a.SizeY &&
+                b.SizeX <= b.SizeY;
+
+            float featurePlane = planeNormalX ? feature.CentroidX : feature.CentroidY;
+            float aPlane = planeNormalX ? a.CentroidX : a.CentroidY;
+            float bPlane = planeNormalX ? b.CentroidX : b.CentroidY;
+            if (Math.Abs(featurePlane - aPlane) > tolerance ||
+                Math.Abs(featurePlane - bPlane) > tolerance ||
+                Math.Abs(aPlane - bPlane) > tolerance)
+            {
+                return false;
+            }
+
+            float featureSpan = planeNormalX ? feature.CentroidY : feature.CentroidX;
+            float aSpan = planeNormalX ? a.CentroidY : a.CentroidX;
+            float bSpan = planeNormalX ? b.CentroidY : b.CentroidX;
+            bool verticallyBracketed =
+                IsBetween(feature.CentroidZ, a.CentroidZ, b.CentroidZ, tolerance) &&
+                RangesOverlap(
+                    planeNormalX ? feature.MinY : feature.MinX,
+                    planeNormalX ? feature.MaxY : feature.MaxX,
+                    Math.Min(planeNormalX ? a.MinY : a.MinX, planeNormalX ? b.MinY : b.MinX),
+                    Math.Max(planeNormalX ? a.MaxY : a.MaxX, planeNormalX ? b.MaxY : b.MaxX),
+                    tolerance);
+            bool horizontallyBracketed =
+                IsBetween(featureSpan, aSpan, bSpan, tolerance) &&
+                RangesOverlap(
+                    feature.MinZ,
+                    feature.MaxZ,
+                    Math.Min(a.MinZ, b.MinZ),
+                    Math.Max(a.MaxZ, b.MaxZ),
+                    tolerance);
+
+            return verticallyBracketed || horizontallyBracketed;
+        }
+
+        private static bool IsBetween(float value, float a, float b, float tolerance) =>
+            value >= Math.Min(a, b) - tolerance &&
+            value <= Math.Max(a, b) + tolerance;
 
         private static bool TryFindWindowAnchorCompletionSupport(
             SegmentFeatures feature,

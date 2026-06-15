@@ -172,6 +172,8 @@ classification:
     window_secondary_small_fragment_max_point_count: 200
     window_secondary_small_fragment_max_distance_m: 0.15
     window_secondary_small_fragment_max_abs_normal_z: 0.45
+    window_secondary_bridge_max_point_count: 500
+    window_secondary_bridge_max_distance_m: 0.30
   visual_review_subtypes:
     beam_like_review: [255, 140, 0]
     opening_review: [255, 190, 40]

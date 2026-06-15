@@ -683,11 +683,13 @@ uses review fallback instead of quiet Tier-B fallback:
 `geometry_plausibility_status = occluded_window_boundary_insufficient`, and
 `fallback_reason = occluded_window_span_uncertain`.
 Small coplanar bridge fragments between two nearby window segments now have an
-explicit Tier-B promotion path as well: if a segment stays below the configured
-bridge point-count threshold, remains close to two window anchors, and lies on
-the same coplanar window band between them, the classifier may promote it to
-`Window` during window-instance normalization. The active defaults are
-`WindowSecondaryBridgeMaxPointCount = 120` and
+explicit Tier-B and final-fusion promotion path: if a segment stays below the
+configured bridge point-count threshold, remains close to two window anchors,
+and lies on the same vertical plane between them, the classifier promotes it to
+`Window`. The final pass runs after learned-label fusion, so an accepted RandLA
+`Wall` or `Clutter` label can be overridden only when two final window segments
+geometrically sandwich the small segment. The active defaults are
+`WindowSecondaryBridgeMaxPointCount = 500` and
 `WindowSecondaryBridgeMaxDistanceM = 0.30 m`.
 Final segment records now keep:
 

@@ -230,9 +230,9 @@ public sealed class SegmentClassificationStageFusionTests
     [Fact]
     public void BuildFinalClassifications_PromotesSmallBridgeFragmentBetweenTwoWindowSegments()
     {
-        SegmentFeatures leftWindow = WindowFeature(0, 0.0f);
-        SegmentFeatures bridgeFragment = BridgeWindowFeature(1, 0.30f);
-        SegmentFeatures rightWindow = WindowFeature(2, 0.62f);
+        SegmentFeatures leftWindow = SideBySideWindowFeature(0, yOffset: 0.0f);
+        SegmentFeatures bridgeFragment = SideBySideWindowFeature(1, yOffset: 0.90f, pointCount: 90);
+        SegmentFeatures rightWindow = SideBySideWindowFeature(2, yOffset: 1.20f);
 
         var context = Context(leftWindow, bridgeFragment, rightWindow);
         Dictionary<int, SegmentClassification> tierB = TierBClassifications(
@@ -258,6 +258,75 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.Equal("fusion", results[1].Source);
         Assert.Equal("geometry_window_bridge_between_window_segments", results[1].FusionOutcome);
         Assert.Equal("plausible_window_bridge", results[1].GeometryPlausibilityStatus);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_PromotesVerticalBridgeBetweenUpperAndLowerWindows()
+    {
+        SegmentFeatures lowerWindow = VerticalStackWindowFeature(0, minZ: 0.80f, maxZ: 1.55f);
+        SegmentFeatures bridgeFragment = VerticalStackWindowFeature(1, minZ: 1.58f, maxZ: 1.72f, pointCount: 90);
+        SegmentFeatures upperWindow = VerticalStackWindowFeature(2, minZ: 1.75f, maxZ: 2.20f);
+
+        var context = Context(lowerWindow, bridgeFragment, upperWindow);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(lowerWindow, SegmentLabel.Window),
+            Classification(bridgeFragment, SegmentLabel.Wall),
+            Classification(upperWindow, SegmentLabel.Window));
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            UnavailableVote(1),
+            AcceptedWindowVote(2)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(pointCount: 3),
+            votes);
+
+        Assert.Equal(SegmentLabel.Window, results[1].Label);
+        Assert.Equal("geometry_window_bridge_between_window_segments", results[1].FusionOutcome);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_FinalWindowBridgeOverridesAcceptedWallAndClutter()
+    {
+        SegmentFeatures lowerWindow = VerticalStackWindowFeature(0, minZ: 0.80f, maxZ: 1.55f);
+        SegmentFeatures wallStrip = VerticalStackWindowFeature(1, minZ: 1.56f, maxZ: 1.66f, pointCount: 88);
+        SegmentFeatures clutterStrip = VerticalStackWindowFeature(2, minZ: 1.67f, maxZ: 1.78f, pointCount: 430);
+        SegmentFeatures upperWindow = VerticalStackWindowFeature(3, minZ: 1.79f, maxZ: 2.20f);
+
+        var context = Context(lowerWindow, wallStrip, clutterStrip, upperWindow);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(lowerWindow, SegmentLabel.Window),
+            Classification(wallStrip, SegmentLabel.Wall),
+            Classification(clutterStrip, SegmentLabel.Clutter),
+            Classification(upperWindow, SegmentLabel.Window));
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            AcceptedVote(1, SegmentLabel.Wall, rawClassId: 2, rawClassName: "wall"),
+            AcceptedVote(2, SegmentLabel.Clutter, rawClassId: 12, rawClassName: "clutter"),
+            AcceptedWindowVote(3)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(pointCount: 4),
+            votes);
+
+        Assert.Equal(SegmentLabel.Window, results[1].Label);
+        Assert.Contains(
+            results[1].FusionOutcome,
+            new[] { "geometry_window_bridge_between_window_segments", "final_window_bridge_contagion" });
+        Assert.Equal(SegmentLabel.Window, results[2].Label);
+        Assert.Contains(
+            results[2].FusionOutcome,
+            new[] { "geometry_window_bridge_between_window_segments", "final_window_bridge_contagion" });
     }
 
     [Fact]
@@ -895,7 +964,10 @@ public sealed class SegmentClassificationStageFusionTests
         MaxZ = 1.7f,
         SizeX = 0.05f,
         SizeY = 0.8f,
-        SizeZ = 0.9f
+        SizeZ = 0.9f,
+        CentroidX = xOffset + 0.025f,
+        CentroidY = 0.4f,
+        CentroidZ = 1.25f
     };
 
     private static SegmentFeatures DoorImplausibleWindowFeature(int segmentIndex, float xOffset) => new()
@@ -1091,22 +1163,54 @@ public sealed class SegmentClassificationStageFusionTests
         SizeZ = 0.08f
     };
 
-    private static SegmentFeatures BridgeWindowFeature(int segmentIndex, float xOffset) => new()
+    private static SegmentFeatures SideBySideWindowFeature(
+        int segmentIndex,
+        float yOffset,
+        int pointCount = 160) => new()
     {
         SegmentIndex = segmentIndex,
-        PointCount = 90,
+        PointCount = pointCount,
         Planarity = 0.72f,
         Verticality = 0.78f,
         NormalZ = 0.03f,
-        AreaM2 = 0.16f,
-        MinX = xOffset,
-        MaxX = xOffset + 0.05f,
-        MinY = 0.05f,
-        MaxY = 0.75f,
+        AreaM2 = 0.72f,
+        MinX = 0.0f,
+        MaxX = 0.05f,
+        MinY = yOffset,
+        MaxY = yOffset + 0.85f,
         MinZ = 0.82f,
         MaxZ = 1.68f,
         SizeX = 0.05f,
-        SizeY = 0.70f,
-        SizeZ = 0.86f
+        SizeY = 0.85f,
+        SizeZ = 0.86f,
+        CentroidX = 0.025f,
+        CentroidY = yOffset + 0.425f,
+        CentroidZ = 1.25f
+    };
+
+    private static SegmentFeatures VerticalStackWindowFeature(
+        int segmentIndex,
+        float minZ,
+        float maxZ,
+        int pointCount = 160) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = pointCount,
+        Planarity = 0.76f,
+        Verticality = 0.82f,
+        NormalZ = 0.02f,
+        AreaM2 = 0.85f * (maxZ - minZ),
+        MinX = 0.0f,
+        MaxX = 0.05f,
+        MinY = 0.0f,
+        MaxY = 0.85f,
+        MinZ = minZ,
+        MaxZ = maxZ,
+        SizeX = 0.05f,
+        SizeY = 0.85f,
+        SizeZ = maxZ - minZ,
+        CentroidX = 0.025f,
+        CentroidY = 0.425f,
+        CentroidZ = (minZ + maxZ) * 0.5f
     };
 }
