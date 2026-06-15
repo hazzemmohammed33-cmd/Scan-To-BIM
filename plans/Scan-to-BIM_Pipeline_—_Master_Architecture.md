@@ -376,11 +376,15 @@ or structural-framing `FamilyInstance` elements. Columns prefer the
 architectural `M_Rectangular Column` family in `OST_Columns`; structural-column
 families are fallback content. Beam vertical geometry follows a deterministic
 soffit-to-ceiling rule: the lowest observed beam elevation is the soffit, the
-dominant ceiling elevation is the section top, and the native beam location
-line is placed halfway between them. This applies both to thin horizontal
-soffit evidence and to beam segments that already include a vertical face, so
-all accepted beams terminate at the ceiling base. The observed width and
-soffit remain audit evidence, while the ceiling-connected depth is rounded to
+dominant ceiling elevation is the section top, and the physical section center
+is halfway between them. Revit structural-framing families use an offset
+placement/reference line, so the exported line is raised from the physical
+section center by half the rounded depth (`z += depth / 2`) and lands at the
+ceiling elevation. This keeps the modeled beam bottom on the detected soffit
+instead of placing the family reference line there. This applies both to thin
+horizontal soffit evidence and to beam segments that already include a vertical
+face, so all accepted beams terminate at the ceiling base. The observed width
+and soffit remain audit evidence, while the ceiling-connected depth is rounded to
 `0.05 m` for family matching. The rounded section top remains anchored to the
 ceiling base, so rounding may adjust the modeled soffit by at most `0.025 m`.
 A beam whose soffit is at or above the ceiling, or whose width/depth rounds to

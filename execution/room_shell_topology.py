@@ -892,7 +892,8 @@ def _build_structural_actions(
                 )
             )
             continue
-        z = ceiling_elevation - rounded[1] / 2.0
+        section_center_z = ceiling_elevation - rounded[1] / 2.0
+        z = section_center_z + rounded[1] / 2.0
         centerline = (
             [[bounds.minimum[0], bounds.center[1], z],
              [bounds.maximum[0], bounds.center[1], z]]

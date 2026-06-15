@@ -553,7 +553,7 @@ def test_thin_beam_extends_from_detected_soffit_to_ceiling():
     ]
     assert beam["parameters"]["geometry_for_revit"]["section_depth_inferred"]
     assert beam["parameters"]["geometry_for_revit"]["elevation_m"] == (
-        pytest.approx(2.7019165)
+        pytest.approx(3.1519165)
     )
     assert beam["parameters"]["geometry_for_revit"][
         "observed_soffit_elevation_m"
@@ -583,7 +583,7 @@ def test_beam_with_vertical_face_still_uses_soffit_to_ceiling_depth():
     geometry = actions[0]["parameters"]["geometry_for_revit"]
     assert geometry["estimated_section_m"] == pytest.approx([0.4, 0.45])
     assert geometry["rounded_section_m"] == pytest.approx([0.4, 0.45])
-    assert geometry["elevation_m"] == pytest.approx(2.925)
+    assert geometry["elevation_m"] == pytest.approx(3.15)
 
 
 def test_beam_soffit_at_or_above_ceiling_is_review_only():
@@ -900,8 +900,8 @@ def test_relationship_cleanup_extends_beam_to_perpendicular_outer_faces():
     )
     geometry = beam["parameters"]["geometry_for_revit"]
 
-    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 2.875])
-    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 2.875])
+    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 3.00])
+    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 3.00])
     assert geometry["length_m"] == pytest.approx(5.20)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (
         "beam_centerline_to_two_outer_faces"
@@ -989,10 +989,10 @@ def test_relationship_cleanup_fixes_office_1_column_and_beam_shape():
         "generated_type_name"
     ] == "ScanToBIM_Column_500x300mm"
     assert beam_geometry["centerline"][0] == pytest.approx(
-        [-15.608, 33.650999999999996, 2.7019165]
+        [-15.608, 33.650999999999996, 3.1519165]
     )
     assert beam_geometry["centerline"][1] == pytest.approx(
-        [-15.608, 36.745200000000004, 2.7019165]
+        [-15.608, 36.745200000000004, 3.1519165]
     )
     assert beam_geometry["length_m"] == pytest.approx(3.094200000000007)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (
