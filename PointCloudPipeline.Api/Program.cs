@@ -49,10 +49,13 @@ builder.Services.AddCors(options =>
                     string.Equals(parsedOrigin.Host, "localhost", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(parsedOrigin.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase);
 
+                bool isAllowedDevPort =
+                    parsedOrigin.Port == 4175 ||
+                    (parsedOrigin.Port >= 5173 && parsedOrigin.Port <= 5199);
+
                 return string.Equals(parsedOrigin.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
                        isLoopbackHost &&
-                       parsedOrigin.Port >= 5173 &&
-                       parsedOrigin.Port <= 5199;
+                       isAllowedDevPort;
             })
             .AllowAnyHeader()
             .AllowAnyMethod()

@@ -34,6 +34,7 @@
   <ItemGroup>
     <None Include="ScanToBIMStudio.addin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="StudioHostSettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Ribbon\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="BuildStudioUi" BeforeTargets="BeforeBuild" Condition="'$(BuildStudioUi)' == 'true'">

@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = "D:\ITI\PCO project\PointCloudPipeline"
+$root = Split-Path -Parent $PSScriptRoot
 $venvPythonPath = Join-Path $root ".venv\Scripts\python.exe"
 
 function Get-ListeningProcess {

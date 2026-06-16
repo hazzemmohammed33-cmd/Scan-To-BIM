@@ -3,14 +3,19 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Autodesk.Revit.UI;
 using Microsoft.Web.WebView2.Core;
 using ScanToBIMStudio.Bridge;
+using ScanToBIMStudio.Ribbon;
 using ScanToBIMStudio.Services;
 
 namespace ScanToBIMStudio.Views
@@ -19,6 +24,7 @@ namespace ScanToBIMStudio.Views
     {
         private const int WebViewInitTimeoutSeconds = 20;
         private const int WaitForVisibleTimeoutMs = 3000;
+        private const int WmGetMinMaxInfo = 0x0024;
 
         private readonly StudioHostSettings _settings;
         private readonly StudioUiLocator _locator;
@@ -36,6 +42,8 @@ namespace ScanToBIMStudio.Views
         private bool _startupReloadAttempted;
         private bool _startupFinalized;
         private UiSourceResolution? _uiSourceResolution;
+        private string _pendingThemeName = "light";
+        private HwndSource? _hwndSource;
 
         public ScanToBimStudioWindow()
             : this(StudioHostSettings.Load())
@@ -58,7 +66,10 @@ namespace ScanToBIMStudio.Views
             _hostMessageRouter = hostMessageRouter;
             _drawHandler = drawHandler;
             InitializeComponent();
+            ApplyTitleBarTheme(_pendingThemeName);
             Loaded += OnLoaded;
+            SourceInitialized += OnSourceInitialized;
+            StateChanged += OnWindowStateChanged;
             if (_drawHandler != null)
             {
                 _drawHandler.NotificationReady += OnDrawNotificationReady;
@@ -71,8 +82,18 @@ namespace ScanToBIMStudio.Views
                     _drawHandler.NotificationReady -= OnDrawNotificationReady;
                 }
 
+                SourceInitialized -= OnSourceInitialized;
+                StateChanged -= OnWindowStateChanged;
+                if (_hwndSource != null)
+                {
+                    _hwndSource.RemoveHook(WndProc);
+                    _hwndSource = null;
+                }
+
                 _serviceSupervisor.StopOwnedProcesses();
             };
+
+            UpdateMaximizeGlyph();
         }
 
         void IStudioWindow.Show() => Show();
@@ -80,6 +101,135 @@ namespace ScanToBIMStudio.Views
         void IStudioWindow.Activate() => Activate();
 
         void IStudioWindow.Close() => Close();
+
+        public void NotifyThemeChanged(string themeName)
+        {
+            _pendingThemeName = string.Equals(themeName, "dark", StringComparison.OrdinalIgnoreCase)
+                ? "dark"
+                : "light";
+
+            ApplyTitleBarTheme(_pendingThemeName);
+
+            if (StudioWebView.CoreWebView2 != null && _startupFinalized)
+            {
+                _ = Dispatcher.InvokeAsync(() => PostThemeNotificationAsync(_pendingThemeName), DispatcherPriority.Background);
+            }
+        }
+
+        private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                ToggleWindowState();
+                return;
+            }
+
+            try
+            {
+                DragMove();
+            }
+            catch (InvalidOperationException)
+            {
+                // Ignore drag failures caused by rapid click timing.
+            }
+        }
+
+        private void MinimizeWindow_Click(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        private void ToggleMaximizeWindow_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleWindowState();
+        }
+
+        private void CloseWindow_Click(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        private void ToggleWindowState()
+        {
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+        }
+
+        private void OnWindowStateChanged(object? sender, EventArgs e)
+        {
+            UpdateMaximizeGlyph();
+            UpdateWindowFrameForState();
+        }
+
+        private void UpdateMaximizeGlyph()
+        {
+            if (MaximizeGlyph == null)
+            {
+                return;
+            }
+
+            MaximizeGlyph.Text = WindowState == WindowState.Maximized
+                ? "\uE923"
+                : "\uE922";
+        }
+
+        private void OnSourceInitialized(object? sender, EventArgs e)
+        {
+            SourceInitialized -= OnSourceInitialized;
+            _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
+            _hwndSource?.AddHook(WndProc);
+            UpdateWindowFrameForState();
+        }
+
+        private void UpdateWindowFrameForState()
+        {
+            if (WindowFrameBorder == null)
+            {
+                return;
+            }
+
+            bool isMaximized = WindowState == WindowState.Maximized;
+            WindowFrameBorder.Margin = isMaximized ? new Thickness(8) : new Thickness(0);
+            WindowFrameBorder.BorderThickness = isMaximized ? new Thickness(1) : new Thickness(2);
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WmGetMinMaxInfo)
+            {
+                UpdateMinMaxInfo(hwnd, lParam);
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private static void UpdateMinMaxInfo(IntPtr hwnd, IntPtr lParam)
+        {
+            IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor == IntPtr.Zero)
+            {
+                return;
+            }
+
+            var monitorInfo = new MonitorInfo();
+            monitorInfo.Size = Marshal.SizeOf(typeof(MonitorInfo));
+            if (!GetMonitorInfo(monitor, ref monitorInfo))
+            {
+                return;
+            }
+
+            MinMaxInfo minMaxInfo = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+            Rect workArea = monitorInfo.WorkArea;
+            Rect monitorArea = monitorInfo.MonitorArea;
+
+            minMaxInfo.MaxPosition.X = workArea.Left - monitorArea.Left;
+            minMaxInfo.MaxPosition.Y = workArea.Top - monitorArea.Top;
+            minMaxInfo.MaxSize.X = workArea.Right - workArea.Left;
+            minMaxInfo.MaxSize.Y = workArea.Bottom - workArea.Top;
+
+            Marshal.StructureToPtr(minMaxInfo, lParam, true);
+        }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
@@ -146,6 +296,8 @@ namespace ScanToBIMStudio.Views
                 await SetStartupStageAsync("Checking WebView2 runtime...");
                 _webViewRuntimeVersion = CheckWebViewRuntime();
                 TraceStartup("WebView2 runtime version: " + _webViewRuntimeVersion);
+                _pendingThemeName = UIThemeManager.CurrentTheme == UITheme.Dark ? "dark" : "light";
+                ApplyTitleBarTheme(_pendingThemeName);
 
                 await SetStartupStageAsync("Creating CoreWebView2Environment...");
                 TraceStartup("Create CoreWebView2Environment start");
@@ -203,7 +355,7 @@ namespace ScanToBIMStudio.Views
         private async Task SetStartupStageAsync(string stage)
         {
             _currentStartupStage = stage;
-            StatusText.Text = "Starting Scan-to-BIM Studio...";
+            StatusText.Text = "Starting Scan-To-BIM Studio...";
             StartupStageText.Text = stage;
             UserDataFolderText.Text = string.IsNullOrWhiteSpace(_webViewUserDataFolder)
                 ? string.Empty
@@ -341,6 +493,7 @@ namespace ScanToBIMStudio.Views
                 TraceStartup("Hiding recovery panel and publishing service state.");
                 await SetStartupStageAsync("Loaded");
                 RecoveryPanel.Visibility = Visibility.Collapsed;
+                await PostThemeNotificationAsync(_pendingThemeName);
                 await PublishServiceStateAsync();
             }
         }
@@ -494,7 +647,7 @@ namespace ScanToBIMStudio.Views
             }
         }
 
-private async Task PublishServiceStateAsync()
+        private async Task PublishServiceStateAsync()
         {
             try
             {
@@ -552,6 +705,64 @@ private async Task PublishServiceStateAsync()
             }
 
             return Environment.CurrentDirectory;
+        }
+
+        private async Task PostThemeNotificationAsync(string theme)
+        {
+            if (StudioWebView.CoreWebView2 == null)
+            {
+                return;
+            }
+
+            var notification = new
+            {
+                schema_version = "1.0",
+                type = "theme_changed",
+                payload = new
+                {
+                    theme
+                }
+            };
+            string json = JsonSerializer.Serialize(notification);
+            string script =
+                "window.dispatchEvent(new CustomEvent('scanToBimHostNotification', { detail: " +
+                json +
+                " }));";
+            await StudioWebView.CoreWebView2.ExecuteScriptAsync(script);
+        }
+
+        private void ApplyTitleBarTheme(string themeName)
+        {
+            bool isDark = string.Equals(themeName, "dark", StringComparison.OrdinalIgnoreCase);
+            UITheme uiTheme = isDark ? UITheme.Dark : UITheme.Light;
+
+            string windowBackground = isDark ? "#222933" : "#D9D9D9";
+            string frameBorder = isDark ? "#4B5564" : "#B4B4B4";
+            string titleBarBackground = isDark ? "#222933" : "#D9D9D9";
+            string titleBarBorder = isDark ? "#4B5564" : "#B0B0B0";
+            string titleText = isDark ? "#F3F5F7" : "#222222";
+            string buttonForeground = isDark ? "#F4F6F8" : "#222222";
+
+            Background = CreateBrush(windowBackground);
+            WindowFrameBorder.Background = CreateBrush(windowBackground);
+            WindowFrameBorder.BorderBrush = CreateBrush(frameBorder);
+
+            TitleBarBorder.Background = CreateBrush(titleBarBackground);
+            TitleBarBorder.BorderBrush = CreateBrush(titleBarBorder);
+            TitleBarTitleText.Foreground = CreateBrush(titleText);
+            MinimizeWindowButton.Foreground = CreateBrush(buttonForeground);
+            MaximizeWindowButton.Foreground = CreateBrush(buttonForeground);
+            MaximizeGlyph.Foreground = CreateBrush(buttonForeground);
+            CloseWindowButton.Foreground = CreateBrush(buttonForeground);
+            TitleBarIconBadge.Background = Brushes.Transparent;
+            ImageSource studioIcon = RibbonIconFactory.CreateStudioWindowIcon(uiTheme);
+            TitleBarIconImage.Source = studioIcon;
+            Icon = studioIcon;
+        }
+
+        private static SolidColorBrush CreateBrush(string hex)
+        {
+            return (SolidColorBrush)new BrushConverter().ConvertFromString(hex);
         }
 
         private async Task PostHostNotificationAsync(string type, IReadOnlyCollection<LocalServiceInstance> services)
@@ -741,6 +952,50 @@ private async Task PublishServiceStateAsync()
             {
                 Close();
             }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
+
+        private const int MonitorDefaultToNearest = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Point
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MinMaxInfo
+        {
+            public Point Reserved;
+            public Point MaxSize;
+            public Point MaxPosition;
+            public Point MinTrackSize;
+            public Point MaxTrackSize;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MonitorInfo
+        {
+            public int Size;
+            public Rect MonitorArea;
+            public Rect WorkArea;
+            public int Flags;
         }
     }
 }

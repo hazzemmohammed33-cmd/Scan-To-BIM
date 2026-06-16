@@ -195,7 +195,7 @@ export interface RevitChatResponse {
 
 export interface HostNotification {
   schema_version: '1.0'
-  type: 'host_ready' | 'services_changed' | 'draw_state_changed' | 'document_changed' | 'execution_result'
+  type: 'host_ready' | 'services_changed' | 'draw_state_changed' | 'document_changed' | 'execution_result' | 'theme_changed'
   request_id?: string
   payload: Record<string, unknown>
 }

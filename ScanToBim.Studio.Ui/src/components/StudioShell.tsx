@@ -1,4 +1,4 @@
-import { AlertCircle, Check, ChevronDown, ChevronRight, Database, FileInput, Folder, FolderPlus, GripVertical, HelpCircle, Layers3, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCcw, ScanLine, TriangleAlert, Trash2, X } from 'lucide-react'
+import { AlertCircle, BookOpen, Check, ChevronDown, ChevronRight, Database, FileInput, Folder, FolderPlus, GripVertical, Layers3, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCcw, ScanLine, TriangleAlert, Trash2, X } from 'lucide-react'
 import { useTour } from '@reactour/tour'
 import type { CSSProperties, DragEvent, PointerEvent, PropsWithChildren, ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -491,14 +491,14 @@ return (
           <button
             type="button"
             className="secondary-action"
-            title="Open walkthrough"
+            title="Open user guide"
             onClick={() => {
               setCurrentStep(0)
               setIsOpen(true)
             }}
           >
-            <HelpCircle size={16} />
-            <span>Walkthrough</span>
+            <BookOpen size={16} />
+            <span>User Guide</span>
           </button>
           <div className="service-status-dropdown" ref={statusDropdownRef}>
             <button

@@ -484,7 +484,7 @@ describe('Studio navigation and mock actions', () => {
 
     await waitFor(() => expect(window.location.pathname).toBe('/workspace/office-1'))
     expect(await screen.findByText('office-1.xyz')).toBeInTheDocument()
-    expect(screen.getByText('3 / 3 points shown')).toBeInTheDocument()
+    expect(screen.getByLabelText('raw point cloud viewer')).toBeInTheDocument()
     expect(container.querySelector('[data-tour="ai-chat"]')).toBeInTheDocument()
     expect(screen.queryByText('NO XYZ PREVIEW AVAILABLE')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /office-1uploaded/i })).toHaveAttribute(
@@ -493,21 +493,21 @@ describe('Studio navigation and mock actions', () => {
     )
   })
 
-  it('shows the walkthrough launcher while keeping import usable', async () => {
+  it('shows the user guide launcher while keeping import usable', async () => {
     mockHealthFetch()
     window.history.pushState({}, '', '/import')
     render(<App />)
 
-    expect(await screen.findByRole('button', { name: 'Walkthrough' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'User Guide' })).toBeInTheDocument()
     expect(screen.getByLabelText('Browse Scan Source')).toBeInTheDocument()
   })
 
-  it('opens the walkthrough from the top bar', async () => {
+  it('opens the user guide from the top bar', async () => {
     mockHealthFetch()
     window.history.pushState({}, '', '/import')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Walkthrough' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'User Guide' }))
 
     expect(await screen.findByText(/Start in Input/i)).toBeInTheDocument()
     expect(window.location.pathname).toBe('/import')
@@ -518,7 +518,7 @@ describe('Studio navigation and mock actions', () => {
     window.history.pushState({}, '', '/import')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Walkthrough' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'User Guide' }))
 
     await screen.findByText(/Start in Input/i)
     await waitFor(() => {
@@ -651,5 +651,27 @@ it('shows the backend status control in the top bar', async () => {
     expect(css).toContain('.studio-tour-popover .reactour__close-button')
     expect(css).toContain('width: 1.75rem !important')
     expect(css).toContain('width: 0.875rem !important')
+  })
+
+  it('applies host theme notifications to the document theme', async () => {
+    mockHealthFetch()
+    window.history.pushState({}, '', '/import')
+    render(<App />)
+
+    await screen.findByLabelText('Browse Scan Source')
+    expect(document.documentElement.dataset.theme).toBe('light')
+
+    window.dispatchEvent(new CustomEvent('scanToBimHostNotification', {
+      detail: {
+        schema_version: '1.0',
+        type: 'theme_changed',
+        payload: {
+          theme: 'dark',
+        },
+      },
+    }))
+
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+    expect(document.body.dataset.theme).toBe('dark')
   })
 })

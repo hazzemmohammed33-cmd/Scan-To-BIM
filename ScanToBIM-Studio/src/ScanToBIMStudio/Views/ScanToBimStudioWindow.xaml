@@ -1,62 +1,183 @@
 <Window x:Class="ScanToBIMStudio.Views.ScanToBimStudioWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Scan-to-BIM Studio"
+        Title="Scan-To-BIM Studio"
         Height="820"
         Width="1280"
         MinHeight="640"
         MinWidth="960"
         Background="#0A0F0F"
         Foreground="#E5EEEE"
-        WindowStartupLocation="CenterOwner">
-    <Grid>
-        <wv2:WebView2 x:Name="StudioWebView" />
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        ResizeMode="CanResize">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            CornerRadius="0"
+                            GlassFrameThickness="0"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="TitleBarButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Foreground" Value="#F4F6F8" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#2C7FD1" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#1F6DB8" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CloseTitleBarButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource TitleBarButtonStyle}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#2C7FD1" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#1F6DB8" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="WindowFrameBorder"
+            Background="{Binding Background, RelativeSource={RelativeSource AncestorType=Window}}"
+            BorderBrush="#C9C9C9"
+            BorderThickness="2"
+            SnapsToDevicePixels="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="38" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-        <Border x:Name="RecoveryPanel"
-                Padding="24"
-                Background="#0A0F0F"
-                Opacity="0.92"
-                Visibility="Visible">
-            <StackPanel VerticalAlignment="Center"
-                        HorizontalAlignment="Center"
-                        MaxWidth="680">
-                <TextBlock Text="Scan-to-BIM Studio"
-                           FontSize="26"
-                           FontWeight="SemiBold"
-                           TextAlignment="Center" />
-                <TextBlock x:Name="StatusText"
-                           Margin="0,16,0,0"
-                           Text="Starting Scan-to-BIM Studio..."
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           Foreground="#B8C6C5" />
-                <TextBlock x:Name="StartupStageText"
-                           Margin="0,6,0,0"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           Foreground="#8FA1A0" />
-                <TextBlock x:Name="UserDataFolderText"
-                           Margin="0,10,0,0"
-                           TextWrapping="Wrap"
-                           TextAlignment="Center"
-                           Foreground="#7E9190" />
-                <ScrollViewer Margin="0,10,0,0"
-                              MaxHeight="220"
-                              VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="ErrorDetailsText"
+            <Border Grid.Row="0"
+                    x:Name="TitleBarBorder"
+                    Background="#222933"
+                    BorderBrush="#3B4453"
+                    BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <DockPanel LastChildFill="False">
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Margin="10,0,0,0">
+                        <Border x:Name="TitleBarIconBadge"
+                                Width="20"
+                                Height="20"
+                                CornerRadius="2"
+                                VerticalAlignment="Center">
+                            <Image x:Name="TitleBarIconImage"
+                                   Width="20"
+                                   Height="20"
+                                   Stretch="Uniform"
+                                   SnapsToDevicePixels="True"
+                                   RenderOptions.BitmapScalingMode="Fant" />
+                        </Border>
+                        <TextBlock x:Name="TitleBarTitleText"
+                                   Text="Scan-To-BIM Studio"
+                                   Margin="9,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="#F3F5F7"
+                                   FontSize="12.5"
+                                   FontWeight="Normal" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                DockPanel.Dock="Right">
+                        <Button x:Name="MinimizeWindowButton"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                Content="&#xE921;"
+                                Click="MinimizeWindow_Click" />
+                        <Button x:Name="MaximizeWindowButton"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                Click="ToggleMaximizeWindow_Click">
+                            <TextBlock x:Name="MaximizeGlyph"
+                                       Text="&#xE922;"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="10.5"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                        <Button x:Name="CloseWindowButton"
+                                Style="{StaticResource CloseTitleBarButtonStyle}"
+                                Content="&#xE8BB;"
+                                Click="CloseWindow_Click" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <wv2:WebView2 Grid.Row="1" x:Name="StudioWebView" />
+
+            <Border Grid.Row="1"
+                    x:Name="RecoveryPanel"
+                    Padding="24"
+                    Background="#0A0F0F"
+                    Opacity="0.92"
+                    Visibility="Visible">
+                <StackPanel VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            MaxWidth="680">
+                    <TextBlock Text="Scan-To-BIM Studio"
+                               FontSize="26"
+                               FontWeight="SemiBold"
+                               TextAlignment="Center" />
+                    <TextBlock x:Name="StatusText"
+                               Margin="0,16,0,0"
+                               Text="Starting Scan-To-BIM Studio..."
                                TextWrapping="Wrap"
-                               TextAlignment="Left"
-                               Foreground="#A9BABA" />
-                </ScrollViewer>
-                <Button x:Name="RetryButton"
-                        Margin="0,22,0,0"
-                        Padding="18,9"
-                        Width="220"
-                        Content="Reload Studio UI"
-                        Visibility="Collapsed"
-                        Click="RetryButton_Click" />
-            </StackPanel>
-        </Border>
-    </Grid>
+                               TextAlignment="Center"
+                               Foreground="#B8C6C5" />
+                    <TextBlock x:Name="StartupStageText"
+                               Margin="0,6,0,0"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="#8FA1A0" />
+                    <TextBlock x:Name="UserDataFolderText"
+                               Margin="0,10,0,0"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="#7E9190" />
+                    <ScrollViewer Margin="0,10,0,0"
+                                  MaxHeight="220"
+                                  VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="ErrorDetailsText"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Left"
+                                   Foreground="#A9BABA" />
+                    </ScrollViewer>
+                    <Button x:Name="RetryButton"
+                            Margin="0,22,0,0"
+                            Padding="18,9"
+                            Width="220"
+                            Content="Reload Studio UI"
+                            Visibility="Collapsed"
+                            Click="RetryButton_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

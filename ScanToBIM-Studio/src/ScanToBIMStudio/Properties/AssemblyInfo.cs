@@ -2,7 +2,7 @@
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("ScanToBIM Studio")]
-[assembly: AssemblyDescription("AI-assisted native Revit reconstruction from validated Scan-to-BIM action plans.")]
+[assembly: AssemblyDescription("AI-assisted native Revit reconstruction from validated Scan-To-BIM action plans.")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("ITI")]
 [assembly: AssemblyProduct("ScanToBIMStudio")]

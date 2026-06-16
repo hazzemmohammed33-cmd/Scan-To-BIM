@@ -20,7 +20,7 @@ namespace ScanToBIMStudio.Commands
             catch (Exception ex)
             {
                 message = ex.Message;
-                TaskDialog.Show("Scan-to-BIM Studio", "Could not open Studio:\n" + ex.Message);
+                TaskDialog.Show("Scan-To-BIM Studio", "Could not open Studio:\n" + ex.Message);
                 return Result.Failed;
             }
         }

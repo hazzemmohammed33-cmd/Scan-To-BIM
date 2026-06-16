@@ -38,5 +38,13 @@ namespace ScanToBIMStudio.Services
             _window.Close();
             _window = null;
         }
+
+        public void TryWithOpenWindow(Action<IStudioWindow> action)
+        {
+            if (_window is { IsVisible: true })
+            {
+                action(_window);
+            }
+        }
     }
 }

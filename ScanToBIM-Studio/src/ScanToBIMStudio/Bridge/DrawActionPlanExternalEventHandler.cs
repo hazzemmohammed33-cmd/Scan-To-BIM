@@ -18,7 +18,7 @@ namespace ScanToBIMStudio.Bridge
 
         public event Action<HostNotification>? NotificationReady;
 
-        public string GetName() => "Scan-to-BIM Draw Action Plan";
+        public string GetName() => "Scan-To-BIM Draw Action Plan";
 
         public void Execute(UIApplication app)
         {
