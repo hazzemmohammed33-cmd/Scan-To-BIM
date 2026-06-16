@@ -32,10 +32,11 @@
                 result.Errors.Add("schema_version is required.");
             }
             if (!string.Equals(plan.ArtifactType, "ai_revit_action_plan", StringComparison.Ordinal) &&
-                !string.Equals(plan.ArtifactType, "normalized_room_shell_plan", StringComparison.Ordinal))
+                !string.Equals(plan.ArtifactType, "normalized_room_shell_plan", StringComparison.Ordinal) &&
+                !string.Equals(plan.ArtifactType, "continuity_resolved_plan", StringComparison.Ordinal))
             {
                 result.Errors.Add(
-                    "artifact_type must be ai_revit_action_plan or normalized_room_shell_plan.");
+                    "artifact_type must be ai_revit_action_plan, normalized_room_shell_plan, or continuity_resolved_plan.");
             }
             if (!plan.NeedsUserConfirmation)
             {
@@ -45,7 +46,10 @@
             var claimedSourceIds = new HashSet<string>(StringComparer.Ordinal);
             var actionIds = new HashSet<string>(StringComparer.Ordinal);
             var hostKeys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (AiRevitAction action in plan.Actions)
+            List<AiRevitAction> actions = plan.IsContinuityResolvedPlan
+                ? plan.CanonicalActions
+                : plan.Actions;
+            foreach (AiRevitAction action in actions)
             {
                 if (string.IsNullOrWhiteSpace(action.ActionId) ||
                     !actionIds.Add(action.ActionId))
@@ -64,6 +68,11 @@
                 ValidateNormalizedEnvelope(plan, result);
                 ValidateCoordinateStatus(plan.CoordinateStatus, result);
                 ValidateConsolidations(plan, actionIds, result);
+            }
+            if (plan.IsContinuityResolvedPlan)
+            {
+                ValidateContinuityEnvelope(plan, actionIds, result);
+                ValidateCoordinateStatus(plan.CoordinateStatus, result);
             }
             return result;
         }
@@ -100,7 +109,7 @@
                 result.Warnings.Add($"{prefix}: merge is warning-only in v1.");
                 return;
             }
-            if (plan.IsNormalizedRoomShell)
+            if (plan.IsNormalizedRoomShell || plan.IsContinuityResolvedPlan)
             {
                 ValidateApproval(action, prefix, result);
                 if (action.Action == "create_wall_opening")
@@ -149,6 +158,7 @@
             }
             string ruleStatus = parameters.RuleStatus ?? string.Empty;
             if (!plan.IsNormalizedRoomShell &&
+                !plan.IsContinuityResolvedPlan &&
                 ruleStatus.IndexOf("strong_", StringComparison.OrdinalIgnoreCase) != 0)
             {
                 result.Errors.Add($"{prefix}: only strong candidates may be created.");
@@ -349,6 +359,58 @@
                         result.Errors.Add(
                             "Superseded action IDs must be non-blank and unique.");
                     }
+                }
+            }
+        }
+
+        private static void ValidateContinuityEnvelope(
+            AiRevitActionPlan plan,
+            HashSet<string> actionIds,
+            ActionPlanValidationResult result)
+        {
+            if (plan.CanonicalActions.Count == 0 &&
+                plan.SupersededActions.Count > 0)
+            {
+                result.Errors.Add(
+                    "Continuity plan cannot supersede actions without canonical actions.");
+            }
+
+            var superseded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (SupersededActionRecord record in plan.SupersededActions)
+            {
+                if (string.IsNullOrWhiteSpace(record.SupersededActionId) ||
+                    !superseded.Add(record.SupersededActionId))
+                {
+                    result.Errors.Add(
+                        "Superseded action IDs must be non-blank and unique.");
+                }
+                if (string.IsNullOrWhiteSpace(record.CanonicalActionId) ||
+                    !actionIds.Contains(record.CanonicalActionId))
+                {
+                    result.Errors.Add(
+                        "Superseded action canonical_action_id must identify a canonical action.");
+                }
+            }
+
+            foreach (ContinuityGroupRecord group in plan.ContinuityGroups)
+            {
+                if (string.IsNullOrWhiteSpace(group.GroupId) ||
+                    string.IsNullOrWhiteSpace(group.Category) ||
+                    group.MemberCandidateIds.Count == 0 ||
+                    string.IsNullOrWhiteSpace(group.MergeStatus))
+                {
+                    result.Errors.Add("Continuity groups require id, category, members, and status.");
+                }
+            }
+
+            foreach (HostedDependencyRemap remap in plan.HostedDependencyRemaps)
+            {
+                if (string.Equals(remap.Status, "remapped", StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(remap.DependentActionId) ||
+                     string.IsNullOrWhiteSpace(remap.CanonicalHostActionId)))
+                {
+                    result.Errors.Add(
+                        "Remapped hosted dependencies require dependent and canonical host action IDs.");
                 }
             }
         }

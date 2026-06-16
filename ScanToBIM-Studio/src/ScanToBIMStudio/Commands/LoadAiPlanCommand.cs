@@ -2,6 +2,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using ScanToBIMStudio.ScanToBim;
+using ScanToBIMStudio.Services;
 using Microsoft.Win32;
 using ScanToBIMStudio.Views;
 using System.IO;
@@ -78,6 +79,23 @@ namespace ScanToBIMStudio.Commands
                             "This room remains review-only because a required inferred wall is not approved.");
                         ScanToBimSession.Clear();
                         return Result.Cancelled;
+                    }
+                    if (reviewWindow.ReviewResult ==
+                        TopologyReviewResult.AddedToDrawQueue)
+                    {
+                        ContinuityDrawQueueResult queueResult =
+                            new ContinuityDrawQueueService().AddReviewedPlan(
+                                dialog.FileName,
+                                plan);
+                        ScanToBimSession.Clear();
+                        TaskDialog.Show(
+                            "Scan to BIM",
+                            "Reviewed room added to the continuity draw queue.\n\n" +
+                            $"Queue: {queueResult.QueuePath}\n" +
+                            $"Reviewed plan: {queueResult.ReviewedPlanPath}\n" +
+                            $"Entries: {queueResult.EntryCount}\n" +
+                            $"Status: {queueResult.QueueStatus}");
+                        return Result.Succeeded;
                     }
                 }
                 string executionIdentity = approvedSnapshot?.Identity ??

@@ -387,6 +387,39 @@ def test_open_door_prefers_host_gap_and_requires_floor_contact():
     )
 
 
+def test_door_shrunk_below_sanity_threshold_by_clearance_is_review_only():
+    review = create_review_handoff()
+    door = next(item for item in review["candidates"] if item["id"] == "door_1")
+    door["evidence"]["source_bounds"] = {
+        "min": [2.0, 1.0, 0],
+        "max": [4.8, 1.15, 2.1],
+    }
+    door["evidence"]["host_gap_bounds"] = {
+        "min": [4.9, 0.05, 0],
+        "max": [5.0, 0.66, 2.1],
+    }
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+        overrides={"opening_host_m": 0.04},
+    )
+
+    assert not any(
+        item["action"] == "create_wall_opening"
+        for item in result["actions"]
+        if "door_1" in item.get("source_ids", [])
+    )
+    assert any(
+        "below sanity thresholds" in item["reason"]
+        for item in result["diagnostics"]
+    )
+
+
 def test_tiny_door_fragment_is_not_inflated_into_an_opening():
     bounds = topology.Bounds(
         minimum=(-1.0, 0.1, 0.0),

@@ -3,7 +3,9 @@ import json
 import pytest
 
 from execution import revit_execution_preview as preview
+from execution import element_continuity as continuity
 from execution import room_shell_topology as topology
+from tests.ml import element_continuity_fixtures as continuity_fixtures
 from tests.ml.room_shell_topology_fixtures import (
     create_action_plan,
     create_review_handoff,
@@ -410,3 +412,47 @@ def test_normalized_preview_blocks_missing_non_demo_transform():
         for item in result["rejections"]
     } == {"local_placement_forbidden"}
     assert result["coordinate_status"]["status"] == "missing"
+
+
+def test_continuity_resolved_preview_reports_queue_summary_and_superseded_actions(tmp_path):
+    left = continuity_fixtures.column_action(
+        "column_left",
+        "segment_left",
+        min_xy=(1.0, 1.0),
+        max_xy=(1.28, 1.30),
+    )
+    right = continuity_fixtures.column_action(
+        "column_right",
+        "segment_right",
+        min_xy=(1.24, 1.02),
+        max_xy=(1.52, 1.31),
+    )
+    left_path = tmp_path / "room_left_normalized_room_shell_plan_reviewed.json"
+    right_path = tmp_path / "room_right_normalized_room_shell_plan_reviewed.json"
+    queue_path = tmp_path / "continuity_draw_queue.json"
+    left_path.write_text(
+        json.dumps(continuity_fixtures.normalized_plan("room_left", [left])),
+        encoding="utf-8",
+    )
+    right_path.write_text(
+        json.dumps(continuity_fixtures.normalized_plan("room_right", [right])),
+        encoding="utf-8",
+    )
+    continuity.write_queue_manifest([left_path, right_path], output_path=queue_path)
+    _, _, sources = continuity.load_queue_sources(queue_path)
+    artifact = continuity.build_continuity_plan(
+        sources,
+        queue_manifest=continuity.load_queue_manifest(queue_path)[0],
+        queue_identity=continuity.load_queue_manifest(queue_path)[1],
+    )
+
+    result = preview.build_preview(
+        artifact,
+        source_action_plan="continuity.json",
+    )
+
+    assert result["source_artifact_type"] == "continuity_resolved_plan"
+    assert result["counts"]["would_create_column"] == 1
+    assert result["continuity_summary"]["queued_room_count"] == 2
+    assert result["continuity_summary"]["original_candidate_count"] == 2
+    assert len(result["superseded_actions"]) == 2

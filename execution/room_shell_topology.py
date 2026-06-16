@@ -598,6 +598,7 @@ def _build_openings(
                 top=top,
                 corner_clearance=tolerances["opening_corner_clearance_m"],
             )
+            _validate_opening_dimensions(opening, kind=opening_kind)
             estimated_width = opening["width_m"]
             estimated_height = opening["height_m"]
             rounding = tolerances[
@@ -2181,6 +2182,17 @@ def _validate_opening_observation(
     if bounds.height < minimum_height:
         raise TopologyValidationError(
             f"{kind.title()} observation is too short to support an opening."
+        )
+
+
+def _validate_opening_dimensions(opening: dict[str, Any], *, kind: str) -> None:
+    minimum_width = 0.60 if kind == "door" else 0.35
+    minimum_height = 1.80 if kind == "door" else 0.35
+    width = float(opening.get("width_m", 0.0))
+    height = float(opening.get("height_m", 0.0))
+    if width < minimum_width or height < minimum_height:
+        raise TopologyValidationError(
+            f"{kind.title()} final dimensions are below sanity thresholds."
         )
 
 

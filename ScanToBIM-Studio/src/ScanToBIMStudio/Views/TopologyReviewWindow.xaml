@@ -122,6 +122,11 @@
                     Margin="0,0,8,0"
                     IsCancel="True"
                     Click="Cancel_Click" />
+            <Button Content="Add to Draw Queue"
+                    Width="145"
+                    Margin="0,0,8,0"
+                    IsEnabled="{Binding CanConfirm}"
+                    Click="AddToQueue_Click" />
             <Button Content="Confirm Review"
                     Width="125"
                     IsDefault="True"

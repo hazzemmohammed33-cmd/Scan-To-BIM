@@ -85,7 +85,7 @@ You sit between human intent (directives) and deterministic execution (Python sc
 Be pragmatic. Be reliable. Self-anneal.
 
 <!-- SPECKIT START -->
-Current Spec Kit plan: `specs/015-revit-webview2-bridge/plan.md`
+Current Spec Kit plan: `specs/017-element-continuity/plan.md`
 <!-- SPECKIT END -->
 
 <!-- gitnexus:start -->

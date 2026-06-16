@@ -320,12 +320,14 @@ For repeatable local handoff runs, `POST /ai/plan-file` accepts an
 `execution/revit_execution_preview.py` validates a saved action plan, enforces
 coordinate and inferred-geometry policy, projects wall centerlines and
 floor/ceiling profiles, and writes `*_revit_execution_preview.json` without
-opening Revit. It also accepts `*_normalized_room_shell_plan.json`, reports
-room blocking, pending approvals, approved openings, and deferred hosted
-families, while preserving the legacy preview contract. The native execution
-snapshot treats explicit `rejected` approval states as rejected, but pending
-optional door, window, column, and beam actions remain executable after user
-draw confirmation; only unresolved required closure walls block the room.
+opening Revit. It accepts `*_normalized_room_shell_plan.json` and
+`*_continuity_resolved_plan.json`, reports room blocking, pending approvals,
+approved openings, deferred hosted families, continuity summary counts,
+superseded actions, hosted remaps, and non-merge reasons while preserving the
+legacy preview contract. The native execution snapshot treats explicit
+`rejected` approval states as rejected, but pending optional door, window,
+column, and beam actions remain executable after user draw confirmation; only
+unresolved required closure walls block the room.
 
 `execution/room_shell_topology.py` is the deterministic normalization stage
 between the hydrated action plan and native Revit execution. It requires both
@@ -357,8 +359,12 @@ Existing project types are never resized in place. Approval of the physical
 door/window candidate authorizes this ordered family realization and one
 grouped-evidence raw opening fallback after family attempts fail; the candidate
 is realized at most once. Door observations must also contain credible floor contact, full-height
-evidence, and at least a plausible leaf-width span; tiny learned-label
-fragments are never inflated to default doorway dimensions.
+evidence, and at least a plausible leaf-width span. After host-corner clearance
+is applied, final drawable opening dimensions must still satisfy the same
+door/window sanity thresholds as the native Revit validator; candidates that
+shrink below those thresholds are retained as review-only diagnostics instead
+of executable openings. Tiny learned-label fragments are never inflated to
+default doorway dimensions.
 Window host selection is orientation-aware at room corners: when a nearby
 fragment has a clear dominant plan span, the completed wall parallel to that
 span is preferred over a closer perpendicular wall endpoint. This keeps thin
@@ -412,13 +418,48 @@ as review-only diagnostics. The pass records optional
 `relationship_adjustment` provenance with the rule, target faces, and original
 geometry.
 
-Before preview or creation, compatible overlapping actions are consolidated
-into one canonical action. Category, target type, level, room, host, and
-structural role must agree, and a category-specific overlap test must exceed
-the effective tolerance. Mere contact at an endpoint, face, corner, or adjacent
-room boundary is not sufficient. The canonical action preserves every source
-ID and superseded action ID. Duplicate native elements are never created and
-then destructively merged.
+After one or more normalized room-shell plans are reviewed, the primary
+multi-room draw workflow is queue based. The review dialog exposes `Add to Draw
+Queue` beside the normal review confirmation action. Choosing it writes the
+reviewed in-memory decisions to a stable reviewed normalized-plan JSON artifact
+and adds that artifact to `project_continuity_draw_queue.json` instead of
+drawing immediately. The queue records source paths, exact source identities,
+room IDs, review completion, and coordinate-frame metadata. When the user
+resolves the queue, the project-level continuity layer
+`execution/element_continuity.py` consumes the queued normalized actions in a
+shared project coordinate frame and writes `*_continuity_resolved_plan.json`.
+This artifact contains executable
+`canonical_actions[]`, audit-only `superseded_actions[]`,
+`continuity_groups[]`, `hosted_dependency_remaps[]`, `non_merge_reasons[]`, and
+aggregate summary counts for queued rooms, original candidates, canonical
+actions, merged groups, superseded actions, stale/blocked queue entries, and
+non-merge reasons. It is deterministic and local/offline: no learned model or
+Revit document merge command decides continuity.
+
+Continuity v1 resolves proposed wall, floor, ceiling, column, and beam actions
+only before native creation. Columns merge when footprint gap, vertical
+overlap, section, level, and type checks pass; beam actions use direction,
+axis drift, elevation, section, and interval continuity; floor and ceiling
+slabs use elevation and boundary proximity; walls use direction, axis drift,
+span continuity, thickness, level, and type. If same-kind linear candidates are
+slightly shifted and neither candidate has clearly stronger evidence, the
+canonical axis is centered between them; otherwise the stronger-evidence axis
+is retained. Evidence strength is deterministic: explicit action confidence is
+used first, then normalized support signals such as source point count,
+observed span/area/height coverage, and inferred-geometry flags. Values within
+`evidence_strength_tie_delta` are treated as tied. Effective continuity
+tolerances are owned by `config/project_context.json` and
+`PointCloudEngine/Bim/RevitProjectContext.cs`, reported in the continuity
+artifact, and resolve with precedence `CLI > project context > built-in`.
+
+Automatic queued continuity fails fast on stale source identities, missing
+source files, incomplete required review decisions, missing/demo-only/
+inconsistent/invalid project transforms, or invalid tolerance profiles. Mere
+contact at an endpoint, face, corner, or adjacent room boundary is not
+sufficient to merge. Contradictory chains become review-required instead of one
+invalid canonical element. Duplicate native elements are never created and then
+destructively merged; native Revit creation consumes canonical actions only,
+while superseded actions remain provenance.
 
 The effective local-to-project transform is derived automatically from
 authoritative point-cloud metadata. Origin/orientation/scale metadata and
@@ -446,7 +487,10 @@ diagnostics are omitted from the main table and may be shown in collapsed
 details. The review header summarizes walls, floors, ceilings, doors, windows,
 columns, beams, generated/reused family types, approved fallback openings,
 pending approvals, review-only items, and coordinate status from the current
-action-plan contract. Rejecting a
+action-plan contract. Once all required review decisions are resolved, the user
+may either confirm the room for the existing `Create Approved` path or add the
+reviewed room to the continuity draw queue for later project-level resolution.
+Rejecting a
 required closure wall blocks the room; rejecting an optional opening does not.
 Pending optional openings, hosted families, columns, and beams are still drawn
 when their geometry and dependencies are executable; explicit rejection is the

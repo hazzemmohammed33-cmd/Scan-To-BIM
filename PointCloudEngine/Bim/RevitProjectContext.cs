@@ -21,6 +21,7 @@ namespace PointCloudEngine.Bim
         public RevitAiPolicy AiPolicy { get; init; } = new();
         public RevitCoordinateContext Coordinates { get; init; } = new();
         public RevitTopologyTolerances TopologyTolerances { get; init; } = new();
+        public RevitContinuityTolerances ContinuityTolerances { get; init; } = new();
         public bool UsedDemoDefaults { get; init; }
 
         public static RevitProjectContext LoadOrDefault(string? filePath, string fallbackProjectName)
@@ -126,6 +127,7 @@ namespace PointCloudEngine.Bim
                 AiPolicy = AiPolicy ?? new RevitAiPolicy(),
                 Coordinates = Coordinates ?? new RevitCoordinateContext(),
                 TopologyTolerances = (TopologyTolerances ?? new RevitTopologyTolerances()).Validate(),
+                ContinuityTolerances = (ContinuityTolerances ?? new RevitContinuityTolerances()).Validate(),
                 UsedDemoDefaults = usedDemoDefaults
             };
         }
@@ -373,6 +375,63 @@ namespace PointCloudEngine.Bim
             {
                 throw new InvalidOperationException(
                     $"Topology ratio {name} must be finite and in (0, 1].");
+            }
+        }
+    }
+
+    public sealed class RevitContinuityTolerances
+    {
+        public double ColumnFootprintGapM { get; init; } = 0.10;
+        public double ColumnVerticalOverlapRatio { get; init; } = 0.60;
+        public double ColumnSectionDeltaM { get; init; } = 0.05;
+        public double BeamAxisDriftM { get; init; } = 0.10;
+        public double BeamDirectionDeltaDeg { get; init; } = 5.0;
+        public double BeamElevationDeltaM { get; init; } = 0.05;
+        public double BeamSectionDeltaM { get; init; } = 0.05;
+        public double BeamIntervalGapM { get; init; } = 0.15;
+        public double SlabElevationDeltaM { get; init; } = 0.03;
+        public double SlabBoundaryGapM { get; init; } = 0.10;
+        public double WallAxisDriftM { get; init; } = 0.08;
+        public double WallDirectionDeltaDeg { get; init; } = 3.0;
+        public double WallSpanGapM { get; init; } = 0.15;
+        public double WallThicknessDeltaM { get; init; } = 0.03;
+        public double EvidenceStrengthTieDelta { get; init; } = 0.05;
+
+        internal RevitContinuityTolerances Validate()
+        {
+            ValidatePositive(ColumnFootprintGapM, nameof(ColumnFootprintGapM));
+            ValidateRatio(ColumnVerticalOverlapRatio, nameof(ColumnVerticalOverlapRatio));
+            ValidatePositive(ColumnSectionDeltaM, nameof(ColumnSectionDeltaM));
+            ValidatePositive(BeamAxisDriftM, nameof(BeamAxisDriftM));
+            ValidatePositive(BeamDirectionDeltaDeg, nameof(BeamDirectionDeltaDeg));
+            ValidatePositive(BeamElevationDeltaM, nameof(BeamElevationDeltaM));
+            ValidatePositive(BeamSectionDeltaM, nameof(BeamSectionDeltaM));
+            ValidatePositive(BeamIntervalGapM, nameof(BeamIntervalGapM));
+            ValidatePositive(SlabElevationDeltaM, nameof(SlabElevationDeltaM));
+            ValidatePositive(SlabBoundaryGapM, nameof(SlabBoundaryGapM));
+            ValidatePositive(WallAxisDriftM, nameof(WallAxisDriftM));
+            ValidatePositive(WallDirectionDeltaDeg, nameof(WallDirectionDeltaDeg));
+            ValidatePositive(WallSpanGapM, nameof(WallSpanGapM));
+            ValidatePositive(WallThicknessDeltaM, nameof(WallThicknessDeltaM));
+            ValidateRatio(EvidenceStrengthTieDelta, nameof(EvidenceStrengthTieDelta));
+            return this;
+        }
+
+        private static void ValidatePositive(double value, string name)
+        {
+            if (!double.IsFinite(value) || value <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Continuity tolerance {name} must be finite and positive.");
+            }
+        }
+
+        private static void ValidateRatio(double value, string name)
+        {
+            if (!double.IsFinite(value) || value < 0 || value > 1)
+            {
+                throw new InvalidOperationException(
+                    $"Continuity ratio {name} must be finite and in [0, 1].");
             }
         }
     }

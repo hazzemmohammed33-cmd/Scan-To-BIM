@@ -85,6 +85,16 @@ public sealed class App : IExternalApplication
             };
             panel.AddItem(loadPlan);
 
+            var resolveQueue = new PushButtonData(
+                "ResolveAndDrawQueue",
+                "Resolve+Draw\nQueue",
+                assemblyPath,
+                "ScanToBIMStudio.Commands.ResolveAndDrawQueueCommand")
+            {
+                ToolTip = "Resolve the reviewed continuity draw queue and create canonical Revit elements."
+            };
+            panel.AddItem(resolveQueue);
+
             var createPlan = new PushButtonData(
                 "CreateFromAiRevitPlan",
                 "Create\nApproved",

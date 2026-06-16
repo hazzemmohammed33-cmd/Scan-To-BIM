@@ -42,6 +42,11 @@ def build_preview(
     source_action_plan: str,
 ) -> dict[str, Any]:
     _validate_envelope(action_plan)
+    if action_plan.get("artifact_type") == "continuity_resolved_plan":
+        return _build_continuity_preview(
+            action_plan,
+            source_action_plan=source_action_plan,
+        )
     if action_plan.get("artifact_type") == "normalized_room_shell_plan":
         return _build_normalized_preview(
             action_plan,
@@ -306,6 +311,34 @@ def _build_normalized_preview(
         "consolidations": action_plan.get("consolidations", []),
         "diagnostics": action_plan.get("diagnostics", []),
     }
+
+
+def _build_continuity_preview(
+    action_plan: dict[str, Any],
+    *,
+    source_action_plan: str,
+) -> dict[str, Any]:
+    normalized_like = {
+        "schema_version": action_plan.get("schema_version"),
+        "artifact_type": "normalized_room_shell_plan",
+        "room_id": "continuity",
+        "needs_user_confirmation": action_plan.get("needs_user_confirmation"),
+        "coordinate_status": action_plan.get("coordinate_status", {}),
+        "warnings": action_plan.get("warnings", []),
+        "diagnostics": action_plan.get("diagnostics", []),
+        "consolidations": action_plan.get("continuity_groups", []),
+        "actions": action_plan.get("canonical_actions", []),
+    }
+    result = _build_normalized_preview(
+        normalized_like,
+        source_action_plan=source_action_plan,
+    )
+    result["source_artifact_type"] = "continuity_resolved_plan"
+    result["continuity_summary"] = action_plan.get("summary", {})
+    result["superseded_actions"] = action_plan.get("superseded_actions", [])
+    result["non_merge_reasons"] = action_plan.get("non_merge_reasons", [])
+    result["hosted_dependency_remaps"] = action_plan.get("hosted_dependency_remaps", [])
+    return result
 
 
 def _approval_is_approved(action: dict[str, Any]) -> bool:
@@ -582,15 +615,21 @@ def _validate_envelope(action_plan: dict[str, Any]) -> None:
     if action_plan.get("artifact_type") not in {
         "ai_revit_action_plan",
         "normalized_room_shell_plan",
+        "continuity_resolved_plan",
     }:
         raise PreviewValidationError(
-            "Expected an AI Revit action plan or normalized room-shell plan."
+            "Expected an AI Revit action plan, normalized room-shell plan, or continuity-resolved plan."
         )
     if not action_plan.get("schema_version"):
         raise PreviewValidationError("Action plan is missing schema_version.")
     if action_plan.get("needs_user_confirmation") is not True:
         raise PreviewValidationError("Action plan must require user confirmation.")
-    if not isinstance(action_plan.get("actions"), list):
+    if action_plan.get("artifact_type") == "continuity_resolved_plan":
+        if not isinstance(action_plan.get("canonical_actions"), list):
+            raise PreviewValidationError(
+                "Continuity plan must contain a canonical_actions array."
+            )
+    elif not isinstance(action_plan.get("actions"), list):
         raise PreviewValidationError("Action plan must contain an actions array.")
 
 

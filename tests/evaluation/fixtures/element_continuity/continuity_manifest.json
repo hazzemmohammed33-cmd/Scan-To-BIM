@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "artifact_type": "element_continuity_manifest",
+  "cases": {
+    "reviewed_rooms_add_to_draw_queue": {
+      "artifact_type": "continuity_draw_queue",
+      "expected_entry_count": 2,
+      "expected_status": "ready"
+    },
+    "stale_queue_entry_blocks_resolution": {
+      "artifact_type": "continuity_draw_queue",
+      "expected_error": "stale_source"
+    },
+    "adjacent_column_fragments_merge": {
+      "category": "column",
+      "expected_canonical_count": 1,
+      "expected_superseded_count": 2
+    },
+    "distinct_close_columns_remain_separate": {
+      "category": "column",
+      "expected_canonical_count": 2,
+      "expected_non_merge_reason": "gap_exceeds_tolerance"
+    },
+    "missing_transform_blocks_continuity": {
+      "expected_error": "unsafe_coordinate_status"
+    }
+  }
+}

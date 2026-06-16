@@ -65,11 +65,33 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("actions")]
         public List<AiRevitAction> Actions { get; set; } = new List<AiRevitAction>();
 
+        [JsonPropertyName("canonical_actions")]
+        public List<AiRevitAction> CanonicalActions { get; set; } = new List<AiRevitAction>();
+
+        [JsonPropertyName("superseded_actions")]
+        public List<SupersededActionRecord> SupersededActions { get; set; } =
+            new List<SupersededActionRecord>();
+
+        [JsonPropertyName("continuity_groups")]
+        public List<ContinuityGroupRecord> ContinuityGroups { get; set; } =
+            new List<ContinuityGroupRecord>();
+
+        [JsonPropertyName("hosted_dependency_remaps")]
+        public List<HostedDependencyRemap> HostedDependencyRemaps { get; set; } =
+            new List<HostedDependencyRemap>();
+
         [JsonIgnore]
         public bool IsNormalizedRoomShell =>
             string.Equals(
                 ArtifactType,
                 "normalized_room_shell_plan",
+                StringComparison.Ordinal);
+
+        [JsonIgnore]
+        public bool IsContinuityResolvedPlan =>
+            string.Equals(
+                ArtifactType,
+                "continuity_resolved_plan",
                 StringComparison.Ordinal);
 
         public static AiRevitActionPlan Load(string path)
@@ -580,6 +602,66 @@ namespace ScanToBIMStudio.ScanToBim
 
         [JsonPropertyName("effective_overlap_tolerance_m")]
         public double EffectiveOverlapToleranceM { get; set; }
+    }
+
+    public sealed class SupersededActionRecord
+    {
+        [JsonPropertyName("superseded_action_id")]
+        public string SupersededActionId { get; set; } = string.Empty;
+
+        [JsonPropertyName("canonical_action_id")]
+        public string CanonicalActionId { get; set; } = string.Empty;
+
+        [JsonPropertyName("source_candidate_id")]
+        public string SourceCandidateId { get; set; } = string.Empty;
+
+        [JsonPropertyName("source_room_id")]
+        public string SourceRoomId { get; set; } = string.Empty;
+
+        [JsonPropertyName("source_ids")]
+        public List<string> SourceIds { get; set; } = new List<string>();
+
+        [JsonPropertyName("reason")]
+        public string Reason { get; set; } = string.Empty;
+    }
+
+    public sealed class ContinuityGroupRecord
+    {
+        [JsonPropertyName("group_id")]
+        public string GroupId { get; set; } = string.Empty;
+
+        [JsonPropertyName("category")]
+        public string Category { get; set; } = string.Empty;
+
+        [JsonPropertyName("member_candidate_ids")]
+        public List<string> MemberCandidateIds { get; set; } = new List<string>();
+
+        [JsonPropertyName("rooms_involved")]
+        public List<string> RoomsInvolved { get; set; } = new List<string>();
+
+        [JsonPropertyName("merge_status")]
+        public string MergeStatus { get; set; } = string.Empty;
+
+        [JsonPropertyName("merge_rationale")]
+        public string MergeRationale { get; set; } = string.Empty;
+    }
+
+    public sealed class HostedDependencyRemap
+    {
+        [JsonPropertyName("dependent_action_id")]
+        public string DependentActionId { get; set; } = string.Empty;
+
+        [JsonPropertyName("original_host_action_id")]
+        public string OriginalHostActionId { get; set; } = string.Empty;
+
+        [JsonPropertyName("canonical_host_action_id")]
+        public string CanonicalHostActionId { get; set; } = string.Empty;
+
+        [JsonPropertyName("status")]
+        public string Status { get; set; } = string.Empty;
+
+        [JsonPropertyName("reason")]
+        public string Reason { get; set; } = string.Empty;
     }
 }
 

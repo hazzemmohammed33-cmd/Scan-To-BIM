@@ -285,7 +285,11 @@ namespace ScanToBIMStudio.Commands
                 }
                 else
                 {
-                    foreach (AiRevitAction action in plan.Actions)
+                    IReadOnlyList<AiRevitAction> executableActions =
+                        plan.IsContinuityResolvedPlan
+                            ? plan.CanonicalActions
+                            : plan.Actions;
+                    foreach (AiRevitAction action in executableActions)
                     {
                         if (!action.Action.StartsWith("create_", StringComparison.Ordinal))
                         {
