@@ -350,13 +350,30 @@ Integrated model fusion changes window behavior:
 - Otherwise, nearby uncertain spans become `ReviewRequired`.
 - A separate post-fusion vertical rectangle pass may complete whole segments of
   any prior label, including accepted clutter, when a strong learned window
-  seed and upper window/review cap band prove a fixed-width corridor. Cap and
-  enclosed segments must be on the same wall plane, at least `80%` horizontally
-  contained by the seed span, vertically oriented, and within the existing
-  window-fragment thickness limit. Caps must lie no more than `50%` of the seed
-  height above it and jointly cover at least `50%` of the seed width. Enclosed
-  segment bounds use a `0.05 m` tolerance; no segment is clipped and the seed
-  width cannot expand.
+  seed and upper window/review cap band prove a corridor. The lower seed may
+  merge co-planar `Window` members that overlap the seed's vertical band and
+  are horizontally connected within the existing bridge distance. Seed members
+  may carry learned `Window` evidence, be existing small bridge promotions, or
+  be final geometry-retained windows from the
+  `geometry_window_near_learned_window` path; all still must pass the same
+  plane, vertical-fragment, and vertical-overlap checks.
+  Cap and enclosed segments must be on the same wall plane, at least `80%`
+  horizontally contained by the merged seed span, vertically oriented, and
+  within the existing window-fragment thickness limit. Caps must lie no more
+  than `50%` of the merged seed height above it and jointly cover at least
+  `50%` of the merged seed width. Enclosed segment bounds use a `0.05 m`
+  tolerance; no segment is clipped and upper cap evidence cannot widen the
+  lower seed.
+- AI Revit review exports one synthetic `Window` candidate per proven vertical
+  rectangle using source ID `window_rectangle_segment_<anchor>`. This gives
+  topology a single drawable opening envelope even when some interior fragments
+  keep their original semantic labels in the segmentation preview.
+- The integrated semantic preview may color non-floor/non-ceiling points inside
+  a proven completion rectangle as `Window` even when the source segment label
+  remains different. It may also append non-duplicated reduced-cloud residual
+  points inside that rectangle as `Window` when their RGB luminance is <= `70`,
+  so dark residual glass points missed by region growing are visible in the
+  reviewer preview. Segment-level CSV/JSON labels remain authoritative.
 
 ## Beam-Like Rules
 

@@ -123,6 +123,38 @@ def test_rejects_opening_too_far_from_every_host():
     )
 
 
+def test_window_can_snap_to_parallel_shell_face_with_relationship_tolerance():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "window_rectangle",
+            "Window",
+            [-0.65, 1.0, 0.9],
+            [-0.55, 2.2, 2.8],
+            rule_status="review_opening_candidate",
+            evidence={"review_subtype": "opening_review", "opening_kind": "window"},
+        )
+    )
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    opening = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "create_wall_opening"
+        and item["source_ids"] == ["window_rectangle"]
+    )
+    assert opening["parameters"]["host_key"] == "wall:west"
+    assert opening["parameters"]["opening"]["height_m"] == pytest.approx(1.9)
+
+
 def test_overlap_validation_uses_metric_host_intervals():
     first = {
         "action_id": "opening_1",

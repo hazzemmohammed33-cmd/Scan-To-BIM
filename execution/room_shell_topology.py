@@ -529,10 +529,18 @@ def _build_openings(
                 bounds,
                 opening_kind,
             )
+            host_tolerance = (
+                max(
+                    tolerances["opening_host_m"],
+                    tolerances["relationship_face_snap_m"],
+                )
+                if opening_kind == "window"
+                else tolerances["opening_host_m"]
+            )
             host_key = _nearest_host(
                 evidence_bounds,
                 wall_hosts,
-                tolerances["opening_host_m"],
+                host_tolerance,
                 prefer_parallel_extent=opening_kind == "window",
             )
             if (

@@ -712,6 +712,10 @@ uses review fallback instead of quiet Tier-B fallback:
 `fusion_outcome = occluded_window_span_review_required`,
 `geometry_plausibility_status = occluded_window_boundary_insufficient`, and
 `fallback_reason = occluded_window_span_uncertain`.
+Accepted room-shell surface evidence (`Floor` or `Ceiling`) is excluded from
+this occluded-window review fallback, so a near-window ceiling/floor candidate
+remains available for room-shell topology instead of being reclassified as a
+window review span.
 Small coplanar bridge fragments between two nearby window segments now have an
 explicit Tier-B and final-fusion promotion path: if a segment stays below the
 configured bridge point-count threshold, remains close to two window anchors,
@@ -724,31 +728,49 @@ geometrically sandwich the small segment. The active defaults are
 
 After ordinary RandLA/Tier-B fusion, integration also runs an order-independent
 segment-wise vertical rectangle completion pass. Within each overlapping
-wall-plane anchor cluster, the largest strong learned `Window` segment seeds a
-fixed-width vertical corridor. The pass searches upward by at most `50%` of the
-seed height for final `Window` or `opening_review` cap fragments on the same
-plane. Each cap must place at least `80%` of its own horizontal span inside the
+wall-plane anchor cluster, the largest strong learned `Window` segment starts
+the lower seed corridor. Before searching upward, the corridor may merge
+whole lower co-planar `Window` members that overlap the seed's vertical band
+and are horizontally connected within the existing bridge distance. Merged
+members may carry learned `Window` evidence, be existing small bridge
+promotions, or be final geometry-retained windows from the
+`geometry_window_near_learned_window` path. They still must pass the same
+co-planar, vertical-fragment, and vertical-overlap gates before they can widen
+the seed.
+The pass then searches upward by at most `50%` of the merged lower seed height
+for final `Window` or `opening_review` cap fragments on the same plane. Each
+cap must place at least `80%` of its own horizontal span inside the merged
 seed span, and cap fragments at a compatible elevation must jointly cover at
-least `50%` of the seed width. The highest qualifying cap band closes the
-rectangle; the seed width is never widened.
+least `50%` of the merged seed width. The highest qualifying cap band closes
+the rectangle; upper cap evidence never widens the lower seed corridor.
 
 A whole segment becomes `Window` with `fusion_outcome =
 window_vertical_rectangle_completion` only when it is on the same wall plane,
 passes the existing vertical-orientation and window-fragment thickness gates,
 has at least `80%` of its own horizontal span inside the corridor, and has full
-vertical bounds inside the seed-bottom-to-cap-top rectangle with `0.05 m`
+vertical bounds inside the merged-seed-bottom-to-cap-top rectangle with `0.05 m`
 tolerance. This path may override any prior semantic label, including accepted
 learned clutter, because the decision is segment-wise geometric containment;
 segments are never clipped. Provenance records the anchor ID, cap IDs,
-containment ratio, original label/outcome, rectangle bounds, and method ID
-`classify.window_vertical_rectangle_completion`. The active defaults live under
-`classification.door_window_review` in `config/geometric_rules.yaml`:
+merged seed member IDs, containment ratio, original label/outcome, rectangle
+bounds, and method ID `classify.window_vertical_rectangle_completion`. The
+active defaults live under `classification.door_window_review` in
+`config/geometric_rules.yaml`:
 
 When a rectangle is proven, an earlier small-bridge promotion is retained only
 if the whole segment lies inside at least one proven corridor. An outside
 bridge is restored to its Tier-B label with `fusion_outcome =
 window_bridge_excluded_by_vertical_rectangle`; ordinary bridge behavior is
 unchanged when no vertical rectangle is proven.
+
+The AI Revit review handoff also emits a synthetic `Window` candidate for each
+proven vertical completion rectangle. Its source ID is
+`window_rectangle_segment_<anchor>` and its bounds come from the completed
+rectangle provenance, so downstream topology can draw one full hosted window
+opening even when some interior scan fragments keep their original semantic
+labels. Room-shell topology may use `relationship_face_snap_m` for window host
+assignment, allowing exterior-offset scan evidence to attach to the normalized
+shell face while keeping door host checks on the stricter opening tolerance.
 
 - `window_vertical_completion_horizontal_containment_ratio: 0.80`
 - `window_vertical_completion_max_gap_height_ratio: 0.50`
@@ -770,10 +792,19 @@ Final segment records now keep:
 - `checkpoint_snapshot`
 - `evidence_summary`
 
-The integrated `*_semantic_labels.xyz` inspection artifact is geometry-segment
-bounded: it colors the points from each geometry segment with that segment's
-final fused label. Point-level RandLA colors are reserved for model-mode
-inspection artifacts and must not create blotchy integrated boundaries.
+The integrated `*_semantic_labels.xyz` inspection artifact normally colors the
+points from each geometry segment with that segment's final fused label.
+Point-level RandLA colors are reserved for model-mode inspection artifacts and
+must not create blotchy integrated boundaries. The one integrated exception is
+a proven window vertical-completion rectangle: non-floor and non-ceiling points
+inside the completed rectangle may be rendered with the `Window` preview color
+even when their whole source segment keeps a different authoritative label.
+The writer also appends non-duplicated reduced-cloud residual points inside the
+same rectangle when they have high-confidence dark window evidence
+(`RGB` luminance <= `70`). This keeps the reviewer-facing point preview
+consistent with the completed window opening, including residual points missed
+by region growing, without clipping or changing segment-level classification
+contracts.
 
 ## Runtime Configuration
 

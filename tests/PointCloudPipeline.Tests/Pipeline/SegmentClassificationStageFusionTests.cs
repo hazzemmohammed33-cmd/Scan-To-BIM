@@ -834,6 +834,37 @@ public sealed class SegmentClassificationStageFusionTests
     }
 
     [Fact]
+    public void BuildFinalClassifications_DoesNotRouteAcceptedCeilingEvidenceToWindowReview()
+    {
+        SegmentFeatures randLaWindow = WindowFeature(0, 0.0f);
+        SegmentFeatures ceilingCandidateNearWindow = ThinWindowFrameFeature(1, xOffset: 0.04f, yOffset: 0.82f);
+
+        var context = Context(randLaWindow, ceilingCandidateNearWindow);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(randLaWindow, SegmentLabel.Window),
+            Classification(ceilingCandidateNearWindow, SegmentLabel.CeilingCandidate));
+        var prediction = Prediction(pointCount: 2);
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            AcceptedVote(1, SegmentLabel.Ceiling, rawClassId: 0, rawClassName: "ceiling")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            prediction,
+            votes);
+
+        SegmentClassification ceiling = results.Single(result => result.SegmentIndex == 1);
+        Assert.Equal(SegmentLabel.CeilingCandidate, ceiling.Label);
+        Assert.Equal("tier_b", ceiling.Source);
+        Assert.Equal("geometry_fallback", ceiling.FusionOutcome);
+        Assert.Equal(SegmentLabel.Ceiling, ceiling.LearnedMappedLabel);
+    }
+
+    [Fact]
     public void BuildFinalClassifications_CompletesWholeSegmentsInsideLearnedSeedRectangle()
     {
         SegmentFeatures seed = VerticalRectangleFeature(0, 0f, 6f, 2f, 4f);
@@ -874,6 +905,93 @@ public sealed class SegmentClassificationStageFusionTests
         Assert.NotEqual(
             SegmentLabel.Window,
             results.Single(result => result.SegmentIndex == 4).Label);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_MergesLowerCoplanarWindowSeedsBeforeCompletingRectangle()
+    {
+        SegmentFeatures mainSeed = VerticalRectangleFeature(0, 0f, 1f, 2f, 4f);
+        SegmentFeatures lowerExtension = VerticalRectangleFeature(1, 1.05f, 1.4f, 2f, 4f, pointCount: 120);
+        SegmentFeatures mainCap = VerticalRectangleFeature(2, 0.2f, 0.8f, 5f, 5.4f, pointCount: 80);
+        SegmentFeatures edgeCap = VerticalRectangleFeature(3, 0.85f, 1.35f, 5f, 5.4f, pointCount: 80);
+        SegmentFeatures enclosedWall = VerticalRectangleFeature(4, 1.0f, 1.35f, 4.15f, 4.8f, pointCount: 600);
+        SegmentFeatures lateralFragment = VerticalRectangleFeature(5, 1.75f, 2.1f, 4.15f, 4.8f, pointCount: 600);
+
+        var context = Context(mainSeed, lowerExtension, mainCap, edgeCap, enclosedWall, lateralFragment);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(mainSeed, SegmentLabel.Wall),
+            Classification(lowerExtension, SegmentLabel.Window),
+            Classification(mainCap, SegmentLabel.FinishSurfaceCandidate),
+            Classification(edgeCap, SegmentLabel.FinishSurfaceCandidate),
+            Classification(enclosedWall, SegmentLabel.Wall),
+            Classification(lateralFragment, SegmentLabel.Wall));
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            AcceptedWindowVote(1),
+            AcceptedWindowVote(2),
+            AcceptedWindowVote(3),
+            AcceptedVote(4, SegmentLabel.Wall, 2, "wall"),
+            AcceptedVote(5, SegmentLabel.Clutter, 12, "clutter")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(pointCount: 5),
+            votes);
+
+        SegmentClassification completed = results.Single(result => result.SegmentIndex == 4);
+        Assert.Equal(SegmentLabel.Window, completed.Label);
+        Assert.Equal("window_vertical_rectangle_completion", completed.FusionOutcome);
+        Assert.Contains("seed_member_ids=segment_000000,segment_000001", completed.EvidenceSummary);
+        Assert.Contains("cap_ids=segment_000002,segment_000003", completed.EvidenceSummary);
+        Assert.NotEqual(
+            SegmentLabel.Window,
+            results.Single(result => result.SegmentIndex == 5).Label);
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_MergesGeometryRetainedLowerWindowSeedsBeforeCompletingRectangle()
+    {
+        SegmentFeatures learnedSeed = VerticalRectangleFeature(0, 0f, 1f, 2f, 4f);
+        SegmentFeatures retainedGeometryWindow = VerticalRectangleFeature(1, 1.05f, 1.4f, 2f, 4f, pointCount: 120);
+        SegmentFeatures mainCap = VerticalRectangleFeature(2, 0.2f, 0.8f, 5f, 5.4f, pointCount: 80);
+        SegmentFeatures edgeCap = VerticalRectangleFeature(3, 0.85f, 1.35f, 5f, 5.4f, pointCount: 80);
+        SegmentFeatures enclosedClutter = VerticalRectangleFeature(4, 1.0f, 1.35f, 4.15f, 4.8f, pointCount: 600);
+
+        var context = Context(learnedSeed, retainedGeometryWindow, mainCap, edgeCap, enclosedClutter);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(learnedSeed, SegmentLabel.Wall),
+            Classification(retainedGeometryWindow, SegmentLabel.Window),
+            Classification(mainCap, SegmentLabel.FinishSurfaceCandidate),
+            Classification(edgeCap, SegmentLabel.FinishSurfaceCandidate),
+            Classification(enclosedClutter, SegmentLabel.Clutter));
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedWindowVote(0),
+            AcceptedVote(1, SegmentLabel.Clutter, 12, "clutter"),
+            AcceptedWindowVote(2),
+            AcceptedWindowVote(3),
+            AcceptedVote(4, SegmentLabel.Clutter, 12, "clutter")
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(pointCount: 5),
+            votes);
+
+        SegmentClassification retained = results.Single(result => result.SegmentIndex == 1);
+        Assert.Equal(SegmentLabel.Window, retained.Label);
+        Assert.Equal("geometry_window_near_learned_window", retained.FusionOutcome);
+
+        SegmentClassification completed = results.Single(result => result.SegmentIndex == 4);
+        Assert.Equal(SegmentLabel.Window, completed.Label);
+        Assert.Equal("window_vertical_rectangle_completion", completed.FusionOutcome);
+        Assert.Contains("seed_member_ids=segment_000000,segment_000001", completed.EvidenceSummary);
     }
 
     [Fact]

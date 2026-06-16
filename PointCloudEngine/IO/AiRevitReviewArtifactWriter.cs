@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using PointCloudEngine.Bim;
 using PointCloudEngine.Classification;
 using PointCloudEngine.Features;
@@ -38,7 +40,7 @@ namespace PointCloudEngine.IO
             RevitLevelContext defaultLevel = projectContext.ResolveDefaultLevel();
             var featureBySegment = features.ToDictionary(feature => feature.SegmentIndex);
             var skipped = new List<AiSkippedSegment>();
-            var candidates = classifications
+            object[] segmentCandidates = classifications
                 .OrderBy(classification => classification.SegmentIndex)
                 .Select(classification => TryBuildCandidate(
                     classification,
@@ -48,6 +50,17 @@ namespace PointCloudEngine.IO
                     defaultLevel,
                     skipped))
                 .Where(candidate => candidate != null)
+                .Select(candidate => candidate!)
+                .ToArray();
+            object[] rectangleCandidates = BuildWindowRectangleCompletionCandidates(
+                    classifications,
+                    featureBySegment,
+                    projectContext,
+                    defaultLevel,
+                    context.Config.BimExport.FinalExportMinConfidence)
+                .ToArray();
+            object[] candidates = segmentCandidates
+                .Concat(rectangleCandidates)
                 .ToArray();
 
             var skippedReasonCounts = skipped
@@ -221,6 +234,159 @@ namespace PointCloudEngine.IO
                 allow_local_placement_for_demo =
                     projectContext.Coordinates.AllowLocalPlacementForDemo
             };
+        }
+
+        private static IEnumerable<object> BuildWindowRectangleCompletionCandidates(
+            IReadOnlyList<SegmentClassification> classifications,
+            IReadOnlyDictionary<int, SegmentFeatures> featureBySegment,
+            RevitProjectContext projectContext,
+            RevitLevelContext defaultLevel,
+            float finalExportMinConfidence)
+        {
+            var groups = new Dictionary<string, List<(SegmentClassification Classification, WindowRectangleCompletion Rectangle)>>(
+                StringComparer.Ordinal);
+            foreach (SegmentClassification classification in classifications)
+            {
+                if (classification.Label != SegmentLabel.Window ||
+                    !string.Equals(
+                        classification.FusionOutcome,
+                        "window_vertical_rectangle_completion",
+                        StringComparison.Ordinal) ||
+                    !TryParseWindowRectangleCompletion(
+                        classification.EvidenceSummary,
+                        out WindowRectangleCompletion rectangle))
+                {
+                    continue;
+                }
+
+                if (!groups.TryGetValue(rectangle.Key, out List<(SegmentClassification, WindowRectangleCompletion)>? group))
+                {
+                    group = new List<(SegmentClassification, WindowRectangleCompletion)>();
+                    groups[rectangle.Key] = group;
+                }
+
+                group.Add((classification, rectangle));
+            }
+
+            foreach (List<(SegmentClassification Classification, WindowRectangleCompletion Rectangle)> group in groups
+                         .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                         .Select(entry => entry.Value))
+            {
+                WindowRectangleCompletion rectangle = group[0].Rectangle;
+                HashSet<int> sourceIndexes = rectangle.SourceSegmentIndexes
+                    .Concat(group.Select(item => item.Classification.SegmentIndex))
+                    .ToHashSet();
+                SegmentFeatures[] sourceFeatures = sourceIndexes
+                    .Select(index => featureBySegment.TryGetValue(index, out SegmentFeatures? feature)
+                        ? feature
+                        : null)
+                    .Where(feature => feature != null)
+                    .Select(feature => feature!)
+                    .ToArray();
+                if (sourceFeatures.Length == 0)
+                {
+                    continue;
+                }
+
+                AiBoxGeometry geometry = BuildWindowRectangleGeometry(rectangle, sourceFeatures);
+                projectContext.CategoryRules.TryGetValue("Window", out RevitCategoryRule? rule);
+                rule ??= new RevitCategoryRule { Create = false };
+                float confidence = Math.Min(
+                    0.99f,
+                    Math.Max(
+                        finalExportMinConfidence + 0.01f,
+                        group.Max(item => item.Classification.Confidence)));
+                string ruleStatus = DetermineRuleStatus(
+                    "Window",
+                    geometry,
+                    rule,
+                    confidence,
+                    finalExportMinConfidence);
+                string targetType = string.IsNullOrWhiteSpace(rule.DefaultRevitType)
+                    ? "Generic Window"
+                    : rule.DefaultRevitType;
+                string anchorId = SegmentId(rectangle.AnchorSegmentIndex);
+                string rectangleSourceId = $"window_rectangle_{anchorId}";
+                string candidateId = $"revit_{rectangleSourceId}";
+                string[] originalSourceIds = sourceIndexes
+                    .OrderBy(index => index)
+                    .Select(SegmentId)
+                    .ToArray();
+
+                yield return new
+                {
+                    id = candidateId,
+                    source_ids = new[] { rectangleSourceId },
+                    segment_id = rectangleSourceId,
+                    category = "Window",
+                    rule_status = ruleStatus,
+                    confidence,
+                    revit = new
+                    {
+                        target_category = "Windows",
+                        target_type = targetType,
+                        level = defaultLevel.Name,
+                        base_offset_m = geometry.MinZ - defaultLevel.ElevationM,
+                        ask_before_drawing = projectContext.AiPolicy.AskBeforeDrawing
+                    },
+                    geometry_for_revit = BuildGeometry("Window", geometry, rule),
+                    evidence = new
+                    {
+                        bounds = new
+                        {
+                            min = new[] { geometry.MinX, geometry.MinY, geometry.MinZ },
+                            max = new[] { geometry.MaxX, geometry.MaxY, geometry.MaxZ }
+                        },
+                        source_bounds = new
+                        {
+                            min = new[] { geometry.MinX, geometry.MinY, geometry.MinZ },
+                            max = new[] { geometry.MaxX, geometry.MaxY, geometry.MaxZ }
+                        },
+                        review_subtype = "opening_review",
+                        opening_kind = "window",
+                        dimensions_m = new
+                        {
+                            x = geometry.SizeX,
+                            y = geometry.SizeY,
+                            z = geometry.SizeZ
+                        },
+                        area_m2 = Math.Max(geometry.SizeX, geometry.SizeY) * geometry.SizeZ,
+                        point_count = sourceFeatures.Sum(feature => feature.PointCount),
+                        label = SegmentLabel.Window,
+                        source = "fusion",
+                        decision_tier = "synthetic_review_candidate",
+                        fusion_outcome = "window_vertical_rectangle_completion",
+                        promotion_status = "review_only",
+                        learned_evidence_status = "rectangle_completion",
+                        learned_coverage_ratio = (float?)null,
+                        learned_winning_vote_ratio = (float?)null,
+                        learned_mean_confidence = (float?)null,
+                        geometry_plausibility_status = "plausible_window_vertical_rectangle",
+                        fallback_reason = (string?)null,
+                        evidence_summary =
+                            $"synthetic window rectangle candidate from vertical completion; " +
+                            $"anchor_id={anchorId}; original_source_ids={string.Join(",", originalSourceIds)}; " +
+                            $"rectangle_axis={rectangle.Axis}; horizontal=[{rectangle.HorizontalMin:F3},{rectangle.HorizontalMax:F3}]; " +
+                            $"vertical=[{rectangle.VerticalMin:F3},{rectangle.VerticalMax:F3}]",
+                        method_ids = new[] { "classify.window_vertical_rectangle_completion" },
+                        warnings = new[] { "synthetic_window_rectangle_from_completed_segments" }
+                    },
+                    inference = new
+                    {
+                        has_inferred_geometry = true,
+                        inferred_spans = new[]
+                        {
+                            new
+                            {
+                                kind = "window_vertical_rectangle_completion",
+                                original_source_ids = originalSourceIds
+                            }
+                        },
+                        inferred_geometry_allowed = projectContext.AiPolicy.AllowInferredGeometry,
+                        merge_wall_fragments_allowed = projectContext.AiPolicy.AllowMergeWallFragments
+                    }
+                };
+            }
         }
 
         private static object? TryBuildCandidate(
@@ -529,6 +695,88 @@ namespace PointCloudEngine.IO
             return !string.IsNullOrWhiteSpace(category);
         }
 
+        private static AiBoxGeometry BuildWindowRectangleGeometry(
+            WindowRectangleCompletion rectangle,
+            IReadOnlyList<SegmentFeatures> sourceFeatures)
+        {
+            float planeMin;
+            float planeMax;
+            if (string.Equals(rectangle.Axis, "HorizontalY", StringComparison.Ordinal))
+            {
+                planeMin = sourceFeatures.Min(feature => Math.Min(feature.MinX, feature.MaxX));
+                planeMax = sourceFeatures.Max(feature => Math.Max(feature.MinX, feature.MaxX));
+                return new AiBoxGeometry(
+                    planeMin,
+                    rectangle.HorizontalMin,
+                    rectangle.VerticalMin,
+                    planeMax,
+                    rectangle.HorizontalMax,
+                    rectangle.VerticalMax);
+            }
+
+            planeMin = sourceFeatures.Min(feature => Math.Min(feature.MinY, feature.MaxY));
+            planeMax = sourceFeatures.Max(feature => Math.Max(feature.MinY, feature.MaxY));
+            return new AiBoxGeometry(
+                rectangle.HorizontalMin,
+                planeMin,
+                rectangle.VerticalMin,
+                rectangle.HorizontalMax,
+                planeMax,
+                rectangle.VerticalMax);
+        }
+
+        private static bool TryParseWindowRectangleCompletion(
+            string? evidenceSummary,
+            out WindowRectangleCompletion rectangle)
+        {
+            rectangle = default;
+            if (string.IsNullOrWhiteSpace(evidenceSummary))
+            {
+                return false;
+            }
+
+            Match match = Regex.Match(
+                evidenceSummary,
+                @"anchor_id=segment_(?<anchor>\d+).*?seed_member_ids=(?<seeds>[^;]+);\s*cap_ids=(?<caps>[^;]+).*?rectangle_axis=(?<axis>\w+);\s*horizontal=\[(?<hmin>-?\d+(?:\.\d+)?),(?<hmax>-?\d+(?:\.\d+)?)\];\s*vertical=\[(?<vmin>-?\d+(?:\.\d+)?),(?<vmax>-?\d+(?:\.\d+)?)\]",
+                RegexOptions.CultureInvariant);
+            if (!match.Success)
+            {
+                return false;
+            }
+
+            int anchor = int.Parse(match.Groups["anchor"].Value, CultureInfo.InvariantCulture);
+            float horizontalMin = float.Parse(match.Groups["hmin"].Value, CultureInfo.InvariantCulture);
+            float horizontalMax = float.Parse(match.Groups["hmax"].Value, CultureInfo.InvariantCulture);
+            float verticalMin = float.Parse(match.Groups["vmin"].Value, CultureInfo.InvariantCulture);
+            float verticalMax = float.Parse(match.Groups["vmax"].Value, CultureInfo.InvariantCulture);
+            if (horizontalMax <= horizontalMin || verticalMax <= verticalMin)
+            {
+                return false;
+            }
+
+            HashSet<int> sourceIndexes = SegmentIndexes(match.Groups["seeds"].Value)
+                .Concat(SegmentIndexes(match.Groups["caps"].Value))
+                .Append(anchor)
+                .ToHashSet();
+            rectangle = new WindowRectangleCompletion(
+                anchor,
+                match.Groups["axis"].Value,
+                horizontalMin,
+                horizontalMax,
+                verticalMin,
+                verticalMax,
+                sourceIndexes);
+            return true;
+        }
+
+        private static IEnumerable<int> SegmentIndexes(string value)
+        {
+            foreach (Match match in Regex.Matches(value, @"segment_(?<index>\d+)", RegexOptions.CultureInvariant))
+            {
+                yield return int.Parse(match.Groups["index"].Value, CultureInfo.InvariantCulture);
+            }
+        }
+
         private static bool TryBuildBox(SegmentFeatures feature, out AiBoxGeometry geometry, out string warning)
         {
             warning = string.Empty;
@@ -564,6 +812,46 @@ namespace PointCloudEngine.IO
             };
 
         private static string SegmentId(int segmentIndex) => $"segment_{segmentIndex:D6}";
+
+        private readonly struct WindowRectangleCompletion
+        {
+            public WindowRectangleCompletion(
+                int anchorSegmentIndex,
+                string axis,
+                float horizontalMin,
+                float horizontalMax,
+                float verticalMin,
+                float verticalMax,
+                IReadOnlySet<int> sourceSegmentIndexes)
+            {
+                AnchorSegmentIndex = anchorSegmentIndex;
+                Axis = axis;
+                HorizontalMin = horizontalMin;
+                HorizontalMax = horizontalMax;
+                VerticalMin = verticalMin;
+                VerticalMax = verticalMax;
+                SourceSegmentIndexes = sourceSegmentIndexes;
+            }
+
+            public int AnchorSegmentIndex { get; }
+
+            public string Axis { get; }
+
+            public float HorizontalMin { get; }
+
+            public float HorizontalMax { get; }
+
+            public float VerticalMin { get; }
+
+            public float VerticalMax { get; }
+
+            public IReadOnlySet<int> SourceSegmentIndexes { get; }
+
+            public string Key =>
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{AnchorSegmentIndex}:{Axis}:{HorizontalMin:F3}:{HorizontalMax:F3}:{VerticalMin:F3}:{VerticalMax:F3}");
+        }
 
         private sealed class AiSkippedSegment
         {

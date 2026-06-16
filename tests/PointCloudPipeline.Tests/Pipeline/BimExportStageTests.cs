@@ -379,6 +379,71 @@ public sealed class BimExportStageTests
     }
 
     [Fact]
+    public void AiRevitReview_EmitsSyntheticWindowRectangleForVerticalCompletion()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit);
+            context.SegmentFeatures = new[]
+            {
+                WindowRectangleFeature(70, 0.00f, 0.05f, 0.00f, 1.00f, 0.90f, 2.00f),
+                WindowRectangleFeature(118, 0.00f, 0.05f, 0.10f, 1.20f, 3.00f, 3.10f),
+                WindowRectangleFeature(21, 0.00f, 0.05f, 0.00f, 1.20f, 2.40f, 2.90f)
+            };
+            context.SegmentClassifications = new[]
+            {
+                new SegmentClassification
+                {
+                    SegmentIndex = 21,
+                    Label = SegmentLabel.Window,
+                    Confidence = 0.63f,
+                    Source = "fusion",
+                    FusionOutcome = "window_vertical_rectangle_completion",
+                    PromotionStatus = "review_only",
+                    MethodIds = new[] { "classify.window_vertical_rectangle_completion" },
+                    EvidenceSummary =
+                        "window vertical rectangle completion: anchor_id=segment_000070; " +
+                        "seed_member_ids=segment_000070; cap_ids=segment_000118; " +
+                        "containment_ratio=0.967; original_label=Wall; original_outcome=learned_wall_priority_override; " +
+                        "rectangle_axis=HorizontalY; horizontal=[0.000,1.400]; vertical=[0.900,3.100]"
+                }
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement candidates = document.RootElement.GetProperty("candidates");
+            JsonElement rectangle = Assert.Single(
+                candidates.EnumerateArray(),
+                candidate => candidate.GetProperty("id").GetString() == "revit_window_rectangle_segment_000070");
+            Assert.Equal("Window", rectangle.GetProperty("category").GetString());
+            Assert.Equal(
+                "review_opening_candidate",
+                rectangle.GetProperty("rule_status").GetString());
+            Assert.Equal(
+                "window_rectangle_segment_000070",
+                rectangle.GetProperty("source_ids")[0].GetString());
+            JsonElement bounds = rectangle
+                .GetProperty("geometry_for_revit")
+                .GetProperty("bounds");
+            Assert.Equal(0.0, bounds.GetProperty("min")[0].GetDouble(), precision: 3);
+            Assert.Equal(0.0, bounds.GetProperty("min")[1].GetDouble(), precision: 3);
+            Assert.Equal(0.9, bounds.GetProperty("min")[2].GetDouble(), precision: 3);
+            Assert.Equal(0.05, bounds.GetProperty("max")[0].GetDouble(), precision: 3);
+            Assert.Equal(1.4, bounds.GetProperty("max")[1].GetDouble(), precision: 3);
+            Assert.Equal(3.1, bounds.GetProperty("max")[2].GetDouble(), precision: 3);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void AiRevitReview_SameHandoffChangesWithProjectContext()
     {
         string outputDirectory = CreateTempDirectory();
@@ -538,6 +603,35 @@ public sealed class BimExportStageTests
             CentroidY = 0.1f,
             CentroidZ = 1.4f,
             AreaM2 = 0.8f,
+            Planarity = 0.9f,
+            Verticality = 0.9f
+        };
+
+    private static SegmentFeatures WindowRectangleFeature(
+        int index,
+        float minX,
+        float maxX,
+        float minY,
+        float maxY,
+        float minZ,
+        float maxZ) =>
+        new()
+        {
+            SegmentIndex = index,
+            PointCount = 100,
+            MinX = minX,
+            MaxX = maxX,
+            MinY = minY,
+            MaxY = maxY,
+            MinZ = minZ,
+            MaxZ = maxZ,
+            SizeX = maxX - minX,
+            SizeY = maxY - minY,
+            SizeZ = maxZ - minZ,
+            CentroidX = (minX + maxX) * 0.5f,
+            CentroidY = (minY + maxY) * 0.5f,
+            CentroidZ = (minZ + maxZ) * 0.5f,
+            AreaM2 = (maxY - minY) * (maxZ - minZ),
             Planarity = 0.9f,
             Verticality = 0.9f
         };
