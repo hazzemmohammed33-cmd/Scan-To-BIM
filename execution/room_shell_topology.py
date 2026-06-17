@@ -410,6 +410,7 @@ def _build_walls(
         for candidate in wall_candidates
         if not _is_partial_height_partition(candidate)
     ]
+    beam_candidates = _candidates_by_category(candidates, "Beam")
     sides = _side_definitions(footprint, base)
     assigned: dict[str, list[dict[str, Any]]] = {key: [] for key in sides}
     for candidate in wall_candidates:
@@ -422,17 +423,35 @@ def _build_walls(
         for side_name, supporting in assigned.items()
         if not supporting
     ]
-    if len(missing_sides) > 1:
+    beam_support = _beam_supported_missing_sides(
+        beam_candidates,
+        missing_sides,
+        sides,
+        tolerances,
+    )
+    unsupported_sides = [
+        side for side in missing_sides if side not in beam_support
+    ]
+    if len(unsupported_sides) > 1:
         raise TopologyValidationError(
             "Room shell has more than one unsupported boundary side: "
-            + ", ".join(missing_sides)
+            + ", ".join(unsupported_sides)
         )
+    if beam_support:
+        footprint = _apply_beam_supported_footprint(
+            footprint,
+            beam_support,
+        )
+        sides = _side_definitions(footprint, base)
 
     actions: list[dict[str, Any]] = []
     hosts: dict[str, dict[str, Any]] = {}
     for side_name, line in sides.items():
-        supporting = assigned[side_name]
-        inferred = len(supporting) == 0
+        wall_supporting = assigned[side_name]
+        beam_supporting = beam_support.get(side_name, [])
+        supporting = wall_supporting or beam_supporting
+        inferred = len(wall_supporting) == 0 and len(beam_supporting) == 0
+        beam_supported = len(wall_supporting) == 0 and len(beam_supporting) > 0
         source_ids = list(
             dict.fromkeys(
                 source
@@ -447,7 +466,10 @@ def _build_walls(
                     + _candidate_sources(_select_dominant(_candidates_by_category(candidates, "Ceiling")))
                 )
             )
-        provenance = "inferred" if inferred else _wall_provenance(supporting, line)
+        if beam_supported:
+            provenance = "beam_supported"
+        else:
+            provenance = "inferred" if inferred else _wall_provenance(wall_supporting, line)
         action_id = f"shell_wall_{side_name}"
         host_key = f"wall:{side_name}"
         confidence = (
@@ -455,7 +477,7 @@ def _build_walls(
             if supporting
             else 0.65
         )
-        thickness = _wall_thickness(supporting)
+        thickness = _wall_thickness(wall_supporting)
         interior_normal = _interior_wall_normal(side_name)
         action = {
             "action_id": action_id,
@@ -465,13 +487,19 @@ def _build_walls(
             "reason": (
                 "Boundary side inferred from dominant surfaces and adjacent sides."
                 if inferred
+                else "Boundary side anchored by beam evidence along the room edge."
+                if beam_supported
                 else "Observed wall normalized to the closed room footprint."
             ),
             "parameters": {
                 "candidate_id": action_id,
                 "category": "Wall",
                 "rule_status": (
-                    "inferred_shell_wall" if inferred else "normalized_shell_wall"
+                    "inferred_shell_wall"
+                    if inferred
+                    else "beam_supported_shell_wall"
+                    if beam_supported
+                    else "normalized_shell_wall"
                 ),
                 "host_key": host_key,
                 "provenance": provenance,
@@ -1991,6 +2019,110 @@ def _side_definitions(
     }
 
 
+def _beam_supported_missing_sides(
+    beam_candidates: list[dict[str, Any]],
+    missing_sides: list[str],
+    sides: dict[str, list[list[float]]],
+    tolerances: dict[str, float],
+) -> dict[str, list[dict[str, Any]]]:
+    if not missing_sides:
+        return {}
+    candidates_by_side: dict[str, list[tuple[dict[str, Any], float]]] = {
+        side: [] for side in missing_sides
+    }
+    proximity_tolerance = max(
+        tolerances["side_assignment_m"],
+        tolerances["relationship_face_snap_m"],
+    )
+    for candidate in beam_candidates:
+        try:
+            bounds = _candidate_bounds(candidate)
+        except TopologyValidationError:
+            continue
+        side = _assign_side(bounds, sides, proximity_tolerance)
+        if side not in candidates_by_side:
+            continue
+        if not _beam_spans_side(bounds, side, tolerances["minimum_wall_span_m"]):
+            continue
+        coordinate = _beam_room_face_coordinate(bounds, side)
+        side_coordinate = _side_coordinate(sides[side], side)
+        narrow = min(bounds.width, bounds.depth)
+        allowed_distance = max(proximity_tolerance, narrow * 2.0)
+        if abs(coordinate - side_coordinate) > allowed_distance:
+            continue
+        candidates_by_side[side].append((candidate, coordinate))
+
+    result: dict[str, list[dict[str, Any]]] = {}
+    for side, matches in candidates_by_side.items():
+        if not matches:
+            continue
+        coordinates = [coordinate for _, coordinate in matches]
+        if max(coordinates) - min(coordinates) > proximity_tolerance:
+            continue
+        result[side] = [candidate for candidate, _ in matches]
+    return result
+
+
+def _apply_beam_supported_footprint(
+    footprint: dict[str, float],
+    beam_support: dict[str, list[dict[str, Any]]],
+) -> dict[str, float]:
+    result = dict(footprint)
+    for side, candidates in beam_support.items():
+        coordinates = [
+            _beam_room_face_coordinate(_candidate_bounds(candidate), side)
+            for candidate in candidates
+        ]
+        if not coordinates:
+            continue
+        coordinate = sum(coordinates) / len(coordinates)
+        if side == "south":
+            result["min_y"] = coordinate
+        elif side == "north":
+            result["max_y"] = coordinate
+        elif side == "west":
+            result["min_x"] = coordinate
+        elif side == "east":
+            result["max_x"] = coordinate
+    if result["max_x"] <= result["min_x"] or result["max_y"] <= result["min_y"]:
+        raise TopologyValidationError(
+            "Beam-supported room shell footprint is invalid."
+        )
+    return result
+
+
+def _beam_spans_side(
+    bounds: Bounds,
+    side: str,
+    minimum_span: float,
+) -> bool:
+    return (
+        bounds.width >= minimum_span
+        if side in {"south", "north"}
+        else bounds.depth >= minimum_span
+    )
+
+
+def _beam_room_face_coordinate(bounds: Bounds, side: str) -> float:
+    if side == "south":
+        return bounds.maximum[1]
+    if side == "north":
+        return bounds.minimum[1]
+    if side == "west":
+        return bounds.maximum[0]
+    if side == "east":
+        return bounds.minimum[0]
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
+def _side_coordinate(line: list[list[float]], side: str) -> float:
+    if side in {"south", "north"}:
+        return float(line[0][1])
+    if side in {"east", "west"}:
+        return float(line[0][0])
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
 def _interior_wall_normal(side: str) -> tuple[int, int]:
     normals = {
         "south": (0, 1),
@@ -2151,11 +2283,7 @@ def _opening_rectangle(
     wall_start = min(p0[0], p1[0]) if horizontal else min(p0[1], p1[1])
     wall_end = max(p0[0], p1[0]) if horizontal else max(p0[1], p1[1])
     observed_center = bounds.center[0] if horizontal else bounds.center[1]
-    observed_width = (
-        max(bounds.width, bounds.depth)
-        if kind == "door"
-        else (bounds.width if horizontal else bounds.depth)
-    )
+    observed_width = bounds.width if horizontal else bounds.depth
     width = min(2.4, observed_width)
     lower = max(wall_start + corner_clearance, observed_center - width / 2)
     upper = min(wall_end - corner_clearance, observed_center + width / 2)
@@ -2196,11 +2324,7 @@ def _validate_opening_observation(
 ) -> None:
     p0, p1 = line
     horizontal = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
-    observed_width = (
-        max(bounds.width, bounds.depth)
-        if kind == "door"
-        else (bounds.width if horizontal else bounds.depth)
-    )
+    observed_width = bounds.width if horizontal else bounds.depth
     minimum_width = 0.60 if kind == "door" else 0.35
     minimum_height = 1.80 if kind == "door" else 0.35
     if observed_width < minimum_width:

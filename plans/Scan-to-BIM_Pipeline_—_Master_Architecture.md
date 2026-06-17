@@ -344,8 +344,12 @@ creation offsets those face paths outward by half the wall thickness before
 calling Revit's centerline-based wall API, then records the wall location line
 as Finish Face: Interior when Revit exposes the parameter. Observed wall
 geometry remains in the artifact for audit while executable geometry is
-normalized. Missing boundary walls and valid inferred door/window openings are
-per-item approval gated. Invalid,
+normalized. When a boundary wall segment is missing but a parallel beam spans
+that same room edge near the floor/ceiling footprint, the beam's room-facing
+side may anchor that missing wall as `beam_supported_shell_wall`; beams that are
+internal, too short, non-parallel, or too far from the edge cannot move the room
+shell. Missing boundary walls without wall or beam support and valid inferred
+door/window openings are per-item approval gated. Invalid,
 ambiguous, or overlapping observations remain visible in the topology review
 as read-only evidence and cannot become executable through approval. Door host selection uses the
 observation edge nearest the completed wall, not the displaced centroid of an
@@ -353,8 +357,10 @@ open leaf. The stage never invents an opening when the compact handoff contains
 no Door or Window evidence.
 Related same-kind door/window fragments on the same completed host are grouped
 before sizing. Width is measured along the host direction; height and sill are
-measured vertically from the resolved floor. Fragment bounds are evidence only,
-not final Revit dimensions. The grouped estimate remains immutable audit
+measured vertically from the resolved floor. Door leaf swing depth is ignored
+for the opening span so the hosted door remains centered on the wall gap instead
+of the observed open panel envelope. Fragment bounds are evidence only, not
+final Revit dimensions. The grouped estimate remains immutable audit
 evidence while target window dimensions are rounded to `0.05 m` and target door
 opening dimensions are rounded to `0.10 m`. For doors, the hosted-family target
 width adds a configurable total frame allowance of `0.075 m` after opening

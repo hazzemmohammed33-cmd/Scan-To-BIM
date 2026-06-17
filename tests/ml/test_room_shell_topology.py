@@ -123,6 +123,101 @@ def test_scanner_visible_floor_top_and_ceiling_lower_faces_define_room_height():
     assert wall["parameters"]["geometry_for_revit"]["height_m"] == pytest.approx(2.78)
 
 
+def test_beam_along_missing_side_anchors_wall_room_face():
+    review = create_review_handoff()
+    review["candidates"] = [
+        item for item in review["candidates"] if item["id"] != "wall_s"
+    ]
+    review["candidates"].append(
+        fixtures._candidate(
+            "south_edge_beam",
+            "Beam",
+            [0.0, 0.25, 2.70],
+            [5.0, 0.55, 3.10],
+        )
+    )
+    plan = create_action_plan()
+    plan["actions"] = [
+        item for item in plan["actions"] if "wall_s" not in item["source_ids"]
+    ]
+
+    result = topology.build_normalized_plan(
+        plan,
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    south = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "create_wall"
+        and item["parameters"]["host_key"] == "wall:south"
+    )
+    geometry = south["parameters"]["geometry_for_revit"]
+
+    assert south["source_ids"] == ["south_edge_beam"]
+    assert south["parameters"]["provenance"] == "beam_supported"
+    assert south["parameters"]["rule_status"] == "beam_supported_shell_wall"
+    assert south["parameters"]["approval"] == {
+        "required": False,
+        "state": "approved",
+    }
+    assert geometry["centerline"][0] == pytest.approx([5.0, 0.55, 0.2])
+    assert geometry["centerline"][1] == pytest.approx([0.0, 0.55, 0.2])
+    assert geometry["location_line"] == "finish_face_interior"
+
+
+def test_internal_beam_does_not_anchor_missing_wall_side():
+    review = create_review_handoff()
+    review["candidates"] = [
+        item for item in review["candidates"] if item["id"] != "wall_s"
+    ]
+    review["candidates"].append(
+        fixtures._candidate("wall_w", "Wall", [0, 0, 0.1], [0.2, 4, 2.9])
+    )
+    review["candidates"].append(
+        fixtures._candidate(
+            "internal_beam",
+            "Beam",
+            [0.0, 1.8, 2.70],
+            [5.0, 2.1, 3.10],
+        )
+    )
+    plan = create_action_plan()
+    plan["actions"] = [
+        item for item in plan["actions"] if "wall_s" not in item["source_ids"]
+    ]
+    plan["actions"].append(fixtures._action("wall_w_action", "create_wall", "wall_w"))
+
+    result = topology.build_normalized_plan(
+        plan,
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    south = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "create_wall"
+        and item["parameters"]["host_key"] == "wall:south"
+    )
+    geometry = south["parameters"]["geometry_for_revit"]
+
+    assert south["parameters"]["provenance"] == "inferred"
+    assert south["parameters"]["approval"] == {
+        "required": True,
+        "state": "pending",
+    }
+    assert geometry["centerline"][0] == pytest.approx([5.0, 0.0, 0.2])
+    assert geometry["centerline"][1] == pytest.approx([0.0, 0.0, 0.2])
+
+
 def test_preserves_observed_geometry_separately():
     result = _build()
     observed = next(
@@ -604,6 +699,34 @@ def test_rounds_window_and_door_targets_without_changing_estimates():
     assert topology._round_to_step(1.699, 0.05) == pytest.approx(1.70)
     assert topology._round_to_step(0.794, 0.10) == pytest.approx(0.80)
     assert topology._round_to_step(2.141, 0.10) == pytest.approx(2.10)
+
+
+def test_open_door_uses_host_wall_span_not_leaf_swing_depth():
+    review = create_review_handoff()
+    door = next(item for item in review["candidates"] if item["id"] == "door_1")
+    door["evidence"]["source_bounds"] = {
+        "min": [3.2, 1.0, 0.0],
+        "max": [5.0, 1.8, 2.1],
+    }
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    opening = next(
+        item for item in result["actions"] if item["action"] == "create_wall_opening"
+    )
+    geometry = opening["parameters"]["opening"]
+
+    assert opening["parameters"]["host_key"] == "wall:east"
+    assert geometry["width_m"] == pytest.approx(0.8)
+    assert geometry["corner_points"][0] == pytest.approx([5.0, 1.0, 0.2])
+    assert geometry["corner_points"][1] == pytest.approx([5.0, 1.8, 2.3])
 
 
 def test_groups_columns_and_beams_into_native_actions():
