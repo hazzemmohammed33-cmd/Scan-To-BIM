@@ -361,10 +361,11 @@ open leaf. The stage never invents an opening when the compact handoff contains
 no Door or Window evidence.
 Related same-kind door/window fragments on the same completed host are grouped
 before sizing. Width is measured along the host direction; height and sill are
-measured vertically from the resolved floor. Door leaf swing depth is ignored
-for the opening span so the hosted door remains centered on the wall gap instead
-of the observed open panel envelope. Fragment bounds are evidence only, not
-final Revit dimensions. The grouped estimate remains immutable audit
+measured vertically from the resolved floor. Door opening span prefers the host
+wall axis; when a perpendicular open leaf has too little wall-axis thickness to
+draw, the leaf's major span is used as a fallback so detected doors still produce
+one hosted family on the host wall. Fragment bounds are evidence only, not final
+Revit dimensions. The grouped estimate remains immutable audit
 evidence while target window dimensions are rounded to `0.05 m` and target door
 opening dimensions are rounded to `0.10 m`. For doors, the hosted-family target
 width adds a configurable total frame allowance of `0.075 m` after opening

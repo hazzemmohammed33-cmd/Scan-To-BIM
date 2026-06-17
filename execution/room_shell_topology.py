@@ -2532,7 +2532,7 @@ def _opening_rectangle(
     wall_start = min(p0[0], p1[0]) if horizontal else min(p0[1], p1[1])
     wall_end = max(p0[0], p1[0]) if horizontal else max(p0[1], p1[1])
     observed_center = bounds.center[0] if horizontal else bounds.center[1]
-    observed_width = bounds.width if horizontal else bounds.depth
+    observed_width = _opening_observed_width(bounds, horizontal=horizontal, kind=kind)
     width = min(2.4, observed_width)
     lower = max(wall_start + corner_clearance, observed_center - width / 2)
     upper = min(wall_end - corner_clearance, observed_center + width / 2)
@@ -2573,7 +2573,7 @@ def _validate_opening_observation(
 ) -> None:
     p0, p1 = line
     horizontal = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
-    observed_width = bounds.width if horizontal else bounds.depth
+    observed_width = _opening_observed_width(bounds, horizontal=horizontal, kind=kind)
     minimum_width = 0.60 if kind == "door" else 0.35
     minimum_height = 1.80 if kind == "door" else 0.35
     if observed_width < minimum_width:
@@ -2584,6 +2584,18 @@ def _validate_opening_observation(
         raise TopologyValidationError(
             f"{kind.title()} observation is too short to support an opening."
         )
+
+
+def _opening_observed_width(
+    bounds: Bounds,
+    *,
+    horizontal: bool,
+    kind: str,
+) -> float:
+    host_axis_width = bounds.width if horizontal else bounds.depth
+    if kind == "door" and host_axis_width < 0.60:
+        return max(bounds.width, bounds.depth)
+    return host_axis_width
 
 
 def _validate_opening_dimensions(opening: dict[str, Any], *, kind: str) -> None:

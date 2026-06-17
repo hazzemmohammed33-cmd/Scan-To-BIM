@@ -804,6 +804,42 @@ def test_open_door_uses_host_wall_span_not_leaf_swing_depth():
     assert geometry["corner_points"][1] == pytest.approx([5.0, 1.8, 2.3])
 
 
+def test_perpendicular_open_door_leaf_still_draws_from_major_span():
+    review = create_review_handoff()
+    door = next(item for item in review["candidates"] if item["id"] == "door_1")
+    door["evidence"]["source_bounds"] = {
+        "min": [4.1, 1.3, 0.0],
+        "max": [5.0, 1.5, 2.1],
+    }
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    openings = [
+        item for item in result["actions"] if item["action"] == "create_wall_opening"
+    ]
+    families = [
+        item for item in result["actions"] if item["action"] == "place_hosted_family"
+    ]
+
+    assert len(openings) == 1
+    assert len(families) == 1
+    assert openings[0]["parameters"]["host_key"] == "wall:east"
+    assert openings[0]["parameters"]["opening"]["width_m"] == pytest.approx(0.9)
+    assert openings[0]["parameters"]["opening"]["corner_points"][0] == pytest.approx(
+        [5.0, 0.95, 0.2]
+    )
+    assert openings[0]["parameters"]["opening"]["corner_points"][1] == pytest.approx(
+        [5.0, 1.85, 2.3]
+    )
+
+
 def test_groups_columns_and_beams_into_native_actions():
     result = topology.build_normalized_plan(
         fixtures.create_structural_action_plan(),
