@@ -51,6 +51,11 @@ internal static class RibbonIconFactory
         return RenderOpenStudioFrame(32, 8, theme);
     }
 
+    public static ImageSource CreateStudioLoadingIcon(UITheme theme)
+    {
+        return RenderOpenStudioFrame(112, 8, theme);
+    }
+
     public static RibbonButtonAnimation CreateOpenStudioAnimation(UITheme theme)
     {
         var smallFrames = new ImageSource[FrameCount];
