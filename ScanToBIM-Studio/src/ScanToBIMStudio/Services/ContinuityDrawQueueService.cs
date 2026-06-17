@@ -43,14 +43,19 @@ namespace ScanToBIMStudio.Services
                 reviewedPath,
                 reviewedIdentity,
                 reviewedPlan);
-            int existingIndex = queue.Entries.FindIndex(
-                item => string.Equals(
-                    item.SourcePlanPath,
-                    reviewedPath,
-                    StringComparison.OrdinalIgnoreCase));
+            int existingIndex = queue.Entries.FindIndex(item =>
+                IsSameQueueEntry(item, entry));
             if (existingIndex >= 0)
             {
                 queue.Entries[existingIndex] = entry;
+                for (int index = queue.Entries.Count - 1; index >= 0; index--)
+                {
+                    if (index != existingIndex &&
+                        IsSameQueueEntry(queue.Entries[index], entry))
+                    {
+                        queue.Entries.RemoveAt(index);
+                    }
+                }
             }
             else
             {
@@ -70,6 +75,63 @@ namespace ScanToBIMStudio.Services
             {
                 QueuePath = queuePath,
                 ReviewedPlanPath = reviewedPath,
+                EntryCount = queue.Entries.Count,
+                QueueStatus = queue.Status
+            };
+        }
+
+        private static bool IsSameQueueEntry(
+            ContinuityDrawQueueEntry existing,
+            ContinuityDrawQueueEntry candidate)
+        {
+            if (string.Equals(
+                existing.SourcePlanPath,
+                candidate.SourcePlanPath,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return !string.IsNullOrWhiteSpace(existing.RoomId) &&
+                !string.IsNullOrWhiteSpace(candidate.RoomId) &&
+                string.Equals(
+                    existing.RoomId,
+                    candidate.RoomId,
+                    StringComparison.OrdinalIgnoreCase);
+        }
+
+        public ContinuityDrawQueuePruneResult PruneMissingSources(string queuePath)
+        {
+            if (string.IsNullOrWhiteSpace(queuePath))
+            {
+                throw new ArgumentException("Queue path is required.", nameof(queuePath));
+            }
+            if (!File.Exists(queuePath))
+            {
+                throw new FileNotFoundException("Continuity draw queue was not found.", queuePath);
+            }
+
+            ContinuityDrawQueueManifest queue = LoadQueue(queuePath);
+            int before = queue.Entries.Count;
+            queue.Entries = queue.Entries
+                .Where(entry => File.Exists(entry.SourcePlanPath))
+                .ToList();
+            int removed = before - queue.Entries.Count;
+            if (removed > 0)
+            {
+                queue.UpdatedAtUtc = UtcNow();
+                queue.Status = queue.Entries.Any(item => item.EligibilityStatus != "eligible")
+                    ? "blocked"
+                    : "ready";
+                File.WriteAllText(
+                    queuePath,
+                    JsonSerializer.Serialize(queue, AiRevitActionPlan.JsonOptions),
+                    Encoding.UTF8);
+            }
+
+            return new ContinuityDrawQueuePruneResult
+            {
+                QueuePath = queuePath,
+                RemovedCount = removed,
                 EntryCount = queue.Entries.Count,
                 QueueStatus = queue.Status
             };
@@ -132,9 +194,7 @@ namespace ScanToBIMStudio.Services
                 return "incomplete_review";
             }
             CoordinateStatus coordinates = plan.CoordinateStatus;
-            if (coordinates.AllowLocalPlacementForDemo ||
-                string.Equals(coordinates.Status, "missing", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(coordinates.Status, "demo-local-placement", StringComparison.OrdinalIgnoreCase) ||
+            if (string.Equals(coordinates.Status, "missing", StringComparison.OrdinalIgnoreCase) ||
                 coordinates.LocalToProject.Count != 16)
             {
                 return "unsafe_coordinates";
@@ -171,7 +231,21 @@ namespace ScanToBIMStudio.Services
         {
             string directory = Path.GetDirectoryName(reviewedPath) ??
                 Directory.GetCurrentDirectory();
-            return Path.Combine(directory, "project_continuity_draw_queue.json");
+            return Path.Combine(SharedQueueDirectory(directory), "project_continuity_draw_queue.json");
+        }
+
+        public static string QueuePathForReviewedPlan(string reviewedPath) =>
+            QueuePath(reviewedPath);
+
+        private static string SharedQueueDirectory(string reviewedDirectory)
+        {
+            var directory = new DirectoryInfo(Path.GetFullPath(reviewedDirectory));
+            if (directory.Name.Equals("IntegratedMode", StringComparison.OrdinalIgnoreCase) &&
+                directory.Parent?.Parent != null)
+            {
+                return directory.Parent.Parent.FullName;
+            }
+            return directory.FullName;
         }
 
         private static string ComputeFileIdentity(string path)
@@ -300,6 +374,14 @@ namespace ScanToBIMStudio.Services
     {
         public string QueuePath { get; set; } = string.Empty;
         public string ReviewedPlanPath { get; set; } = string.Empty;
+        public int EntryCount { get; set; }
+        public string QueueStatus { get; set; } = string.Empty;
+    }
+
+    public sealed class ContinuityDrawQueuePruneResult
+    {
+        public string QueuePath { get; set; } = string.Empty;
+        public int RemovedCount { get; set; }
         public int EntryCount { get; set; }
         public string QueueStatus { get; set; } = string.Empty;
     }

@@ -96,9 +96,17 @@
             {
                 result.Errors.Add($"{prefix}: source_ids are required.");
             }
+            var actionSourceIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (string sourceId in action.SourceIds)
             {
-                if (!plan.IsNormalizedRoomShell && !claimedSourceIds.Add(sourceId))
+                if (!actionSourceIds.Add(sourceId))
+                {
+                    result.Errors.Add($"{prefix}: duplicate source ID '{sourceId}'.");
+                    continue;
+                }
+                if (!plan.IsNormalizedRoomShell &&
+                    !plan.IsContinuityResolvedPlan &&
+                    !claimedSourceIds.Add(sourceId))
                 {
                     result.Errors.Add($"{prefix}: duplicate source ID '{sourceId}'.");
                 }

@@ -36,6 +36,8 @@ interface ActivityEntry {
   createdAt: string
 }
 
+const ACTIVITY_TIMEOUT_MS = 5000
+
 interface StudioState {
    rooms: RoomScan[]
    folders: ScanFolder[]
@@ -206,6 +208,7 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     createActivityEntry(2, `Pipeline API target: ${pipelineApiClient.endpoint}`, 'info'),
   ])
   const nextActivityId = useRef(3)
+  const activityTimeouts = useRef(new Map<number, number>())
   const activeProcessing = useRef(new Set<string>())
   const roomsRef = useRef<RoomScan[]>(rooms)
   const source = useMemo(() => new LocalDemoPointCloudSource(), [])
@@ -241,6 +244,13 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     writeStoredState(storageKeys.processingDirectivesByRoom, processingDirectivesByRoom)
   }, [processingDirectivesByRoom])
+
+  useEffect(() => {
+    return () => {
+      activityTimeouts.current.forEach((timeoutId) => window.clearTimeout(timeoutId))
+      activityTimeouts.current.clear()
+    }
+  }, [])
 
   useEffect(() => {
     for (const [roomId, artifacts] of Object.entries(artifactsByRoom)) {
@@ -299,10 +309,30 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
   }, [artifactsByRoom, backendJobIdsByRoom, folders, rooms, source])
 
   const addActivity = useCallback((message: string, level: ActivityEntry['level'] = 'info') => {
-    setActivity((entries) => [
-      createActivityEntry(nextActivityId.current++, message, level),
-      ...entries,
-    ].slice(0, 4))
+    const activityId = nextActivityId.current++
+    const entry = createActivityEntry(activityId, message, level)
+
+    setActivity((entries) => {
+      const nextEntries = [entry, ...entries]
+      const trimmedEntries = nextEntries.slice(0, 4)
+
+      for (const removedEntry of nextEntries.slice(4)) {
+        const timeoutId = activityTimeouts.current.get(removedEntry.id)
+        if (timeoutId !== undefined) {
+          window.clearTimeout(timeoutId)
+          activityTimeouts.current.delete(removedEntry.id)
+        }
+      }
+
+      return trimmedEntries
+    })
+
+    const timeoutId = window.setTimeout(() => {
+      activityTimeouts.current.delete(activityId)
+      setActivity((entries) => entries.filter((entry) => entry.id !== activityId))
+    }, ACTIVITY_TIMEOUT_MS)
+
+    activityTimeouts.current.set(activityId, timeoutId)
   }, [])
 
   useEffect(() => {

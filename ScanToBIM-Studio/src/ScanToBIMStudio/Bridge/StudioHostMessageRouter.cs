@@ -67,9 +67,11 @@ namespace ScanToBIMStudio.Bridge
                 return Reject(requestId, "unsupported_schema", "Unsupported host message schema.");
             }
 
-            if (!string.Equals(message.Type, "draw_action_plan", StringComparison.Ordinal))
+            if (!string.Equals(message.Type, "draw_action_plan", StringComparison.Ordinal) &&
+                !string.Equals(message.Type, "add_to_draw_queue", StringComparison.Ordinal) &&
+                !string.Equals(message.Type, "resolve_draw_queue", StringComparison.Ordinal))
             {
-                return Reject(requestId, "unsupported_message", "Only draw_action_plan is accepted by the Revit host bridge.");
+                return Reject(requestId, "unsupported_message", "Only draw_action_plan, add_to_draw_queue, and resolve_draw_queue are accepted by the Revit host bridge.");
             }
 
             if (string.IsNullOrWhiteSpace(message.JobId))
@@ -93,6 +95,71 @@ namespace ScanToBIMStudio.Bridge
                 return Reject(requestId, "invalid_action_plan_path", ex.Message);
             }
 
+            if (string.Equals(message.Type, "add_to_draw_queue", StringComparison.Ordinal))
+            {
+                return AddReviewedPlanToQueue(requestId, actionPlanPath);
+            }
+
+            if (string.Equals(message.Type, "resolve_draw_queue", StringComparison.Ordinal))
+            {
+                return ResolveAndDrawQueue(requestId, message.JobId.Trim(), actionPlanPath);
+            }
+
+            return QueueDrawRequest(requestId, message.JobId.Trim(), actionPlanPath);
+        }
+
+        private HostNotification AddReviewedPlanToQueue(string requestId, string actionPlanPath)
+        {
+            AiRevitActionPlan plan;
+            try
+            {
+                plan = AiRevitActionPlan.Load(actionPlanPath);
+            }
+            catch (Exception ex)
+            {
+                return Reject(requestId, "action_plan_unreadable", ex.Message);
+            }
+
+            try
+            {
+                ContinuityDrawQueueResult result =
+                    new ContinuityDrawQueueService().AddReviewedPlan(actionPlanPath, plan);
+                return HostNotifications.DrawState(
+                    requestId,
+                    "succeeded",
+                    "queue_added",
+                    $"Reviewed room added to draw queue: {result.QueuePath}",
+                    result.QueuePath);
+            }
+            catch (Exception ex)
+            {
+                return Reject(requestId, "queue_add_failed", ex.Message);
+            }
+        }
+
+        private HostNotification ResolveAndDrawQueue(string requestId, string jobId, string actionPlanPath)
+        {
+            string queuePath = ContinuityDrawQueueService.QueuePathForReviewedPlan(actionPlanPath);
+            ContinuityQueueResolveResult resolved;
+            try
+            {
+                resolved = new ContinuityQueueResolverService().Resolve(queuePath);
+            }
+            catch (Exception ex)
+            {
+                return Reject(requestId, "queue_resolve_failed", ex.Message);
+            }
+
+            return QueueDrawRequest(requestId, jobId, resolved.ResolvedPlanPath, "queue_resolved", "Continuity queue resolved and Revit draw request queued.");
+        }
+
+        private HostNotification QueueDrawRequest(
+            string requestId,
+            string jobId,
+            string actionPlanPath,
+            string queuedCode = "queued",
+            string queuedMessage = "Revit draw request queued.")
+        {
             byte[] bytes;
             try
             {
@@ -106,7 +173,7 @@ namespace ScanToBIMStudio.Bridge
             var request = new DrawActionPlanRequest
             {
                 RequestId = requestId,
-                JobId = message.JobId.Trim(),
+                JobId = jobId,
                 ActionPlanPath = actionPlanPath,
                 ActionPlanIdentity = ComputeIdentity(bytes),
                 ExactPlanBytes = bytes,
@@ -127,8 +194,9 @@ namespace ScanToBIMStudio.Bridge
             return HostNotifications.DrawState(
                 requestId,
                 "queued",
-                "queued",
-                "Revit draw request queued.");
+                queuedCode,
+                queuedMessage,
+                actionPlanPath);
         }
 
         private bool IsTrustedSource(string source)

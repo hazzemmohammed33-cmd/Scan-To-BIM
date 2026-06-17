@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 
@@ -272,6 +272,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.useRealTimers()
   delete (window as unknown as { chrome?: unknown }).chrome
   window.history.pushState({}, '', '/')
 })
@@ -288,31 +289,35 @@ describe('Studio navigation and mock actions', () => {
     expect(window.location.pathname).toBe('/import')
   })
 
-  it('does not create backend jobs when saving review decisions or drawing', async () => {
+  it('does not create backend jobs when saving review decisions or queueing draws', async () => {
     const fetchSpy = mockHealthFetch()
     seedStoredRoom()
     window.history.pushState({}, '', '/review')
     render(<App />)
 
     expect((await screen.findAllByRole('button', { name: 'Save Review Decisions' })).length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: 'Create Revit Elements' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add to Draw Queue' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resolve and Draw Queue' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create Revit Elements' })).not.toBeInTheDocument()
 
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
   })
 
-  it('enables Create Revit Elements for a persisted reviewed plan even when old draw_eligible is false', async () => {
+  it('enables queue actions for a persisted reviewed plan even when old draw_eligible is false', async () => {
     mockHealthFetch()
     seedStoredRoom()
     seedReviewedPlan(false)
     window.history.pushState({}, '', '/review')
     render(<App />)
 
-    const drawButton = await screen.findByRole('button', { name: 'Create Revit Elements' })
+    const addQueueButton = await screen.findByRole('button', { name: 'Add to Draw Queue' })
+    const resolveQueueButton = screen.getByRole('button', { name: 'Resolve and Draw Queue' })
 
-    expect(drawButton).toBeEnabled()
+    expect(addQueueButton).toBeEnabled()
+    expect(resolveQueueButton).toBeEnabled()
   })
 
-  it('posts the reviewed normalized shell plan artifact when saved review state contains a stale path', async () => {
+  it('posts reviewed plan queue actions from the Review BIM buttons', async () => {
     mockHealthFetch()
     seedStoredRoom()
     seedReviewedPlan(true, 'D:\\jobs\\room_normalized_room_shell_plan.json')
@@ -324,15 +329,83 @@ describe('Studio navigation and mock actions', () => {
     window.history.pushState({}, '', '/review')
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create Revit Elements' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Draw Queue' }))
+    expect(postMessage).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new CustomEvent('scanToBimHostNotification', {
+      detail: {
+        schema_version: '1.0',
+        type: 'draw_state_changed',
+        request_id: postMessage.mock.calls[0][0].request_id,
+        payload: {
+          state: 'succeeded',
+          code: 'queue_added',
+          message: 'Queued',
+        },
+      },
+    }))
 
-    await waitFor(() => expect(postMessage).toHaveBeenCalled())
-    expect(postMessage.mock.calls[0][0].payload.action_plan_path).toBe(
-      'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve and Draw Queue' }))
+
+    await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(2))
+    expect(postMessage.mock.calls[0][0]).toMatchObject({
+      schema_version: '1.0',
+      type: 'add_to_draw_queue',
+      job_id: 'job-101',
+      payload: {
+        action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      },
+    })
+    expect(postMessage.mock.calls[1][0]).toMatchObject({
+      schema_version: '1.0',
+      type: 'resolve_draw_queue',
+      job_id: 'job-101',
+      payload: {
+        action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      },
+    })
   })
 
-  it('enables drawing after saving review decisions and posts the reviewed normalized shell plan', async () => {
+  it('auto-dismisses review queue status messages after the standard timeout', async () => {
+    vi.useFakeTimers()
+    mockHealthFetch()
+    seedStoredRoom()
+    seedReviewedPlan(true, 'D:\\jobs\\room_normalized_room_shell_plan.json')
+    seedReviewedDrawPlanArtifact('D:\\jobs\\room_normalized_room_shell_plan_reviewed.json')
+    const postMessage = vi.fn()
+    ;(window as unknown as { chrome: { webview: { postMessage: typeof postMessage } } }).chrome = {
+      webview: { postMessage },
+    }
+    window.history.pushState({}, '', '/review')
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Draw Queue' }))
+    expect(postMessage).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('scanToBimHostNotification', {
+        detail: {
+          schema_version: '1.0',
+          type: 'draw_state_changed',
+          request_id: postMessage.mock.calls[0][0].request_id,
+          payload: {
+            state: 'queued',
+            code: 'queue_added',
+            message: 'Queued',
+          },
+        },
+      }))
+    })
+
+    expect(screen.getByText('Queued')).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(screen.queryByText('Queued')).not.toBeInTheDocument()
+  })
+
+  it('enables queueing after saving review decisions and posts the reviewed normalized shell plan', async () => {
     mockReviewSaveFetch()
     seedStoredRoom()
     seedReviewableClassificationArtifact()
@@ -343,8 +416,8 @@ describe('Studio navigation and mock actions', () => {
     window.history.pushState({}, '', '/review')
     render(<App />)
 
-    const drawButton = await screen.findByRole('button', { name: 'Create Revit Elements' })
-    expect(drawButton).toBeDisabled()
+    const addQueueButton = await screen.findByRole('button', { name: 'Add to Draw Queue' })
+    expect(addQueueButton).toBeDisabled()
     expect(await screen.findByText(/REVIEW REQUIRED \/ 1 ITEMS/)).toBeInTheDocument()
     expect(screen.getByText(/Classification diagnostics \(30,/)).toBeInTheDocument()
 
@@ -354,14 +427,14 @@ describe('Studio navigation and mock actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Review Decisions' }))
 
     await waitFor(() => expect(screen.getByText(/Reviewed draw plan ready:/)).toBeInTheDocument())
-    await waitFor(() => expect(drawButton).toBeEnabled())
+    await waitFor(() => expect(addQueueButton).toBeEnabled())
 
-    fireEvent.click(drawButton)
+    fireEvent.click(addQueueButton)
 
     await waitFor(() => expect(postMessage).toHaveBeenCalled())
     expect(postMessage.mock.calls[0][0]).toMatchObject({
       schema_version: '1.0',
-      type: 'draw_action_plan',
+      type: 'add_to_draw_queue',
       job_id: 'job-101',
       payload: {
         action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
@@ -380,6 +453,24 @@ describe('Studio navigation and mock actions', () => {
     expect(await screen.findByText('survey-room.xyz')).toBeInTheDocument()
     expect(screen.getByText('Ready for local preview')).toBeInTheDocument()
     expect(fetchSpy.mock.calls.some(([input]) => String(input).includes('/v1/jobs'))).toBe(false)
+  })
+
+  it('auto-dismisses transient activity messages after the standard timeout', async () => {
+    vi.useFakeTimers()
+    mockHealthFetch()
+    window.history.pushState({}, '', '/import')
+    render(<App />)
+
+    const file = new File(['0 0 0\n1 1 1'], 'survey-room.xyz', { type: 'text/plain' })
+    fireEvent.change(screen.getByLabelText('Browse Scan Source'), { target: { files: [file] } })
+
+    expect(screen.getByText(/survey-room\.xyz assigned to survey-room/)).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    expect(screen.queryByText(/survey-room\.xyz assigned to survey-room/)).not.toBeInTheDocument()
   })
 
   it('opens a selected raw scan in the workspace with its point cloud preview', async () => {

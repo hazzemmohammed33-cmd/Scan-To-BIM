@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addHostNotificationListener, drawActionPlan } from './revitHostBridge.ts'
+import {
+  addHostNotificationListener,
+  addReviewedPlanToQueue,
+  drawActionPlan,
+  resolveAndDrawQueue,
+} from './revitHostBridge.ts'
 
 describe('revitHostBridge', () => {
   afterEach(() => {
@@ -29,6 +34,39 @@ describe('revitHostBridge', () => {
         action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
       },
     })
+  })
+
+  it('posts continuity queue requests through the same v1 envelope', () => {
+    const postMessage = vi.fn()
+    window.chrome = {
+      webview: { postMessage },
+    }
+
+    addReviewedPlanToQueue(
+      'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      { jobId: 'job-1', requestId: 'queue-request-1' },
+    )
+    resolveAndDrawQueue(
+      'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      { jobId: 'job-1', requestId: 'queue-request-2' },
+    )
+
+    expect(postMessage).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      type: 'add_to_draw_queue',
+      request_id: 'queue-request-1',
+      job_id: 'job-1',
+      payload: {
+        action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      },
+    }))
+    expect(postMessage).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      type: 'resolve_draw_queue',
+      request_id: 'queue-request-2',
+      job_id: 'job-1',
+      payload: {
+        action_plan_path: 'D:\\jobs\\room_normalized_room_shell_plan_reviewed.json',
+      },
+    }))
   })
 
   it('dispatches typed host notifications to listeners', () => {

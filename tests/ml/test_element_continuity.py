@@ -93,7 +93,35 @@ def test_queue_with_unsafe_coordinates_is_blocked(tmp_path):
     assert queue["entries"][0]["eligibility_status"] == "unsafe_coordinates"
 
 
-def test_missing_queue_source_blocks_resolution(tmp_path):
+def test_queue_with_demo_local_valid_matrix_can_resolve(tmp_path):
+    source = tmp_path / "room_a_normalized_room_shell_plan_reviewed.json"
+    demo_local = fixtures.coordinate_status()
+    demo_local["status"] = "demo-local-placement"
+    demo_local["allow_local_placement_for_demo"] = True
+    source.write_text(
+        json.dumps(
+            fixtures.normalized_plan(
+                "room_a",
+                [fixtures.column_action("column", "segment", min_xy=(1.0, 1.0), max_xy=(1.3, 1.3))],
+                coordinate_override=demo_local,
+            )
+        ),
+        encoding="utf-8",
+    )
+    queue_path = tmp_path / "queue.json"
+    output_path = tmp_path / "resolved.json"
+
+    continuity.write_queue_manifest([source], output_path=queue_path)
+    resolved_path = continuity.write_continuity_plan(queue_path=queue_path, output_path=output_path)
+    queue = json.loads(queue_path.read_text(encoding="utf-8"))
+    artifact = json.loads(resolved_path.read_text(encoding="utf-8"))
+
+    assert queue["status"] == "ready"
+    assert queue["entries"][0]["eligibility_status"] == "eligible"
+    assert artifact["coordinate_status"]["status"] == "demo-local-placement"
+
+
+def test_all_missing_queue_sources_block_resolution(tmp_path):
     source = tmp_path / "room_a_normalized_room_shell_plan_reviewed.json"
     queue_path = tmp_path / "queue.json"
     source.write_text(
@@ -105,6 +133,36 @@ def test_missing_queue_source_blocks_resolution(tmp_path):
 
     with pytest.raises(continuity.ContinuityError, match="missing_source"):
         continuity.write_continuity_plan(queue_path=queue_path, output_path=tmp_path / "resolved.json")
+
+
+def test_partial_missing_queue_sources_are_skipped(tmp_path):
+    missing_source = tmp_path / "room_missing_normalized_room_shell_plan_reviewed.json"
+    valid_source = tmp_path / "room_valid_normalized_room_shell_plan_reviewed.json"
+    queue_path = tmp_path / "queue.json"
+    output_path = tmp_path / "resolved.json"
+    missing_source.write_text(
+        json.dumps(fixtures.normalized_plan("room_missing", [])),
+        encoding="utf-8",
+    )
+    valid_source.write_text(
+        json.dumps(
+            fixtures.normalized_plan(
+                "room_valid",
+                [fixtures.column_action("column", "segment", min_xy=(1.0, 1.0), max_xy=(1.3, 1.3))],
+            )
+        ),
+        encoding="utf-8",
+    )
+    continuity.write_queue_manifest([missing_source, valid_source], output_path=queue_path)
+    missing_source.unlink()
+
+    continuity.write_continuity_plan(queue_path=queue_path, output_path=output_path)
+
+    artifact = json.loads(output_path.read_text(encoding="utf-8"))
+    assert artifact["summary"]["queued_room_count"] == 1
+    assert artifact["summary"]["blocked_queue_entry_count"] == 1
+    assert artifact["diagnostics"][0]["code"] == "missing_source"
+    assert artifact["source_set"]["source_plans"][0]["room_id"] == "room_valid"
 
 
 def test_incomplete_required_review_blocks_queue_entry(tmp_path):
@@ -189,7 +247,7 @@ def test_adjacent_column_fragments_merge_into_one_canonical_action():
     assert {
         item["superseded_action_id"]
         for item in artifact["superseded_actions"]
-    } == {"column_left", "column_right"}
+    } == {"room_1:column_left", "room_2:column_right"}
 
 
 def test_three_column_fragments_merge_stably_regardless_of_order():
@@ -531,12 +589,68 @@ def test_shifted_wall_continuations_merge_and_remap_hosted_dependencies():
 
     artifact = continuity.build_continuity_plan(_plans([left], [right, opening]))
 
-    assert artifact["summary"]["canonical_action_count"] == 1
+    assert artifact["summary"]["canonical_action_count"] == 2
     canonical = artifact["canonical_actions"][0]
     assert canonical["action"] == "create_wall"
     assert canonical["continuity"]["axis_selection"] == "centered"
     assert artifact["hosted_dependency_remaps"][0]["dependent_action_id"] == "opening_on_right"
+    assert artifact["hosted_dependency_remaps"][0]["original_host_action_id"] == "room_2:wall_right"
     assert artifact["hosted_dependency_remaps"][0]["status"] == "remapped"
+
+
+def test_openings_are_carried_to_canonical_actions_with_remapped_hosts():
+    wall = fixtures.wall_action(
+        "wall_right",
+        "wall_segment_right",
+        (0.0, 0.0),
+        (3.0, 0.0),
+    )
+    opening = fixtures.opening_action(
+        "opening_on_right",
+        "opening_segment",
+        host_key="wall_right",
+    )
+
+    artifact = continuity.build_continuity_plan(_plans([wall, opening]))
+    actions = artifact["canonical_actions"]
+    canonical_wall = next(item for item in actions if item["action"] == "create_wall")
+    canonical_opening = next(item for item in actions if item["action"] == "create_wall_opening")
+
+    assert canonical_opening["action_id"].startswith("canonical_opening_room_1_opening_on_right")
+    assert canonical_opening["parameters"]["host_key"] == canonical_wall["parameters"]["host_key"]
+
+
+def test_hosted_families_reference_remapped_opening_actions():
+    wall = fixtures.wall_action(
+        "wall_right",
+        "wall_segment_right",
+        (0.0, 0.0),
+        (3.0, 0.0),
+    )
+    opening = fixtures.opening_action(
+        "opening_on_right",
+        "opening_segment",
+        host_key="wall_right",
+    )
+    family = {
+        "action_id": "door_family",
+        "action": "place_hosted_family",
+        "source_ids": ["door_segment"],
+        "parameters": {
+            "host_key": "wall_right",
+            "opening_action_id": "opening_on_right",
+            "revit": {"level": "Level 1", "target_type": "Single Flush"},
+            "family_match": {},
+        },
+    }
+
+    artifact = continuity.build_continuity_plan(_plans([wall, opening, family]))
+    actions = artifact["canonical_actions"]
+    canonical_opening = next(item for item in actions if item["action"] == "create_wall_opening")
+    canonical_family = next(item for item in actions if item["action"] == "place_hosted_family")
+
+    assert canonical_family["parameters"]["opening_action_id"] == canonical_opening["action_id"]
+    assert canonical_family["parameters"]["host_key"] == canonical_opening["parameters"]["host_key"]
 
 
 def test_wall_thickness_mismatch_does_not_merge():
@@ -562,3 +676,55 @@ def test_wall_thickness_mismatch_does_not_merge():
         reason["reason_code"] == "type_or_thickness_mismatch"
         for reason in artifact["non_merge_reasons"]
     )
+
+
+def test_source_ids_are_deduplicated_per_continuity_candidate():
+    wall = fixtures.wall_action(
+        "wall_west",
+        "segment_000001",
+        (0.0, 0.0),
+        (2.0, 0.0),
+    )
+    wall["source_ids"] = [
+        "segment_000001",
+        "segment_000008",
+        "segment_000001",
+        "segment_000008",
+    ]
+
+    artifact = continuity.build_continuity_plan(_plans([wall]))
+
+    assert artifact["canonical_actions"][0]["source_ids"] == [
+        "segment_000001",
+        "segment_000008",
+    ]
+
+
+def test_repeated_room_local_wall_ids_are_namespaced_in_canonical_plan():
+    walls_by_room = []
+    for index, offset in enumerate((0.0, 10.0, 20.0), start=1):
+        walls_by_room.append([
+            fixtures.wall_action(
+                "shell_wall_west",
+                f"segment_room_{index}_west",
+                (offset, 0.0),
+                (offset, 3.0),
+            ),
+            fixtures.wall_action(
+                "shell_wall_north",
+                f"segment_room_{index}_north",
+                (offset, 3.0),
+                (offset + 3.0, 3.0),
+            ),
+        ])
+
+    artifact = continuity.build_continuity_plan(_plans(*walls_by_room))
+    action_ids = [action["action_id"] for action in artifact["canonical_actions"]]
+    host_keys = [
+        action["parameters"].get("host_key")
+        for action in artifact["canonical_actions"]
+        if action["action"] == "create_wall"
+    ]
+
+    assert len(action_ids) == len(set(action_ids))
+    assert len(host_keys) == len(set(host_keys))

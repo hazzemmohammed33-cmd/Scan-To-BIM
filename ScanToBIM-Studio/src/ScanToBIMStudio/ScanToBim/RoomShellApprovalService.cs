@@ -32,7 +32,8 @@ namespace ScanToBIMStudio.ScanToBim
             AiRevitActionPlan plan,
             byte[] exactPlanBytes)
         {
-            if (!plan.IsNormalizedRoomShell)
+            if (!plan.IsNormalizedRoomShell &&
+                !plan.IsContinuityResolvedPlan)
             {
                 return new ApprovedExecutionSnapshot
                 {
@@ -48,8 +49,11 @@ namespace ScanToBIMStudio.ScanToBim
                 };
             }
 
+            List<AiRevitAction> actions = plan.IsContinuityResolvedPlan
+                ? plan.CanonicalActions
+                : plan.Actions;
             var snapshot = new ApprovedExecutionSnapshot();
-            bool blocked = plan.Actions.Any(
+            bool blocked = actions.Any(
                 item => item.Action == "create_wall" &&
                         item.Parameters.RequiredForClosure &&
                         item.Parameters.Approval.Required &&
@@ -59,13 +63,13 @@ namespace ScanToBIMStudio.ScanToBim
                 ? "review_required_incomplete_shell"
                 : "closed_host_ready";
 
-            HashSet<string> executableOpeningIds = plan.Actions
+            HashSet<string> executableOpeningIds = actions
                 .Where(item =>
                     item.Action == "create_wall_opening" &&
                     IsExecutable(item))
                 .Select(item => item.ActionId)
                 .ToHashSet(StringComparer.Ordinal);
-            foreach (AiRevitAction action in plan.Actions)
+            foreach (AiRevitAction action in actions)
             {
                 bool familyDependencyExecutable =
                     action.Action != "place_hosted_family" ||
@@ -98,7 +102,7 @@ namespace ScanToBIMStudio.ScanToBim
 
             if (!blocked)
             {
-                snapshot.ExecutableActions = plan.Actions
+                snapshot.ExecutableActions = actions
                     .Where(item =>
                         IsExecutable(item) &&
                         (item.Action != "place_hosted_family" ||
@@ -110,7 +114,7 @@ namespace ScanToBIMStudio.ScanToBim
             }
             snapshot.Identity = ComputeSnapshotIdentity(
                 exactPlanBytes,
-                plan.Actions,
+                actions,
                 plan.CoordinateStatus.MatrixIdentity);
             return snapshot;
         }

@@ -99,12 +99,12 @@ classification:
     door_panel_max_width_m: 1.40
     door_panel_max_thickness_m: 0.35
     door_panel_max_floor_gap_m: 0.20
-    column_min_height_m: 1.60
-    column_min_span_ratio: 0.65
-    column_final_min_span_ratio: 0.82
-    column_max_thickness_m: 0.55
+    column_min_height_m: 1.40
+    column_min_span_ratio: 0.55
+    column_final_min_span_ratio: 0.70
+    column_max_thickness_m: 0.65
     column_min_wall_support_count: 1
-    column_wall_support_distance_m: 0.55
+    column_wall_support_distance_m: 0.75
     column_boundary_support_enabled: true
     post_beam_wall_min_height_m: 0.35
     post_beam_wall_min_long_extent_m: 0.90

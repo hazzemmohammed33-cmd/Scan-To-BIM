@@ -192,6 +192,16 @@ namespace ScanToBIMStudio.Tests
                         Kind = "normalized_shell_wall",
                         HeightM = 3,
                         ThicknessM = 0.2,
+                        LocationLine = "finish_face_interior",
+                        ObservedFace = "interior_finish",
+                        InteriorFaceNormal = side switch
+                        {
+                            "south" => new List<double> { 0, 1 },
+                            "east" => new List<double> { -1, 0 },
+                            "north" => new List<double> { 0, -1 },
+                            "west" => new List<double> { 1, 0 },
+                            _ => new List<double>()
+                        },
                         Centerline = new List<List<double>>
                         {
                             new List<double> { 0, 0, 0 },
@@ -279,6 +289,9 @@ namespace ScanToBIMStudio.Tests
                     Geometry = new RevitGeometry
                     {
                         Kind = "normalized_horizontal_profile",
+                        ObservedFace = action == "create_floor"
+                            ? "top"
+                            : "lower",
                         ElevationM = action == "create_floor" ? 0 : 3,
                         ProfileBounds = new ProfileBounds
                         {

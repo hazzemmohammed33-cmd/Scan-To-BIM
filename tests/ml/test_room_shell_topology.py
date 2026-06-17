@@ -45,7 +45,7 @@ def test_builds_closed_floor_to_ceiling_shell_with_inferred_side():
     assert len(walls) == 4
     assert result["footprint"]["closure_gap_m"] == 0
     assert all(
-        item["parameters"]["geometry_for_revit"]["height_m"] == pytest.approx(3.0)
+        item["parameters"]["geometry_for_revit"]["height_m"] == pytest.approx(2.8)
         for item in walls
     )
     inferred = [item for item in walls if item["parameters"]["provenance"] == "inferred"]
@@ -58,16 +58,69 @@ def test_builds_closed_floor_to_ceiling_shell_with_inferred_side():
     ceiling = next(
         item for item in result["actions"] if item["action"] == "create_ceiling"
     )
+    assert [item["parameters"]["host_key"] for item in walls] == [
+        "wall:west",
+        "wall:north",
+        "wall:east",
+        "wall:south",
+    ]
+    for wall in walls:
+        geometry = wall["parameters"]["geometry_for_revit"]
+        assert geometry["location_line"] == "finish_face_interior"
+        assert geometry["observed_face"] == "interior_finish"
+    assert walls[0]["parameters"]["geometry_for_revit"]["centerline"] == [
+        [0.0, 0.0, 0.2],
+        [0.0, 4.0, 0.2],
+    ]
     assert floor["parameters"]["geometry_for_revit"]["profile_bounds"] == {
-        "min": [0.0, 0.0, 0.0],
-        "max": [5.0, 4.0, 0.0],
+        "min": [0.0, 0.0, 0.2],
+        "max": [5.0, 4.0, 0.2],
     }
+    assert floor["parameters"]["geometry_for_revit"]["observed_face"] == "top"
     assert ceiling["parameters"]["geometry_for_revit"]["profile_bounds"] == {
         "min": [0.0, 0.0, 3.0],
         "max": [5.0, 4.0, 3.0],
     }
-    assert floor["parameters"]["revit"]["base_offset_m"] == 0
+    assert ceiling["parameters"]["geometry_for_revit"]["observed_face"] == "lower"
+    assert floor["parameters"]["revit"]["base_offset_m"] == 0.2
     assert ceiling["parameters"]["revit"]["base_offset_m"] == 3
+
+
+def test_scanner_visible_floor_top_and_ceiling_lower_faces_define_room_height():
+    review = create_review_handoff()
+    floor = next(item for item in review["candidates"] if item["id"] == "floor")
+    ceiling = next(item for item in review["candidates"] if item["id"] == "ceiling")
+    floor["geometry_for_revit"]["profile_bounds"]["max"][2] = 0.12
+    floor["geometry_for_revit"]["elevation_m"] = 0.06
+    floor["evidence"]["source_bounds"]["max"][2] = 0.12
+    ceiling["geometry_for_revit"]["profile_bounds"]["min"][2] = 2.90
+    ceiling["geometry_for_revit"]["profile_bounds"]["max"][2] = 3.10
+    ceiling["geometry_for_revit"]["elevation_m"] = 3.00
+    ceiling["evidence"]["source_bounds"]["min"][2] = 2.90
+    ceiling["evidence"]["source_bounds"]["max"][2] = 3.10
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    floor_action = next(
+        item for item in result["actions"] if item["action"] == "create_floor"
+    )
+    ceiling_action = next(
+        item for item in result["actions"] if item["action"] == "create_ceiling"
+    )
+    wall = next(item for item in result["actions"] if item["action"] == "create_wall")
+
+    assert floor_action["parameters"]["geometry_for_revit"]["elevation_m"] == 0.12
+    assert ceiling_action["parameters"]["geometry_for_revit"]["elevation_m"] == 2.90
+    assert result["dominant_surfaces"]["floor_elevation_m"] == 0.12
+    assert result["dominant_surfaces"]["ceiling_elevation_m"] == 2.90
+    assert wall["parameters"]["geometry_for_revit"]["height_m"] == pytest.approx(2.78)
 
 
 def test_preserves_observed_geometry_separately():
@@ -78,7 +131,7 @@ def test_preserves_observed_geometry_separately():
         if item["action"] == "create_wall"
         and item["parameters"]["observed_geometry"]
     )
-    assert observed["parameters"]["geometry_for_revit"]["height_m"] == 3.0
+    assert observed["parameters"]["geometry_for_revit"]["height_m"] == 2.8
     source_bounds = observed["parameters"]["observed_geometry"][0]["bounds"]
     assert source_bounds["max"][2] - source_bounds["min"][2] < 3.0
 
@@ -872,14 +925,14 @@ def test_relationship_cleanup_extends_corner_column_to_outer_faces():
     )
     geometry = column["parameters"]["geometry_for_revit"]
 
-    assert geometry["footprint_bounds"]["min"][0] == pytest.approx(-0.10)
-    assert geometry["footprint_bounds"]["max"][1] == pytest.approx(4.10)
-    assert geometry["center"] == pytest.approx([0.225, 3.825, 1.5])
-    assert geometry["estimated_section_m"] == pytest.approx([0.65, 0.55])
-    assert geometry["rounded_section_m"] == pytest.approx([0.65, 0.55])
+    assert geometry["footprint_bounds"]["min"][0] == pytest.approx(-0.20)
+    assert geometry["footprint_bounds"]["max"][1] == pytest.approx(4.20)
+    assert geometry["center"] == pytest.approx([0.175, 3.875, 1.5])
+    assert geometry["estimated_section_m"] == pytest.approx([0.75, 0.65])
+    assert geometry["rounded_section_m"] == pytest.approx([0.75, 0.65])
     assert column["parameters"]["family_match"][
         "generated_type_name"
-    ] == "ScanToBIM_Column_650x550mm"
+    ] == "ScanToBIM_Column_750x650mm"
     assert column["parameters"]["relationship_adjustment"]["rule"] == (
         "column_footprint_to_two_outer_faces"
     )
@@ -920,7 +973,7 @@ def test_relationship_cleanup_keeps_ambiguous_column_review_only():
     assert "expected two perpendicular outer-face targets" in diagnostics[0]["reason"]
 
 
-def test_relationship_cleanup_extends_shell_wall_endpoints_to_outer_faces():
+def test_relationship_cleanup_preserves_scanned_interior_wall_faces():
     result = _build()
     walls = {
         item["parameters"]["host_key"]: item
@@ -931,13 +984,11 @@ def test_relationship_cleanup_extends_shell_wall_endpoints_to_outer_faces():
     south = walls["wall:south"]["parameters"]["geometry_for_revit"]["centerline"]
     east = walls["wall:east"]["parameters"]["geometry_for_revit"]["centerline"]
 
-    assert south[0] == pytest.approx([-0.10, 0.0, 0.0])
-    assert south[1] == pytest.approx([5.10, 0.0, 0.0])
-    assert east[0] == pytest.approx([5.0, -0.10, 0.0])
-    assert east[1] == pytest.approx([5.0, 4.10, 0.0])
-    assert walls["wall:south"]["parameters"]["relationship_adjustment"]["rule"] == (
-        "wall_endpoints_to_adjacent_outer_faces"
-    )
+    assert south[0] == pytest.approx([5.0, 0.0, 0.2])
+    assert south[1] == pytest.approx([0.0, 0.0, 0.2])
+    assert east[0] == pytest.approx([5.0, 4.0, 0.2])
+    assert east[1] == pytest.approx([5.0, 0.0, 0.2])
+    assert "relationship_adjustment" not in walls["wall:south"]["parameters"]
 
 
 def test_relationship_cleanup_extends_beam_to_perpendicular_outer_faces():
@@ -965,9 +1016,9 @@ def test_relationship_cleanup_extends_beam_to_perpendicular_outer_faces():
     )
     geometry = beam["parameters"]["geometry_for_revit"]
 
-    assert geometry["centerline"][0] == pytest.approx([-0.10, 2.1, 3.00])
-    assert geometry["centerline"][1] == pytest.approx([5.10, 2.1, 3.00])
-    assert geometry["length_m"] == pytest.approx(5.20)
+    assert geometry["centerline"][0] == pytest.approx([-0.20, 2.1, 3.00])
+    assert geometry["centerline"][1] == pytest.approx([5.20, 2.1, 3.00])
+    assert geometry["length_m"] == pytest.approx(5.40)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (
         "beam_centerline_to_two_outer_faces"
     )
@@ -1047,19 +1098,19 @@ def test_relationship_cleanup_fixes_office_1_column_and_beam_shape():
 
     assert diagnostics == []
     assert relationship_diagnostics == []
-    assert column_geometry["footprint_bounds"]["min"][0] == pytest.approx(-20.977)
-    assert column_geometry["footprint_bounds"]["max"][1] == pytest.approx(36.7452)
-    assert column_geometry["rounded_section_m"] == pytest.approx([0.5, 0.3])
+    assert column_geometry["footprint_bounds"]["min"][0] == pytest.approx(-21.077)
+    assert column_geometry["footprint_bounds"]["max"][1] == pytest.approx(36.8452)
+    assert column_geometry["rounded_section_m"] == pytest.approx([0.6, 0.4])
     assert column["parameters"]["family_match"][
         "generated_type_name"
-    ] == "ScanToBIM_Column_500x300mm"
+    ] == "ScanToBIM_Column_600x400mm"
     assert beam_geometry["centerline"][0] == pytest.approx(
-        [-15.608, 33.650999999999996, 3.1519165]
+        [-15.608, 33.551, 3.1519165]
     )
     assert beam_geometry["centerline"][1] == pytest.approx(
-        [-15.608, 36.745200000000004, 3.1519165]
+        [-15.608, 36.8452, 3.1519165]
     )
-    assert beam_geometry["length_m"] == pytest.approx(3.094200000000007)
+    assert beam_geometry["length_m"] == pytest.approx(3.2942)
     assert beam["parameters"]["relationship_adjustment"]["rule"] == (
         "beam_centerline_to_two_outer_faces"
     )
@@ -1208,7 +1259,7 @@ def test_window_uses_inferred_occluded_host_wall():
     )
     assert east["parameters"]["provenance"] == "inferred"
     assert window["parameters"]["host_key"] == "wall:east"
-    assert window["parameters"]["opening"]["base_or_sill_m"] == pytest.approx(1.0)
+    assert window["parameters"]["opening"]["base_or_sill_m"] == pytest.approx(0.8)
 
 
 def test_cli_overrides_project_context_tolerances():

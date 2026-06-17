@@ -66,6 +66,7 @@ namespace ScanToBIMStudio.ScanToBim
                     RevitProjectionService.ToFeet(action.Parameters.Revit.BaseOffsetM),
                     false,
                     false);
+                ApplyWallLocationLine((Wall)element, action);
             }
             else if (action.Action == "create_floor")
             {
@@ -147,6 +148,25 @@ namespace ScanToBIMStudio.ScanToBim
                 throw new InvalidOperationException(
                     $"{actionId}: Revit rejected the level offset.");
             }
+        }
+
+        private static void ApplyWallLocationLine(Wall wall, AiRevitAction action)
+        {
+            if (!string.Equals(
+                    action.Parameters.Geometry.LocationLine,
+                    "finish_face_interior",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            Parameter? parameter = wall.get_Parameter(BuiltInParameter.WALL_KEY_REF_PARAM);
+            if (parameter == null || parameter.IsReadOnly)
+            {
+                return;
+            }
+
+            parameter.Set((int)WallLocationLine.FinishFaceInterior);
         }
 
         public static CreatedRevitElement Describe(

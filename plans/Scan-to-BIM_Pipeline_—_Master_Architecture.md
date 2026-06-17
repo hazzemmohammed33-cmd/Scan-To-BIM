@@ -334,9 +334,18 @@ between the hydrated action plan and native Revit execution. It requires both
 the action plan and its compact review handoff, records exact SHA-256 source
 identities, selects dominant floor/ceiling evidence, derives one shared
 orthogonal footprint, and emits four corner-connected walls spanning the
-dominant floor-to-ceiling range. Observed wall geometry remains in the artifact
-for audit while executable geometry is normalized. Missing boundary walls and
-valid inferred door/window openings are per-item approval gated. Invalid,
+dominant floor-to-ceiling range. The normalized shell uses the scanner-visible
+room-side faces as the authoritative geometry: the floor elevation is the
+observed top face, the ceiling elevation is the observed lower face, and shell
+wall paths are the interior finish faces ordered clockwise around the room.
+Wall actions therefore carry `location_line: finish_face_interior`,
+`observed_face: interior_finish`, and an `interior_face_normal`; native Revit
+creation offsets those face paths outward by half the wall thickness before
+calling Revit's centerline-based wall API, then records the wall location line
+as Finish Face: Interior when Revit exposes the parameter. Observed wall
+geometry remains in the artifact for audit while executable geometry is
+normalized. Missing boundary walls and valid inferred door/window openings are
+per-item approval gated. Invalid,
 ambiguous, or overlapping observations remain visible in the topology review
 as read-only evidence and cannot become executable through approval. Door host selection uses the
 observation edge nearest the completed wall, not the displaced centroid of an
@@ -408,9 +417,11 @@ a non-positive dimension, remains review-only. The legacy
 but no longer controls beam depth.
 After the four normalized shell walls and structural actions are built, a
 deterministic relationship cleanup pass uses only the normalized shell walls as
-face targets. Wall endpoints extend to adjacent wall outer faces for execution
-geometry. Corner columns snap their footprint bounds to two perpendicular wall
-outer faces when both targets are unambiguous. Beams snap their
+face targets. For interior-finish shell walls, the scanned interior face path is
+never moved during cleanup; outer-face coordinates are derived from the interior
+face normal and wall thickness for relationships only. Corner columns snap their
+footprint bounds to two perpendicular wall outer faces when both targets are
+unambiguous. Beams snap their
 centerline endpoints to the outer faces of two perpendicular shell walls when
 both endpoint relationships are unambiguous. Ambiguous or incomplete
 relationships do not block the room shell; they remain unchanged and are emitted
@@ -420,16 +431,22 @@ geometry.
 
 After one or more normalized room-shell plans are reviewed, the primary
 multi-room draw workflow is queue based. The review dialog exposes `Add to Draw
-Queue` beside the normal review confirmation action. Choosing it writes the
-reviewed in-memory decisions to a stable reviewed normalized-plan JSON artifact
-and adds that artifact to `project_continuity_draw_queue.json` instead of
-drawing immediately. The queue records source paths, exact source identities,
-room IDs, review completion, and coordinate-frame metadata. When the user
-resolves the queue, the project-level continuity layer
+Queue` beside the normal review confirmation action; the React Review BIM
+WebView exposes `Save Review Decisions`, `Add to Draw Queue`,
+and `Resolve and Draw Queue`. Choosing Add writes the reviewed in-memory
+decisions to a stable reviewed normalized-plan JSON artifact and adds that artifact to
+the scan-folder-level `project_continuity_draw_queue.json` instead of drawing
+immediately. For integrated Studio outputs this queue sits beside the room
+folders, not inside one room's `IntegratedMode` folder, so adding office_1,
+office_2, and office_3 accumulates one shared project queue. The queue records
+source paths, exact source identities, room IDs, review completion, and
+coordinate-frame metadata. The queue is unique by `room_id`; adding the same
+reviewed room again replaces its existing queue entry instead of adding a
+duplicate. When the user resolves the queue, the project-level continuity layer
 `execution/element_continuity.py` consumes the queued normalized actions in a
 shared project coordinate frame and writes `*_continuity_resolved_plan.json`.
-This artifact contains executable
-`canonical_actions[]`, audit-only `superseded_actions[]`,
+This artifact contains executable `canonical_actions[]`, including remapped
+openings and hosted family placements, audit-only `superseded_actions[]`,
 `continuity_groups[]`, `hosted_dependency_remaps[]`, `non_merge_reasons[]`, and
 aggregate summary counts for queued rooms, original candidates, canonical
 actions, merged groups, superseded actions, stale/blocked queue entries, and
@@ -441,10 +458,12 @@ only before native creation. Columns merge when footprint gap, vertical
 overlap, section, level, and type checks pass; beam actions use direction,
 axis drift, elevation, section, and interval continuity; floor and ceiling
 slabs use elevation and boundary proximity; walls use direction, axis drift,
-span continuity, thickness, level, and type. If same-kind linear candidates are
-slightly shifted and neither candidate has clearly stronger evidence, the
-canonical axis is centered between them; otherwise the stronger-evidence axis
-is retained. Evidence strength is deterministic: explicit action confidence is
+span continuity, elevation, thickness, level, and type. Linear wall/beam/slab
+chains may merge through connected adjacency, so three room fragments can form
+one canonical element even when the first and third fragments are not directly
+adjacent. If same-kind linear candidates are slightly shifted and neither
+candidate has clearly stronger evidence, the canonical axis is centered between
+them; otherwise the stronger-evidence axis is retained. Evidence strength is deterministic: explicit action confidence is
 used first, then normalized support signals such as source point count,
 observed span/area/height coverage, and inferred-geometry flags. Values within
 `evidence_strength_tie_delta` are treated as tied. Effective continuity
@@ -452,14 +471,28 @@ tolerances are owned by `config/project_context.json` and
 `PointCloudEngine/Bim/RevitProjectContext.cs`, reported in the continuity
 artifact, and resolve with precedence `CLI > project context > built-in`.
 
-Automatic queued continuity fails fast on stale source identities, missing
-source files, incomplete required review decisions, missing/demo-only/
-inconsistent/invalid project transforms, or invalid tolerance profiles. Mere
+Automatic queued continuity fails fast on stale source identities, incomplete
+required review decisions, missing, inconsistent, or invalid project transforms,
+or invalid tolerance profiles. Missing reviewed source files, such as rooms the
+user deleted after queueing, are pruned by the add-in before resolve and skipped
+by the resolver when at least one valid reviewed room remains; if every queued
+source is missing, resolution stops with a clear empty-queue error. Demo/local
+placement is accepted for queued continuity only when the normalized plan still
+carries a valid 16-value `local_to_project` transform and queued entries share
+the same transform identity. Mere
 contact at an endpoint, face, corner, or adjacent room boundary is not
-sufficient to merge. Contradictory chains become review-required instead of one
-invalid canonical element. Duplicate native elements are never created and then
+sufficient to merge. Duplicate native elements are never created and then
 destructively merged; native Revit creation consumes canonical actions only,
-while superseded actions remain provenance.
+while superseded actions remain provenance. Dependent openings and hosted
+families are copied into canonical actions with room-qualified action IDs and
+their `host_key` / `opening_action_id` references rewritten to the canonical
+wall/opening. Native execution treats continuity-resolved plans as shell-like
+execution snapshots so walls are created before openings, hosted families bind
+to remapped openings, structural elements are placed before ceilings, and
+openings are never routed through the generic wall/floor/ceiling creator.
+Canonical column and beam actions route through structural family type
+realization and placement rather than the generic wall/floor/ceiling element
+creator.
 
 The effective local-to-project transform is derived automatically from
 authoritative point-cloud metadata. Origin/orientation/scale metadata and
@@ -514,10 +547,15 @@ approved origin, and stops only processes it owns on shutdown. The web UI
 handles point-cloud upload/drop, progress, preview, review, AI-unavailable
 warning, fallback processing, and confirmation. It never
 receives direct Revit document-modification authority: Draw is a controlled
-host message. The web client posts only the v1 `draw_action_plan` envelope with
+host message. The web client posts only v1 host envelopes with
 `schema_version`, `request_id`, `job_id`, and
 `payload.action_plan_path` pointing at the latest
-`*_normalized_room_shell_plan_reviewed.json`. The reviewed AI action plan
+`*_normalized_room_shell_plan_reviewed.json`. Supported message types are
+`add_to_draw_queue` for queueing the reviewed room and
+`resolve_draw_queue` for resolving the room queue and enqueueing the resulting
+continuity-resolved plan for native creation. The native host still recognizes
+`draw_action_plan` for compatibility, but the React Review BIM surface uses the
+queue workflow. The reviewed AI action plan
 remains the user-visible decision artifact and source input for topology
 normalization, but the native WebView draw source is the reviewed normalized
 room-shell plan. WPF accepts that message only from the configured packaged or
@@ -705,6 +743,11 @@ coverage, vote, and confidence thresholds decide whether the model label can
 relabel the whole geometry segment. Geometry plausibility remains audit metadata
 for accepted priority labels. Rejected or missing learned evidence falls back to
 `RuleBasedSegmentClassifier`.
+Column recovery accepts shorter or more fragmented vertical support evidence by
+default: column candidates require `1.40 m` minimum height, `0.55` minimum room
+span ratio, `0.70` final promotion span ratio, `0.65 m` maximum compact-section
+thickness, at least one nearby wall or room-boundary support, and support within
+`0.75 m`.
 When a priority non-clutter RandLA winner passes coverage and confidence but is
 mixed below the strict winning-vote gate, integration keeps that model label as
 a soft model-priority result instead of routing the geo segment to
@@ -939,9 +982,10 @@ The sidecar applies deterministic v1 action policy after a valid model review:
 `create_floor`, and `strong_ceiling_candidate` becomes `create_ceiling`.
 Ambiguous, tiny, low-confidence, or unsupported candidates remain review/ignore
 territory. Create actions carry the Revit metadata, geometry intent, and a
-projection policy so the execution preview and Revit layer project wall centerlines
-onto their wall/base planes and floor/ceiling profiles onto horizontal element
-planes before drawing native elements. Invalid model output never triggers a
+projection policy so the execution preview and Revit layer project wall paths
+onto their wall/base planes, including interior finish-face paths for normalized
+room shells, and floor/ceiling profiles onto horizontal element planes before
+drawing native elements. Invalid model output never triggers a
 model-free trusted action plan; the compact review handoff remains the fallback.
 
 Model-only runs also write:

@@ -6,10 +6,14 @@ import {
   TriangleAlert,
   Upload,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AIChatPanel } from '../components/AIChatPanel.tsx'
-import { addHostNotificationListener, drawActionPlan } from '../bridge/revitHostBridge.ts'
+import {
+  addHostNotificationListener,
+  addReviewedPlanToQueue,
+  resolveAndDrawQueue,
+} from '../bridge/revitHostBridge.ts'
 import { PointCloudViewer, type SegmentSelection } from '../components/PointCloudViewer.tsx'
 import { StudioShell } from '../components/StudioShell.tsx'
 import type {
@@ -29,6 +33,8 @@ import {
   useReviewViewModel,
   useViewerViewModel,
 } from '../viewModels/studioViewModels.ts'
+
+const REVIEW_MESSAGE_TIMEOUT_MS = 5000
 
 function ViewInspector({
   room,
@@ -346,9 +352,11 @@ export function ReviewPage() {
   const [actionDecisions, setActionDecisions] = useState<Record<string, ReviewDecisionState>>({})
   const [savingReview, setSavingReview] = useState(false)
   const [reviewSaveError, setReviewSaveError] = useState<string | null>(null)
-  const [drawState, setDrawState] = useState<'idle' | 'queued' | 'executing' | 'succeeded' | 'rejected' | 'failed'>('idle')
-  const [drawRequestId, setDrawRequestId] = useState<string | null>(null)
-  const [drawMessage, setDrawMessage] = useState<string | null>(null)
+  const [queueState, setQueueState] = useState<'idle' | 'queued' | 'executing' | 'succeeded' | 'rejected' | 'failed'>('idle')
+  const [queueRequestId, setQueueRequestId] = useState<string | null>(null)
+  const [queueMessage, setQueueMessage] = useState<string | null>(null)
+  const queueMessageTimeoutRef = useRef<number | null>(null)
+  const reviewSaveErrorTimeoutRef = useRef<number | null>(null)
   const reviewLabelOptions = [
     'Wall',
     'Floor',
@@ -409,22 +417,75 @@ export function ReviewPage() {
     (item) => actionDecisions[item.action_id] === 'approved' ||
       actionDecisions[item.action_id] === 'rejected',
   ).length
-  const drawBusy = drawState === 'queued' || drawState === 'executing'
+  const queueBusy = queueState === 'queued' || queueState === 'executing'
   const hasReviewedActionPlan = Boolean(reviewedDrawPlanPath.trim())
   const hasReviewedPreview = Boolean(reviewedPlan?.reviewed_execution_preview_path?.trim())
   const drawReady = hasReviewedActionPlan && Boolean(reviewedPlan?.draw_eligible || hasReviewedPreview)
-  const drawDisabled = !drawReady || !backendJobId || drawBusy
-  const drawButtonLabel = drawState === 'queued'
-    ? 'Queued in Revit...'
-    : drawState === 'executing'
-      ? 'Creating Revit Elements...'
-      : 'Create Revit Elements'
+  const queueDisabled = !drawReady || !backendJobId || queueBusy
+  const resolveQueueDisabled = !hasReviewedActionPlan || !backendJobId || queueBusy
+  const addQueueButtonLabel = queueState === 'queued'
+    ? 'Adding to Queue...'
+    : queueState === 'succeeded'
+      ? 'Added to Queue'
+      : 'Add to Draw Queue'
+  const resolveQueueButtonLabel = queueState === 'queued'
+    ? 'Resolving Queue...'
+    : queueState === 'executing'
+      ? 'Drawing Queue...'
+      : 'Resolve and Draw Queue'
+
+  const clearQueueMessageTimeout = useCallback(() => {
+    if (queueMessageTimeoutRef.current !== null) {
+      window.clearTimeout(queueMessageTimeoutRef.current)
+      queueMessageTimeoutRef.current = null
+    }
+  }, [])
+
+  const clearReviewSaveErrorTimeout = useCallback(() => {
+    if (reviewSaveErrorTimeoutRef.current !== null) {
+      window.clearTimeout(reviewSaveErrorTimeoutRef.current)
+      reviewSaveErrorTimeoutRef.current = null
+    }
+  }, [])
+
+  const showQueueMessage = useCallback((message: string | null) => {
+    clearQueueMessageTimeout()
+    setQueueMessage(message)
+
+    if (message) {
+      queueMessageTimeoutRef.current = window.setTimeout(() => {
+        queueMessageTimeoutRef.current = null
+        setQueueMessage(null)
+      }, REVIEW_MESSAGE_TIMEOUT_MS)
+    }
+  }, [clearQueueMessageTimeout])
+
+  const showReviewSaveError = useCallback((message: string | null) => {
+    clearReviewSaveErrorTimeout()
+    setReviewSaveError(message)
+
+    if (message) {
+      reviewSaveErrorTimeoutRef.current = window.setTimeout(() => {
+        reviewSaveErrorTimeoutRef.current = null
+        setReviewSaveError(null)
+      }, REVIEW_MESSAGE_TIMEOUT_MS)
+    }
+  }, [clearReviewSaveErrorTimeout])
+
+  useEffect(() => {
+    return () => {
+      clearQueueMessageTimeout()
+      clearReviewSaveErrorTimeout()
+    }
+  }, [clearQueueMessageTimeout, clearReviewSaveErrorTimeout])
 
   useEffect(() => addHostNotificationListener((notification: HostNotification) => {
     if (notification.type !== 'draw_state_changed') {
       return
     }
-    if (drawRequestId && notification.request_id && notification.request_id !== drawRequestId) {
+    const notificationRequestId = notification.request_id ?? ''
+    const isQueueRequest = Boolean(queueRequestId && notificationRequestId === queueRequestId)
+    if (!isQueueRequest) {
       return
     }
 
@@ -440,23 +501,26 @@ export function ReviewPage() {
     }
 
     const message = String(notification.payload.message ?? '')
-    setDrawState(state)
-    setDrawMessage(message || null)
-    if (notification.request_id) {
-      setDrawRequestId(notification.request_id)
+    const resultPath = String(notification.payload.result_path ?? '')
+
+    if (isQueueRequest) {
+      setQueueState(state)
+      showQueueMessage(message || null)
+      if (notificationRequestId) {
+        setQueueRequestId(notificationRequestId)
+      }
+      if (state === 'succeeded') {
+        addActivity(
+          resultPath
+            ? `Continuity queue completed. Result: ${resultPath}`
+            : 'Continuity draw queue completed.',
+          'success',
+        )
+      } else if (state === 'rejected' || state === 'failed') {
+        addActivity(message || 'Continuity draw queue did not complete.', 'warning')
+      }
     }
-    if (state === 'succeeded') {
-      const resultPath = String(notification.payload.result_path ?? '')
-      addActivity(
-        resultPath
-          ? `Revit elements created. Result: ${resultPath}`
-          : 'Revit elements created from reviewed normalized shell plan.',
-        'success',
-      )
-    } else if (state === 'rejected' || state === 'failed') {
-      addActivity(message || 'Revit element creation did not complete.', 'warning')
-    }
-  }), [addActivity, drawRequestId])
+  }), [addActivity, queueRequestId, showQueueMessage])
 
   const saveClassificationCorrections = async () => {
     if (!pendingResolvedSegments.length) {
@@ -464,7 +528,7 @@ export function ReviewPage() {
     }
 
     setSavingReview(true)
-    setReviewSaveError(null)
+    showReviewSaveError(null)
     try {
       const decisions = pendingResolvedSegments.flatMap<RevitReviewDecision>((segmentIndex) => {
         const item = reviewItems.find((entry) => entry.segmentIndex === segmentIndex)
@@ -504,7 +568,7 @@ export function ReviewPage() {
         return next
       })
     } catch (error) {
-      setReviewSaveError(error instanceof Error ? error.message : 'Could not save review decisions.')
+      showReviewSaveError(error instanceof Error ? error.message : 'Could not save review decisions.')
     } finally {
       setSavingReview(false)
     }
@@ -516,7 +580,7 @@ export function ReviewPage() {
     }
 
     setSavingReview(true)
-    setReviewSaveError(null)
+    showReviewSaveError(null)
     try {
       const decisions = blockingItems.map<RevitReviewDecision>((item) => {
         const state = actionDecisions[item.action_id]
@@ -534,34 +598,61 @@ export function ReviewPage() {
       })
       setActionDecisions({})
     } catch (error) {
-      setReviewSaveError(error instanceof Error ? error.message : 'Could not save Revit approvals.')
+      showReviewSaveError(error instanceof Error ? error.message : 'Could not save Revit approvals.')
     } finally {
       setSavingReview(false)
     }
   }
 
-  const createRevitElements = () => {
-    if (!reviewedDrawPlanPath || !backendJobId || drawBusy) {
+  const addToDrawQueue = () => {
+    if (!reviewedDrawPlanPath || !backendJobId || queueBusy) {
       if (reviewedPlan?.reviewed_normalized_room_shell_plan_path && !reviewedDrawPlanPath) {
-        setReviewSaveError(
-          'Create Revit Elements requires the saved *_normalized_room_shell_plan_reviewed.json artifact.',
+        showReviewSaveError(
+          'Add to Draw Queue requires the saved *_normalized_room_shell_plan_reviewed.json artifact.',
         )
       }
       return
     }
 
     try {
-      setReviewSaveError(null)
-      setDrawMessage(null)
-      const requestId = drawActionPlan(
+      showReviewSaveError(null)
+      showQueueMessage(null)
+      const requestId = addReviewedPlanToQueue(
         reviewedDrawPlanPath,
         { jobId: backendJobId },
       )
-      setDrawRequestId(requestId)
-      setDrawState('queued')
+      setQueueRequestId(requestId)
+      setQueueState('queued')
+      addActivity('Reviewed room sent to the continuity draw queue.', 'info')
     } catch (error) {
-      setReviewSaveError(error instanceof Error ? error.message : 'Could not send reviewed draw plan to Revit.')
-      setDrawState('failed')
+      showReviewSaveError(error instanceof Error ? error.message : 'Could not add reviewed room to the draw queue.')
+      setQueueState('failed')
+    }
+  }
+
+  const resolveQueueAndDraw = () => {
+    if (!reviewedDrawPlanPath || !backendJobId || queueBusy) {
+      if (reviewedPlan?.reviewed_normalized_room_shell_plan_path && !reviewedDrawPlanPath) {
+        showReviewSaveError(
+          'Resolve and Draw Queue requires at least one saved reviewed draw plan artifact.',
+        )
+      }
+      return
+    }
+
+    try {
+      showReviewSaveError(null)
+      showQueueMessage(null)
+      const requestId = resolveAndDrawQueue(
+        reviewedDrawPlanPath,
+        { jobId: backendJobId },
+      )
+      setQueueRequestId(requestId)
+      setQueueState('queued')
+      addActivity('Continuity queue resolve and draw request sent to Revit host.', 'info')
+    } catch (error) {
+      showReviewSaveError(error instanceof Error ? error.message : 'Could not resolve and draw the continuity queue.')
+      setQueueState('failed')
     }
   }
 
@@ -592,13 +683,22 @@ export function ReviewPage() {
             {savingReview ? 'Saving Review...' : 'Save Review Decisions'}
           </button>
           <button
+            className="secondary-action"
+            type="button"
+            disabled={queueDisabled}
+            onClick={addToDrawQueue}
+            data-tour="add-draw-queue"
+          >
+            {addQueueButtonLabel}
+          </button>
+          <button
             className="primary-action"
             type="button"
-            disabled={drawDisabled}
-            onClick={createRevitElements}
-            data-tour="draw-revit"
+            disabled={resolveQueueDisabled}
+            onClick={resolveQueueAndDraw}
+            data-tour="resolve-draw-queue"
           >
-            {drawButtonLabel}
+            {resolveQueueButtonLabel}
           </button>
         </div>
       </header>
@@ -646,7 +746,7 @@ export function ReviewPage() {
           </div>
           {reviewSaveError && <p className="inline-error">{reviewSaveError}</p>}
           {reviewQueueError && <p className="inline-error">{reviewQueueError}</p>}
-          {drawMessage && <p className="inline-error">{drawMessage}</p>}
+          {queueMessage && <p className="inline-error">{queueMessage}</p>}
           {reviewedPlan && (
             <p className="review-saved-note">
               Reviewed draw plan ready: {reviewedDrawPlanPath || reviewedPlan.reviewed_normalized_room_shell_plan_path}

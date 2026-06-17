@@ -13,9 +13,11 @@ namespace ScanToBIMStudio.ScanToBim
             {
                 throw new InvalidOperationException("Wall centerline must contain two XYZ points.");
             }
-            double baseZ = points[0][2];
-            XYZ start = ToXyz(points[0][0], points[0][1], baseZ);
-            XYZ end = ToXyz(points[1][0], points[1][1], baseZ);
+            IReadOnlyList<IReadOnlyList<double>> projected =
+                ProjectWallCreationCenterlineMeters(action);
+            double baseZ = projected[0][2];
+            XYZ start = ToXyz(projected[0][0], projected[0][1], baseZ);
+            XYZ end = ToXyz(projected[1][0], projected[1][1], baseZ);
             return Line.CreateBound(start, end);
         }
 
@@ -27,9 +29,11 @@ namespace ScanToBIMStudio.ScanToBim
                 throw new InvalidOperationException(
                     "Wall centerline must contain two XYZ points.");
             }
+            IReadOnlyList<IReadOnlyList<double>> projected =
+                ProjectWallCreationCenterlineMeters(action);
             return Line.CreateBound(
-                ToTransformedXyz(points[0], coordinates),
-                ToTransformedXyz(points[1], coordinates));
+                ToTransformedXyz(projected[0], coordinates),
+                ToTransformedXyz(projected[1], coordinates));
         }
 
         public CurveLoop ProjectHorizontalProfile(AiRevitAction action)
@@ -117,6 +121,63 @@ namespace ScanToBIMStudio.ScanToBim
 
         public static double ToFeet(double meters) => meters * FeetPerMeter;
         public static double ToMeters(double feet) => feet / FeetPerMeter;
+
+        public static IReadOnlyList<IReadOnlyList<double>>
+            ProjectWallCreationCenterlineMeters(
+            AiRevitAction action)
+        {
+            RevitGeometry geometry = action.Parameters.Geometry;
+            if (!string.Equals(
+                    geometry.LocationLine,
+                    "finish_face_interior",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return geometry.Centerline;
+            }
+
+            if (geometry.ThicknessM == null || geometry.ThicknessM <= 0)
+            {
+                throw new InvalidOperationException(
+                    "Interior finish-face wall projection requires a positive wall thickness.");
+            }
+
+            (double nx, double ny) = InteriorFaceNormal(action);
+            double offset = geometry.ThicknessM.Value / 2.0;
+            return geometry.Centerline
+                .Select(point => new List<double>
+                {
+                    point[0] - nx * offset,
+                    point[1] - ny * offset,
+                    point[2]
+                })
+                .ToList();
+        }
+
+        private static (double X, double Y) InteriorFaceNormal(
+            AiRevitAction action)
+        {
+            RevitGeometry geometry = action.Parameters.Geometry;
+            if (geometry.InteriorFaceNormal.Count >= 2)
+            {
+                double x = geometry.InteriorFaceNormal[0];
+                double y = geometry.InteriorFaceNormal[1];
+                double length = Math.Sqrt(x * x + y * y);
+                if (length > 0)
+                {
+                    return (x / length, y / length);
+                }
+            }
+
+            return action.Parameters.HostKey switch
+            {
+                "wall:south" => (0, 1),
+                "wall:east" => (-1, 0),
+                "wall:north" => (0, -1),
+                "wall:west" => (1, 0),
+                _ => throw new InvalidOperationException(
+                    "Interior finish-face wall projection requires an interior face normal.")
+            };
+        }
 
         public static XYZ ToTransformedXyz(
             IReadOnlyList<double> point,

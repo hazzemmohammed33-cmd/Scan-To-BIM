@@ -179,9 +179,16 @@ export function createStudioTourSteps(): StudioTourStep[] {
       stepInteraction: true,
     },
     {
-      selector: '[data-tour="draw-revit"]',
+      selector: '[data-tour="add-draw-queue"]',
       route: 'review',
-      content: 'Create Revit Elements sends the reviewed plan to the Revit host bridge.',
+      content: 'Add to Draw Queue stores this reviewed room for project-level continuity resolution.',
+      position: 'bottom',
+      stepInteraction: true,
+    },
+    {
+      selector: '[data-tour="resolve-draw-queue"]',
+      route: 'review',
+      content: 'Resolve and Draw Queue normalizes queued rooms together, then sends the resolved plan to Revit.',
       position: 'bottom',
       stepInteraction: true,
     },

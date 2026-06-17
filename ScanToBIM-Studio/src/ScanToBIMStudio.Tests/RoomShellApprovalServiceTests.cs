@@ -123,6 +123,44 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
+        public void BuildSnapshot_ContinuityResolvedPlanExecutesOpeningsAndHostedFamilies()
+        {
+            AiRevitActionPlan source = RoomShellPlanFixture.CreatePlan();
+            source.Actions.Single(item => item.ActionId == "wall_west")
+                .Parameters.Approval.State = "approved";
+            source.Actions.Single(item => item.ActionId == "family_door")
+                .Parameters.ExecutionState = "ready";
+            var plan = new AiRevitActionPlan
+            {
+                SchemaVersion = "1.0",
+                ArtifactType = "continuity_resolved_plan",
+                NeedsUserConfirmation = true,
+                CoordinateStatus = source.CoordinateStatus
+            };
+            plan.CanonicalActions = source.Actions.ToList();
+            byte[] exactBytes = Encoding.UTF8.GetBytes("{\"plan\":1}");
+
+            ApprovedExecutionSnapshot snapshot =
+                new RoomShellApprovalService().BuildSnapshot(
+                    plan,
+                    exactBytes);
+
+            Assert.False(snapshot.RoomBlocked);
+            Assert.Contains(
+                snapshot.ExecutableActions,
+                item => item.ActionId == "opening_door");
+            Assert.Contains(
+                snapshot.ExecutableActions,
+                item => item.ActionId == "family_door");
+            Assert.Equal(
+                RoomShellApprovalService.ComputeSnapshotIdentity(
+                    exactBytes,
+                    plan.CanonicalActions,
+                    plan.CoordinateStatus.MatrixIdentity),
+                snapshot.Identity);
+        }
+
+        [Fact]
         public void BuildSnapshot_RejectsExplicitlyRejectedOpeningAndDefersFamily()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();

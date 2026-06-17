@@ -114,8 +114,8 @@ def build_normalized_plan(
         tolerances["orthogonality_deg"],
         "ceiling",
     )
-    base = _candidate_elevation(floor, floor_bounds.minimum[2])
-    top = _candidate_elevation(ceiling, ceiling_bounds.minimum[2])
+    base = _candidate_face_elevation(floor, "floor", floor_bounds)
+    top = _candidate_face_elevation(ceiling, "ceiling", ceiling_bounds)
     if top - base <= tolerances["vertical_bound_m"]:
         raise TopologyValidationError(
             "Dominant ceiling must be above the dominant floor."
@@ -456,6 +456,7 @@ def _build_walls(
             else 0.65
         )
         thickness = _wall_thickness(supporting)
+        interior_normal = _interior_wall_normal(side_name)
         action = {
             "action_id": action_id,
             "action": "create_wall",
@@ -491,6 +492,9 @@ def _build_walls(
                 "geometry_for_revit": {
                     "kind": "normalized_shell_wall",
                     "centerline": line,
+                    "location_line": "finish_face_interior",
+                    "observed_face": "interior_finish",
+                    "interior_face_normal": list(interior_normal),
                     "height_m": top - base,
                     "thickness_m": thickness,
                 },
@@ -1072,19 +1076,15 @@ def _wall_face_references(
     wall_actions: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
     result: dict[str, dict[str, Any]] = {}
-    interior_normals = {
-        "south": (0, 1),
-        "east": (-1, 0),
-        "north": (0, -1),
-        "west": (1, 0),
-    }
     for action in wall_actions:
         parameters = action.get("parameters", {})
         host_key = str(parameters.get("host_key", ""))
         if not host_key.startswith("wall:"):
             continue
         side = host_key.split(":", 1)[1]
-        if side not in interior_normals:
+        try:
+            normal = _interior_wall_normal(side)
+        except TopologyValidationError:
             continue
         geometry = parameters.get("geometry_for_revit", {})
         line = geometry.get("centerline", [])
@@ -1097,10 +1097,16 @@ def _wall_face_references(
         else:
             normal_axis = 0
             span_axis = 1
-        normal = interior_normals[side]
         normal_sign = normal[normal_axis]
         center_coord = float(line[0][normal_axis])
+        location_line = str(geometry.get("location_line", "centerline")).lower()
         span_values = [float(line[0][span_axis]), float(line[1][span_axis])]
+        if location_line == "finish_face_interior":
+            room_face = center_coord
+            outer_face = center_coord - normal_sign * thickness
+        else:
+            room_face = center_coord + normal_sign * thickness / 2.0
+            outer_face = center_coord - normal_sign * thickness / 2.0
         result[side] = {
             "side": side,
             "host_key": host_key,
@@ -1108,8 +1114,8 @@ def _wall_face_references(
             "span_axis": span_axis,
             "interior_sign": normal_sign,
             "center_coord": center_coord,
-            "room_face": center_coord + normal_sign * thickness / 2.0,
-            "outer_face": center_coord - normal_sign * thickness / 2.0,
+            "room_face": room_face,
+            "outer_face": outer_face,
             "span_min": min(span_values),
             "span_max": max(span_values),
         }
@@ -1122,6 +1128,14 @@ def _extend_shell_walls_to_outer_faces(
 ) -> None:
     required = {"south", "east", "north", "west"}
     if set(faces) != required:
+        return
+    if all(
+        action.get("parameters", {})
+        .get("geometry_for_revit", {})
+        .get("location_line")
+        == "finish_face_interior"
+        for action in wall_actions
+    ):
         return
     x_west = faces["west"]["outer_face"]
     x_east = faces["east"]["outer_face"]
@@ -1910,6 +1924,7 @@ def _surface_action(
 ) -> dict[str, Any]:
     action_id = f"shell_{action_name.removeprefix('create_')}"
     default_type = "Generic Floor" if action_name == "create_floor" else "Generic Ceiling"
+    observed_face = "top" if action_name == "create_floor" else "lower"
     return {
         "action_id": action_id,
         "action": action_name,
@@ -1930,6 +1945,7 @@ def _surface_action(
             },
             "geometry_for_revit": {
                 "kind": "normalized_horizontal_profile",
+                "observed_face": observed_face,
                 "profile_bounds": {
                     "min": [
                         footprint["min_x"],
@@ -1968,11 +1984,23 @@ def _side_definitions(
     x0, y0 = footprint["min_x"], footprint["min_y"]
     x1, y1 = footprint["max_x"], footprint["max_y"]
     return {
-        "south": [[x0, y0, base], [x1, y0, base]],
-        "east": [[x1, y0, base], [x1, y1, base]],
-        "north": [[x1, y1, base], [x0, y1, base]],
-        "west": [[x0, y1, base], [x0, y0, base]],
+        "west": [[x0, y0, base], [x0, y1, base]],
+        "north": [[x0, y1, base], [x1, y1, base]],
+        "east": [[x1, y1, base], [x1, y0, base]],
+        "south": [[x1, y0, base], [x0, y0, base]],
     }
+
+
+def _interior_wall_normal(side: str) -> tuple[int, int]:
+    normals = {
+        "south": (0, 1),
+        "east": (-1, 0),
+        "north": (0, -1),
+        "west": (1, 0),
+    }
+    if side not in normals:
+        raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+    return normals[side]
 
 
 def _assign_side(
@@ -2390,7 +2418,7 @@ def _validate_shell_topology(
             )
         by_host[host_key] = line
 
-    expected = ["wall:south", "wall:east", "wall:north", "wall:west"]
+    expected = ["wall:west", "wall:north", "wall:east", "wall:south"]
     if set(by_host) != set(expected):
         raise TopologyValidationError(
             "Shell must contain exactly one south, east, north, and west side."
@@ -2565,6 +2593,18 @@ def _point(value: Any, name: str) -> tuple[float, float, float]:
     ):
         raise TopologyValidationError(f"Invalid {name} XYZ point.")
     return tuple(float(item) for item in value)
+
+
+def _candidate_face_elevation(
+    candidate: dict[str, Any],
+    surface_name: str,
+    bounds: Bounds,
+) -> float:
+    if surface_name == "floor":
+        return bounds.maximum[2]
+    if surface_name == "ceiling":
+        return bounds.minimum[2]
+    raise TopologyValidationError(f"Unknown horizontal surface '{surface_name}'.")
 
 
 def _candidate_elevation(candidate: dict[str, Any], fallback: float) -> float:

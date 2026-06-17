@@ -77,6 +77,9 @@ namespace ScanToBIMStudio.Commands
             byte[]? loadedPlanBytes = ScanToBimSession.ExactPlanBytes;
             ApprovedExecutionSnapshot? approvedSnapshot =
                 ScanToBimSession.ApprovedSnapshot;
+            bool isShellExecutablePlan =
+                plan.IsNormalizedRoomShell ||
+                plan.IsContinuityResolvedPlan;
             if (ScanToBimSession.DocumentRuntimeId != document.GetHashCode())
             {
                 ScanToBimSession.Clear();
@@ -87,7 +90,7 @@ namespace ScanToBIMStudio.Commands
                 return Result.Cancelled;
             }
             if (!File.Exists(sourcePlanPath) ||
-                (plan.IsNormalizedRoomShell
+                (isShellExecutablePlan
                     ? loadedPlanBytes == null ||
                       !File.ReadAllBytes(sourcePlanPath).SequenceEqual(loadedPlanBytes)
                     : ActionPlanExecutionIdentity.ComputeFile(sourcePlanPath) != loadedIdentity))
@@ -126,7 +129,7 @@ namespace ScanToBIMStudio.Commands
 
             var metadata = new RevitSourceMetadataService();
             var ledger = new RevitExecutionLedgerService();
-            if (plan.IsNormalizedRoomShell)
+            if (isShellExecutablePlan)
             {
                 if (string.Equals(
                     plan.SchemaVersion,
@@ -144,7 +147,9 @@ namespace ScanToBIMStudio.Commands
                     ShowDialog(
                         options,
                         "Scan to BIM",
-                        "The reviewed room shell is incomplete. Load and review it again.");
+                        plan.IsContinuityResolvedPlan
+                            ? "The continuity-resolved draw plan is incomplete. Resolve the queue again."
+                            : "The reviewed room shell is incomplete. Load and review it again.");
                     return Result.Cancelled;
                 }
             }
@@ -232,10 +237,12 @@ namespace ScanToBIMStudio.Commands
                     return Result.Cancelled;
                 }
                 byte[] currentBytes = File.ReadAllBytes(sourcePlanPath);
-                string currentIdentity = plan.IsNormalizedRoomShell
+                string currentIdentity = isShellExecutablePlan
                     ? RoomShellApprovalService.ComputeSnapshotIdentity(
                         currentBytes,
-                        plan.Actions,
+                        plan.IsContinuityResolvedPlan
+                            ? plan.CanonicalActions
+                            : plan.Actions,
                         plan.CoordinateStatus.MatrixIdentity)
                     : ActionPlanExecutionIdentity.ComputeBytes(currentBytes);
                 if (!string.Equals(currentIdentity, loadedIdentity, StringComparison.Ordinal))
@@ -271,7 +278,7 @@ namespace ScanToBIMStudio.Commands
 
                 transaction = new Transaction(document, "Create from AI Revit plan");
                 transaction.Start();
-                if (plan.IsNormalizedRoomShell)
+                if (isShellExecutablePlan)
                 {
                     ExecuteNormalizedRoom(
                         document,
@@ -409,6 +416,61 @@ namespace ScanToBIMStudio.Commands
         {
             try
             {
+                if (action.Action == "create_column" ||
+                    action.Action == "create_beam")
+                {
+                    var structuralService = new RevitStructuralFamilyService();
+                    var metadata = new RevitSourceMetadataService();
+                    Level level = RevitElementCreationService.ResolveLevel(
+                        document,
+                        action.Parameters.Revit.Level);
+                    StructuralFamilyPlacement placement =
+                        structuralService.TryCreate(
+                            document,
+                            level,
+                            action,
+                            plan.CoordinateStatus);
+                    if (!placement.Created)
+                    {
+                        if (!result.DeferredActions.Contains(action.ActionId))
+                        {
+                            result.DeferredActions.Add(action.ActionId);
+                        }
+                        result.Warnings.Add(
+                            placement.DeferredReason ??
+                            $"Optional structural action '{action.ActionId}' was deferred.");
+                        return;
+                    }
+                    bool commentsWritten = metadata.Write(
+                        placement.Instance!,
+                        action,
+                        sourcePlanPath,
+                        loadedIdentity,
+                        plan,
+                        plan.SourceActionPlanIdentity);
+                    if (!commentsWritten)
+                    {
+                        result.Warnings.Add(
+                            $"Structural element '{action.ActionId}' has audit metadata, but Comments was unavailable.");
+                    }
+                    CreatedRevitElement structural =
+                        RevitElementCreationService.Describe(
+                            placement.Instance!,
+                            action);
+                    result.CreatedElements.Add(structural);
+                    if (action.Action == "create_column")
+                    {
+                        result.CreatedColumns.Add(structural);
+                    }
+                    else
+                    {
+                        result.CreatedBeams.Add(structural);
+                    }
+                    result.FamilySizingDecisions.Add(
+                        DescribeStructuralSizing(action));
+                    return;
+                }
+
                 result.CreatedElements.Add(
                     creation.Create(
                         document,

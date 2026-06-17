@@ -238,6 +238,16 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("centerline")]
         public List<List<double>> Centerline { get; set; } = new List<List<double>>();
 
+        [JsonPropertyName("location_line")]
+        public string? LocationLine { get; set; }
+
+        [JsonPropertyName("observed_face")]
+        public string? ObservedFace { get; set; }
+
+        [JsonPropertyName("interior_face_normal")]
+        public List<double> InteriorFaceNormal { get; set; } =
+            new List<double>();
+
         [JsonPropertyName("profile_bounds")]
         public ProfileBounds? ProfileBounds { get; set; }
 

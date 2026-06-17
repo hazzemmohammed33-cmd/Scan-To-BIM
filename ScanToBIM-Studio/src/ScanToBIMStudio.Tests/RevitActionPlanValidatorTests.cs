@@ -51,6 +51,48 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
+        public void Validate_AllowsContinuityResolvedActionsToShareSourceProvenance()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.ArtifactType = "continuity_resolved_plan";
+            plan.CanonicalActions = plan.Actions
+                .Where(item => item.Action == "create_wall")
+                .Take(2)
+                .Select(CloneAction)
+                .ToList();
+            plan.CanonicalActions[0].SourceIds =
+                new List<string> { "segment_000001", "segment_000008" };
+            plan.CanonicalActions[1].SourceIds =
+                new List<string> { "segment_000001", "segment_000008" };
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.True(result.IsValid, string.Join("\n", result.Errors));
+        }
+
+        [Fact]
+        public void Validate_RejectsDuplicateSourceWithinOneContinuityAction()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            plan.ArtifactType = "continuity_resolved_plan";
+            plan.CanonicalActions = plan.Actions
+                .Where(item => item.Action == "create_wall")
+                .Take(1)
+                .Select(CloneAction)
+                .ToList();
+            plan.CanonicalActions[0].SourceIds =
+                new List<string> { "segment_000001", "segment_000001" };
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("duplicate source ID"));
+        }
+
+        [Fact]
         public void Validate_RejectsUndersizedDoorAndUnenabledFallbackApproval()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
@@ -111,6 +153,20 @@ namespace ScanToBIMStudio.Tests
             Assert.Contains(
                 result.Errors,
                 item => item.Contains("canonical_action_id"));
+        }
+
+        private static AiRevitAction CloneAction(AiRevitAction action)
+        {
+            var options = new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(
+                action,
+                options);
+            return System.Text.Json.JsonSerializer.Deserialize<AiRevitAction>(
+                json,
+                options)!;
         }
     }
 }

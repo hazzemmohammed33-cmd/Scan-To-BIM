@@ -30,14 +30,15 @@ DEFAULT_TOLERANCES = {
     "column_section_delta_m": 0.05,
     "beam_axis_drift_m": 0.10,
     "beam_direction_delta_deg": 5.0,
-    "beam_elevation_delta_m": 0.05,
+    "beam_elevation_delta_m": 0.10,
     "beam_section_delta_m": 0.05,
     "beam_interval_gap_m": 0.15,
     "slab_elevation_delta_m": 0.03,
     "slab_boundary_gap_m": 0.10,
-    "wall_axis_drift_m": 0.08,
+    "wall_axis_drift_m": 0.22,
     "wall_direction_delta_deg": 3.0,
     "wall_span_gap_m": 0.15,
+    "wall_elevation_delta_m": 0.10,
     "wall_thickness_delta_m": 0.03,
     "evidence_strength_tie_delta": 0.05,
 }
@@ -83,6 +84,8 @@ def build_continuity_plan(
         tolerances,
     )
     remaps = _hosted_dependency_remaps(source_plans, canonical_actions)
+    dependent_actions = _dependent_actions(source_plans, canonical_actions)
+    executable_actions = canonical_actions + dependent_actions
     source_set = {
         "run_scope": (
             "queued_proposed_candidates_only"
@@ -104,6 +107,11 @@ def build_continuity_plan(
             or _hash_json(coordinate_status.get("local_to_project"))
         ),
     }
+    queue_diagnostics = (
+        list(queue_manifest.get("_diagnostics", []))
+        if isinstance(queue_manifest, dict)
+        else []
+    )
     queue_summary = _queue_manifest_summary(queue_manifest, queue_identity)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -113,25 +121,25 @@ def build_continuity_plan(
         "queue_manifest": queue_summary,
         "coordinate_status": coordinate_status,
         "effective_continuity_tolerances": tolerances,
-        "canonical_actions": canonical_actions,
+        "canonical_actions": executable_actions,
         "superseded_actions": superseded_actions,
         "continuity_groups": groups,
         "hosted_dependency_remaps": remaps,
         "non_merge_reasons": non_merge,
         "summary": {
             "queued_room_count": (
-                len(queue_manifest.get("entries", []))
+                len(source_plans)
                 if isinstance(queue_manifest, dict)
                 else 0
             ),
             "original_candidate_count": len(candidates),
-            "canonical_action_count": len(canonical_actions),
+            "canonical_action_count": len(executable_actions),
             "merged_group_count": sum(
                 1 for group in groups if group["merge_status"] == "accepted"
             ),
             "superseded_action_count": len(superseded_actions),
             "non_merge_reason_count": len(non_merge),
-            "blocked_queue_entry_count": 0,
+            "blocked_queue_entry_count": len(queue_diagnostics),
         },
         "review_items": [
             {
@@ -143,7 +151,7 @@ def build_continuity_plan(
             for group in groups
             if group["merge_status"] == "review_required"
         ],
-        "diagnostics": [],
+        "diagnostics": queue_diagnostics,
         "warnings": [],
     }
 
@@ -290,10 +298,11 @@ def load_queue_manifest(path: Path) -> tuple[dict[str, Any], str]:
 def load_queue_sources(queue_path: Path) -> tuple[dict[str, Any], str, list[tuple[Path, dict[str, Any], str, str]]]:
     queue, queue_identity = load_queue_manifest(queue_path)
     loaded: list[tuple[Path, dict[str, Any], str, str]] = []
-    diagnostics = []
+    blocking_diagnostics = []
+    skipped_diagnostics = []
     for entry in queue["entries"]:
         if not isinstance(entry, dict):
-            diagnostics.append(_queue_diagnostic(None, "malformed_entry", "Queue entry must be an object."))
+            blocking_diagnostics.append(_queue_diagnostic(None, "malformed_entry", "Queue entry must be an object."))
             continue
         entry_id = str(entry.get("entry_id") or "")
         source_path = Path(str(entry.get("source_plan_path") or ""))
@@ -301,10 +310,10 @@ def load_queue_sources(queue_path: Path) -> tuple[dict[str, Any], str, list[tupl
         try:
             plan, identity = load_plan(source_path)
         except ContinuityError as exc:
-            diagnostics.append(_queue_diagnostic(entry_id, "missing_source", str(exc)))
+            skipped_diagnostics.append(_queue_diagnostic(entry_id, "missing_source", str(exc)))
             continue
         if identity != expected_identity:
-            diagnostics.append(
+            blocking_diagnostics.append(
                 _queue_diagnostic(
                     entry_id,
                     "stale_source",
@@ -315,11 +324,15 @@ def load_queue_sources(queue_path: Path) -> tuple[dict[str, Any], str, list[tupl
         summary = _approval_summary(plan)
         eligibility = _queue_entry_eligibility(plan, summary)
         if eligibility != "eligible":
-            diagnostics.append(_queue_diagnostic(entry_id, eligibility, f"Queue entry is not eligible: {eligibility}"))
+            blocking_diagnostics.append(_queue_diagnostic(entry_id, eligibility, f"Queue entry is not eligible: {eligibility}"))
             continue
         loaded.append((source_path, plan, identity, entry_id))
-    if diagnostics:
-        raise ContinuityError("queue_validation_failed: " + json.dumps(diagnostics, sort_keys=True))
+    if blocking_diagnostics:
+        raise ContinuityError("queue_validation_failed: " + json.dumps(blocking_diagnostics, sort_keys=True))
+    if not loaded and skipped_diagnostics:
+        raise ContinuityError("queue_validation_failed: " + json.dumps(skipped_diagnostics, sort_keys=True))
+    if skipped_diagnostics:
+        queue["_diagnostics"] = skipped_diagnostics
     return queue, queue_identity, loaded
 
 
@@ -399,10 +412,8 @@ def _shared_coordinate_status(
     first = statuses[0]
     if not isinstance(first, dict):
         raise ContinuityError("unsafe_coordinate_status: missing coordinate status.")
-    if first.get("status") in {"missing", "demo-local-placement"}:
+    if first.get("status") == "missing":
         raise ContinuityError("unsafe_coordinate_status: cross-room continuity requires configured coordinates.")
-    if first.get("allow_local_placement_for_demo") is True:
-        raise ContinuityError("unsafe_coordinate_status: demo placement cannot authorize continuity.")
     matrix = first.get("local_to_project")
     if not _valid_matrix(matrix):
         raise ContinuityError("unsafe_coordinate_status: invalid local_to_project matrix.")
@@ -415,8 +426,6 @@ def _shared_coordinate_status(
         )
         if other_identity != identity:
             raise ContinuityError("unsafe_coordinate_status: coordinate frames differ.")
-        if status.get("allow_local_placement_for_demo") is True:
-            raise ContinuityError("unsafe_coordinate_status: demo placement cannot authorize continuity.")
     return dict(first)
 
 
@@ -444,9 +453,11 @@ def _extract_candidates(
             if not isinstance(revit, dict):
                 revit = {}
             source_ids = tuple(
-                str(item)
-                for item in action.get("source_ids", [])
-                if isinstance(item, str) and item.strip()
+                dict.fromkeys(
+                    str(item)
+                    for item in action.get("source_ids", [])
+                    if isinstance(item, str) and item.strip()
+                )
             )
             candidates.append(
                 ContinuityCandidate(
@@ -501,11 +512,11 @@ def _resolve_groups(
             if len(members) == 1:
                 candidate = members[0]
                 if candidate.candidate_id not in used:
-                    canonical.append(_canonical_copy(candidate, candidate.action_id))
+                    canonical.append(_independent_canonical_action(candidate))
                     used.add(candidate.candidate_id)
                 continue
             group_id = f"continuity_group_{category}_{len(groups) + 1:02d}"
-            if not _is_clique(component, edges):
+            if category == "column" and not _is_clique(component, edges):
                 groups.append(
                     {
                         "group_id": group_id,
@@ -525,7 +536,7 @@ def _resolve_groups(
                 used.add(member.candidate_id)
                 superseded.append(
                     {
-                        "superseded_action_id": member.action_id,
+                        "superseded_action_id": member.candidate_id,
                         "canonical_action_id": action["action_id"],
                         "source_candidate_id": member.candidate_id,
                         "queue_entry_id": member.queue_entry_id,
@@ -677,8 +688,8 @@ def _compatible_walls(
         reasons.append(_reason(left, right, "gap_exceeds_tolerance", max(drift, span_gap), max(tolerances["wall_axis_drift_m"], tolerances["wall_span_gap_m"])))
     if not checks[3]["passed"]:
         reasons.append(_reason(left, right, "type_or_thickness_mismatch", thickness_delta, tolerances["wall_thickness_delta_m"]))
-    if elevation_delta > tolerances["slab_elevation_delta_m"]:
-        reasons.append(_reason(left, right, "elevation_mismatch", elevation_delta, tolerances["slab_elevation_delta_m"]))
+    if elevation_delta > tolerances["wall_elevation_delta_m"]:
+        reasons.append(_reason(left, right, "elevation_mismatch", elevation_delta, tolerances["wall_elevation_delta_m"]))
     return not reasons and all(check["passed"] for check in checks), checks, reasons
 
 
@@ -696,6 +707,13 @@ def _canonical_action(
     if members[0].category == "wall":
         return _canonical_wall(group_id, members, tolerances)
     return _canonical_copy(members[0], f"canonical_{members[0].action_id}")
+
+
+def _independent_canonical_action(candidate: ContinuityCandidate) -> dict[str, Any]:
+    action = _canonical_copy(candidate, _canonical_id(candidate.category, [candidate]))
+    if candidate.category == "wall":
+        action.setdefault("parameters", {})["host_key"] = action["action_id"]
+    return action
 
 
 def _canonical_column(group_id: str, members: list[ContinuityCandidate]) -> dict[str, Any]:
@@ -721,7 +739,7 @@ def _canonical_column(group_id: str, members: list[ContinuityCandidate]) -> dict
     action["continuity"] = _continuity_payload(group_id, members, "union_profile")
     action["continuity"]["canonical_action_id"] = action["action_id"]
     action["canonical_action_id"] = action["action_id"]
-    action["superseded_action_ids"] = [member.action_id for member in members]
+    action["superseded_action_ids"] = [member.candidate_id for member in members]
     return action
 
 
@@ -746,7 +764,7 @@ def _canonical_beam(
     action["continuity"] = _continuity_payload(group_id, members, axis_selection)
     action["continuity"]["canonical_action_id"] = action["action_id"]
     action["canonical_action_id"] = action["action_id"]
-    action["superseded_action_ids"] = [member.action_id for member in members]
+    action["superseded_action_ids"] = [member.candidate_id for member in members]
     return action
 
 
@@ -776,7 +794,7 @@ def _canonical_slab(
     action["continuity"] = _continuity_payload(group_id, members, "union_profile")
     action["continuity"]["canonical_action_id"] = action["action_id"]
     action["canonical_action_id"] = action["action_id"]
-    action["superseded_action_ids"] = [member.action_id for member in members]
+    action["superseded_action_ids"] = [member.candidate_id for member in members]
     return action
 
 
@@ -802,13 +820,14 @@ def _canonical_wall(
     action["continuity"] = _continuity_payload(group_id, members, axis_selection)
     action["continuity"]["canonical_action_id"] = action["action_id"]
     action["canonical_action_id"] = action["action_id"]
-    action["superseded_action_ids"] = [member.action_id for member in members]
+    action["superseded_action_ids"] = [member.candidate_id for member in members]
     return action
 
 
 def _canonical_copy(candidate: ContinuityCandidate, action_id: str) -> dict[str, Any]:
     action = json.loads(json.dumps(candidate.action))
     action["action_id"] = action_id
+    action["source_ids"] = list(candidate.source_ids)
     action["canonical_action_id"] = action_id
     action["superseded_action_ids"] = []
     action.setdefault("continuity", {
@@ -833,7 +852,7 @@ def _continuity_payload(
         "group_id": group_id,
         "queue_entry_ids": sorted({member.queue_entry_id for member in members if member.queue_entry_id}),
         "source_candidate_ids": [member.candidate_id for member in members],
-        "superseded_action_ids": [member.action_id for member in members],
+        "superseded_action_ids": [member.candidate_id for member in members],
         "rooms_involved": sorted({member.source_room_id for member in members}),
         "axis_selection": axis_selection,
         "merge_rationale": f"Compatible {members[0].category} candidates represent one physical element.",
@@ -847,6 +866,7 @@ def _hosted_dependency_remaps(
     wall_host_by_action: dict[str, str] = {}
     dependents: list[dict[str, Any]] = []
     for _, plan, _, _ in (_source_parts(item) for item in source_plans):
+        room_id = str(plan.get("room_id") or "unknown_room")
         for action in plan.get("actions", []):
             if not isinstance(action, dict):
                 continue
@@ -855,9 +875,14 @@ def _hosted_dependency_remaps(
                 parameters = {}
             action_id = str(action.get("action_id") or "")
             if action.get("action") == "create_wall":
-                wall_host_by_action[action_id] = str(parameters.get("host_key") or "")
+                wall_host_by_action[f"{room_id}:{action_id}"] = str(parameters.get("host_key") or "")
             elif action.get("action") in {"create_wall_opening", "place_hosted_family"}:
-                dependents.append(action)
+                dependents.append(
+                    {
+                        "room_id": room_id,
+                        "action": action,
+                    }
+                )
 
     remaps: list[dict[str, Any]] = []
     for canonical in canonical_actions:
@@ -880,14 +905,18 @@ def _hosted_dependency_remaps(
             if not original_host:
                 continue
             for dependent in dependents:
-                parameters = dependent.get("parameters", {})
+                original_room_id = superseded_id.split(":", 1)[0]
+                if dependent.get("room_id") != original_room_id:
+                    continue
+                dependent_action = dependent["action"]
+                parameters = dependent_action.get("parameters", {})
                 if not isinstance(parameters, dict):
                     continue
                 if parameters.get("host_key") != original_host:
                     continue
                 remaps.append(
                     {
-                        "dependent_action_id": dependent.get("action_id"),
+                        "dependent_action_id": dependent_action.get("action_id"),
                         "original_host_action_id": superseded_id,
                         "canonical_host_action_id": canonical.get("action_id"),
                         "status": "remapped",
@@ -898,6 +927,137 @@ def _hosted_dependency_remaps(
                     }
                 )
     return remaps
+
+
+def _dependent_actions(
+    source_plans: list[tuple[Any, ...]],
+    canonical_actions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    host_by_room_key = _canonical_wall_hosts(source_plans, canonical_actions)
+    openings: list[dict[str, Any]] = []
+    families: list[dict[str, Any]] = []
+    opening_id_by_room_action: dict[tuple[str, str], str] = {}
+
+    for _, plan, _, _ in (_source_parts(item) for item in source_plans):
+        room_id = str(plan.get("room_id") or "unknown_room")
+        for action in plan.get("actions", []):
+            if not isinstance(action, dict):
+                continue
+            action_name = action.get("action")
+            if action_name == "create_wall_opening":
+                copied = _copy_dependent_action(
+                    action,
+                    room_id,
+                    "opening",
+                    host_by_room_key)
+                if copied is None:
+                    continue
+                openings.append(copied)
+                opening_id_by_room_action[
+                    (room_id, str(action.get("action_id") or ""))
+                ] = str(copied.get("action_id") or "")
+
+    for _, plan, _, _ in (_source_parts(item) for item in source_plans):
+        room_id = str(plan.get("room_id") or "unknown_room")
+        for action in plan.get("actions", []):
+            if not isinstance(action, dict) or action.get("action") != "place_hosted_family":
+                continue
+            copied = _copy_dependent_action(
+                action,
+                room_id,
+                "family",
+                host_by_room_key)
+            if copied is None:
+                continue
+            parameters = copied.setdefault("parameters", {})
+            original_opening_id = str(parameters.get("opening_action_id") or "")
+            remapped_opening_id = opening_id_by_room_action.get(
+                (room_id, original_opening_id))
+            if remapped_opening_id:
+                parameters["opening_action_id"] = remapped_opening_id
+                families.append(copied)
+
+    return openings + families
+
+
+def _copy_dependent_action(
+    action: dict[str, Any],
+    room_id: str,
+    kind: str,
+    host_by_room_key: dict[tuple[str, str], tuple[str, str]],
+) -> dict[str, Any] | None:
+    parameters = action.get("parameters", {})
+    if not isinstance(parameters, dict):
+        return None
+    original_host = str(parameters.get("host_key") or "")
+    mapped = host_by_room_key.get((room_id, original_host))
+    if mapped is None:
+        return None
+    canonical_action_id, canonical_host = mapped
+    original_action_id = str(action.get("action_id") or kind)
+    copied = json.loads(json.dumps(action))
+    copied["action_id"] = _dependent_id(kind, room_id, original_action_id)
+    copied["canonical_action_id"] = copied["action_id"]
+    copied["superseded_action_ids"] = [f"{room_id}:{original_action_id}"]
+    copied["source_ids"] = _dedupe_strings(copied.get("source_ids", []))
+    copied_parameters = copied.setdefault("parameters", {})
+    copied_parameters["host_key"] = canonical_host
+    copied["continuity"] = {
+        "canonical_action_id": copied["action_id"],
+        "group_id": None,
+        "source_candidate_ids": [f"{room_id}:{original_action_id}"],
+        "superseded_action_ids": [f"{room_id}:{original_action_id}"],
+        "rooms_involved": [room_id],
+        "host_canonical_action_id": canonical_action_id,
+        "axis_selection": None,
+        "merge_rationale": "Dependent opening/family remapped to canonical wall host.",
+    }
+    return copied
+
+
+def _canonical_wall_hosts(
+    source_plans: list[tuple[Any, ...]],
+    canonical_actions: list[dict[str, Any]],
+) -> dict[tuple[str, str], tuple[str, str]]:
+    original_host_by_candidate: dict[str, str] = {}
+    for _, plan, _, _ in (_source_parts(item) for item in source_plans):
+        room_id = str(plan.get("room_id") or "unknown_room")
+        for action in plan.get("actions", []):
+            if not isinstance(action, dict) or action.get("action") != "create_wall":
+                continue
+            parameters = action.get("parameters", {})
+            if not isinstance(parameters, dict):
+                parameters = {}
+            action_id = str(action.get("action_id") or "")
+            original_host_by_candidate[f"{room_id}:{action_id}"] = str(
+                parameters.get("host_key") or action_id)
+
+    mapping: dict[tuple[str, str], tuple[str, str]] = {}
+    for canonical in canonical_actions:
+        if canonical.get("action") != "create_wall":
+            continue
+        continuity = canonical.get("continuity", {})
+        if not isinstance(continuity, dict):
+            continue
+        canonical_action_id = str(canonical.get("action_id") or "")
+        canonical_host = str(
+            canonical.get("parameters", {}).get("host_key")
+            or canonical_action_id)
+        candidate_ids = [
+            str(item)
+            for item in continuity.get("source_candidate_ids", [])
+            if isinstance(item, str)
+        ]
+        for candidate_id in candidate_ids:
+            if ":" not in candidate_id:
+                continue
+            room_id, _ = candidate_id.split(":", 1)
+            original_host = original_host_by_candidate.get(candidate_id)
+            if original_host:
+                mapping[(room_id, original_host)] = (
+                    canonical_action_id,
+                    canonical_host)
+    return mapping
 
 
 def _components(edges: dict[str, set[str]]) -> list[set[str]]:
@@ -951,6 +1111,23 @@ def _evidence_strength(action: dict[str, Any], geometry: dict[str, Any]) -> floa
 
 def _canonical_id(category: str, members: list[ContinuityCandidate]) -> str:
     return f"canonical_{category}_{len(members)}_{_short_hash([m.candidate_id for m in members])}"
+
+
+def _dependent_id(kind: str, room_id: str, action_id: str) -> str:
+    safe_kind = "".join(ch if ch.isalnum() else "_" for ch in kind).strip("_") or "dependent"
+    safe_room = "".join(ch if ch.isalnum() else "_" for ch in room_id).strip("_") or "room"
+    safe_action = "".join(ch if ch.isalnum() else "_" for ch in action_id).strip("_") or "action"
+    return f"canonical_{safe_kind}_{safe_room}_{safe_action}_{_short_hash([room_id, action_id, kind])}"
+
+
+def _dedupe_strings(values: Any) -> list[str]:
+    return list(
+        dict.fromkeys(
+            str(item)
+            for item in values
+            if isinstance(item, str) and item.strip()
+        )
+    )
 
 
 def _strongest_member(members: list[ContinuityCandidate]) -> ContinuityCandidate:
@@ -1278,9 +1455,7 @@ def _queue_entry_eligibility(plan: dict[str, Any], approval_summary: dict[str, i
     coordinate_status = plan.get("coordinate_status", {})
     if not isinstance(coordinate_status, dict):
         return "unsafe_coordinates"
-    if coordinate_status.get("status") in {"missing", "demo-local-placement"}:
-        return "unsafe_coordinates"
-    if coordinate_status.get("allow_local_placement_for_demo") is True:
+    if coordinate_status.get("status") == "missing":
         return "unsafe_coordinates"
     if not _valid_matrix(coordinate_status.get("local_to_project")):
         return "unsafe_coordinates"

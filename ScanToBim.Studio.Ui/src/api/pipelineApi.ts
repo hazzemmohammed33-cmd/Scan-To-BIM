@@ -265,6 +265,17 @@ export class PipelineApiClient {
     const response = await fetch(`${this.baseUrl}/v1/jobs/${encodeURIComponent(id)}/review-queue`, {
       headers: this.authHeaders(),
     })
+    if (response.status === 404) {
+      return {
+        schema_version: '1.0',
+        source_plan_kind: 'normalized_room_shell_plan.json',
+        source_plan_path: '',
+        source_plan_identity: '',
+        pending_count: 0,
+        items: [],
+        diagnostics: [],
+      } satisfies RevitReviewQueueResponse
+    }
     return this.parseJsonResponse<RevitReviewQueueResponse>(response, 'read Revit review queue')
   }
 

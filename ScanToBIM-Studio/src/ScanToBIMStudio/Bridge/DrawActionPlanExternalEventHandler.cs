@@ -108,7 +108,8 @@ namespace ScanToBIMStudio.Bridge
 
                 ApprovedExecutionSnapshot? approvedSnapshot = null;
                 string executionIdentity = currentIdentity;
-                if (plan.IsNormalizedRoomShell)
+                if (plan.IsNormalizedRoomShell ||
+                    plan.IsContinuityResolvedPlan)
                 {
                     approvedSnapshot = new RoomShellApprovalService().BuildSnapshot(
                         plan,
@@ -119,7 +120,9 @@ namespace ScanToBIMStudio.Bridge
                             request.RequestId,
                             "rejected",
                             "unresolved_approvals",
-                            "The reviewed room shell still has required approvals pending."));
+                            plan.IsContinuityResolvedPlan
+                                ? "The continuity-resolved draw plan is incomplete. Resolve the queue again."
+                                : "The reviewed room shell still has required approvals pending."));
                         return;
                     }
 

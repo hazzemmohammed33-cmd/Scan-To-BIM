@@ -17,6 +17,13 @@ namespace ScanToBIMStudio.Services
             {
                 throw new FileNotFoundException("Continuity draw queue was not found.", queuePath);
             }
+            ContinuityDrawQueuePruneResult pruneResult =
+                new ContinuityDrawQueueService().PruneMissingSources(queuePath);
+            if (pruneResult.EntryCount == 0)
+            {
+                throw new InvalidOperationException(
+                    "Continuity draw queue has no remaining reviewed rooms. Add at least one reviewed room to the queue.");
+            }
 
             string repoRoot = FindRepositoryRoot(Path.GetDirectoryName(queuePath))
                 ?? FindRepositoryRoot(AppDomain.CurrentDomain.BaseDirectory)
