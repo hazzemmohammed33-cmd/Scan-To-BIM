@@ -18,6 +18,23 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
+        public void Validate_AcceptsSegmentedNormalizedRoomShell()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            AiRevitAction segment = CloneAction(
+                plan.Actions.First(item => item.Action == "create_wall"));
+            segment.ActionId = "wall_south_02";
+            segment.Parameters.HostKey = "wall:south:02";
+
+            plan.Actions.Insert(2, segment);
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.True(result.IsValid, string.Join("\n", result.Errors));
+        }
+
+        [Fact]
         public void Validate_RejectsInvalidOpeningHostAndGeometry()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();

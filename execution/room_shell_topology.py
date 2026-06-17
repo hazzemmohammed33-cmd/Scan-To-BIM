@@ -234,7 +234,7 @@ def build_normalized_plan(
         "source_review_handoff_identity": review_handoff_identity,
         "room_id": room_id,
         "message_to_user": (
-            f"Prepared a four-side floor-to-ceiling shell for {room_id}. "
+            f"Prepared an orthogonal floor-to-ceiling shell for {room_id}. "
             f"{approval_count} item(s) require approval and "
             f"{review_only_count} item(s) are review-only."
         ),
@@ -444,9 +444,31 @@ def _build_walls(
         )
         sides = _side_definitions(footprint, base)
 
+    profile_replacements = _profile_shell_replacements(
+        wall_candidates,
+        sides,
+        base=base,
+        top=top,
+        tolerances=tolerances,
+    )
+
     actions: list[dict[str, Any]] = []
     hosts: dict[str, dict[str, Any]] = {}
     for side_name, line in sides.items():
+        if side_name in profile_replacements:
+            for index, segment in enumerate(profile_replacements[side_name], start=1):
+                action = _profile_wall_action(
+                    segment,
+                    side_name=side_name,
+                    index=index,
+                    base=base,
+                    top=top,
+                    level=level,
+                    level_elevation=level_elevation,
+                )
+                actions.append(action)
+                hosts[action["parameters"]["host_key"]] = action
+            continue
         wall_supporting = assigned[side_name]
         beam_supporting = beam_support.get(side_name, [])
         supporting = wall_supporting or beam_supporting
@@ -1109,7 +1131,9 @@ def _wall_face_references(
         host_key = str(parameters.get("host_key", ""))
         if not host_key.startswith("wall:"):
             continue
-        side = host_key.split(":", 1)[1]
+        side = _host_side(host_key)
+        if side is None:
+            continue
         try:
             normal = _interior_wall_normal(side)
         except TopologyValidationError:
@@ -1148,6 +1172,14 @@ def _wall_face_references(
             "span_max": max(span_values),
         }
     return result
+
+
+def _host_side(host_key: str) -> str | None:
+    parts = host_key.split(":")
+    if len(parts) < 2 or parts[0] != "wall":
+        return None
+    side = parts[1]
+    return side if side in {"south", "east", "north", "west"} else None
 
 
 def _extend_shell_walls_to_outer_faces(
@@ -2115,6 +2147,223 @@ def _beam_room_face_coordinate(bounds: Bounds, side: str) -> float:
     raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
 
 
+def _profile_shell_replacements(
+    wall_candidates: list[dict[str, Any]],
+    sides: dict[str, list[list[float]]],
+    *,
+    base: float,
+    top: float,
+    tolerances: dict[str, float],
+) -> dict[str, list[dict[str, Any]]]:
+    replacements: dict[str, list[dict[str, Any]]] = {}
+    minimum_height = max(1.0, (top - base) * 0.45)
+    search_distance = max(
+        tolerances["relationship_face_snap_m"] * 2.0,
+        tolerances["side_assignment_m"] * 4.0,
+    )
+    for side in sides:
+        segments: list[dict[str, Any]] = []
+        side_coord = _side_coordinate(sides[side], side)
+        for candidate in wall_candidates:
+            try:
+                bounds = _candidate_bounds(candidate)
+            except TopologyValidationError:
+                continue
+            if bounds.height < minimum_height:
+                continue
+            if not _wall_spans_side_axis(
+                bounds,
+                side,
+                tolerances["minimum_wall_span_m"],
+            ):
+                continue
+            if not _wall_axis_matches_side(bounds, side):
+                continue
+            coordinate = _wall_room_face_coordinate(bounds, side)
+            if abs(coordinate - side_coord) > search_distance:
+                continue
+            segments.append(
+                {
+                    "candidate": candidate,
+                    "bounds": bounds,
+                    "coordinate": coordinate,
+                    "span": _wall_span_interval(bounds, side),
+                }
+            )
+        if len(segments) < 2:
+            continue
+        coordinates = [item["coordinate"] for item in segments]
+        non_rectangular = (
+            max(coordinates) - min(coordinates) > tolerances["side_assignment_m"]
+            or any(
+                abs(coordinate - side_coord) > tolerances["side_assignment_m"]
+                for coordinate in coordinates
+            )
+        )
+        if not non_rectangular:
+            continue
+        replacements[side] = _dedupe_profile_segments(
+            segments,
+            tolerances["element_consolidation_overlap_m"],
+        )
+    return replacements
+
+
+def _wall_axis_matches_side(bounds: Bounds, side: str) -> bool:
+    horizontal = bounds.width >= bounds.depth
+    return horizontal if side in {"south", "north"} else not horizontal
+
+
+def _wall_spans_side_axis(
+    bounds: Bounds,
+    side: str,
+    minimum_span: float,
+) -> bool:
+    measured = bounds.width if side in {"south", "north"} else bounds.depth
+    return measured + 1e-9 >= minimum_span
+
+
+def _wall_room_face_coordinate(bounds: Bounds, side: str) -> float:
+    if side == "south":
+        return bounds.maximum[1]
+    if side == "north":
+        return bounds.minimum[1]
+    if side == "west":
+        return bounds.maximum[0]
+    if side == "east":
+        return bounds.minimum[0]
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
+def _wall_span_interval(bounds: Bounds, side: str) -> tuple[float, float]:
+    if side in {"south", "north"}:
+        return (bounds.minimum[0], bounds.maximum[0])
+    if side in {"east", "west"}:
+        return (bounds.minimum[1], bounds.maximum[1])
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
+def _dedupe_profile_segments(
+    segments: list[dict[str, Any]],
+    overlap_tolerance: float,
+) -> list[dict[str, Any]]:
+    ordered = sorted(
+        segments,
+        key=lambda item: (
+            item["span"][0],
+            item["span"][1],
+            -float(item["candidate"].get("confidence", 0.0)),
+            _safe_id(item["candidate"]),
+        ),
+    )
+    result: list[dict[str, Any]] = []
+    for segment in ordered:
+        duplicate = False
+        for existing in result:
+            overlap = min(segment["span"][1], existing["span"][1]) - max(
+                segment["span"][0],
+                existing["span"][0],
+            )
+            close_coord = (
+                abs(segment["coordinate"] - existing["coordinate"])
+                <= overlap_tolerance
+            )
+            if close_coord and overlap >= -overlap_tolerance:
+                duplicate = True
+                if float(segment["candidate"].get("confidence", 0.0)) > float(
+                    existing["candidate"].get("confidence", 0.0)
+                ):
+                    existing.update(segment)
+                break
+        if not duplicate:
+            result.append(segment)
+    return result
+
+
+def _profile_wall_action(
+    segment: dict[str, Any],
+    *,
+    side_name: str,
+    index: int,
+    base: float,
+    top: float,
+    level: str,
+    level_elevation: float,
+) -> dict[str, Any]:
+    candidate = segment["candidate"]
+    bounds = segment["bounds"]
+    line = _profile_wall_centerline(bounds, side_name, base)
+    host_key = f"wall:{side_name}:{index:02d}"
+    action_id = f"shell_wall_{side_name}_{index:02d}"
+    source_ids = _candidate_sources(candidate)
+    interior_normal = _interior_wall_normal(side_name)
+    return {
+        "action_id": action_id,
+        "action": "create_wall",
+        "source_ids": source_ids,
+        "confidence": float(candidate.get("confidence", 0.0)),
+        "reason": (
+            "Observed stepped shell profile preserved as a distinct room "
+            "boundary segment."
+        ),
+        "parameters": {
+            "candidate_id": action_id,
+            "category": "Wall",
+            "rule_status": "profile_shell_wall",
+            "host_key": host_key,
+            "provenance": "observed_profile",
+            "required_for_closure": True,
+            "approval": {"required": False, "state": "approved"},
+            "observed_geometry": [_candidate_observed_geometry(candidate)],
+            "revit": {
+                "target_category": "Walls",
+                "target_type": _first_target_type([candidate], "Basic Wall"),
+                "level": level,
+                "base_offset_m": base - level_elevation,
+            },
+            "geometry_for_revit": {
+                "kind": "profile_shell_wall",
+                "centerline": line,
+                "location_line": "finish_face_interior",
+                "observed_face": "interior_finish",
+                "interior_face_normal": list(interior_normal),
+                "height_m": top - base,
+                "thickness_m": _wall_thickness([candidate]),
+            },
+            "projection": {"mode": "use_normalized_wall_centerline"},
+        },
+    }
+
+
+def _profile_wall_centerline(
+    bounds: Bounds,
+    side: str,
+    base: float,
+) -> list[list[float]]:
+    coordinate = _wall_room_face_coordinate(bounds, side)
+    if side == "south":
+        return [
+            [bounds.maximum[0], coordinate, base],
+            [bounds.minimum[0], coordinate, base],
+        ]
+    if side == "north":
+        return [
+            [bounds.minimum[0], coordinate, base],
+            [bounds.maximum[0], coordinate, base],
+        ]
+    if side == "west":
+        return [
+            [coordinate, bounds.minimum[1], base],
+            [coordinate, bounds.maximum[1], base],
+        ]
+    if side == "east":
+        return [
+            [coordinate, bounds.maximum[1], base],
+            [coordinate, bounds.minimum[1], base],
+        ]
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
 def _side_coordinate(line: list[list[float]], side: str) -> float:
     if side in {"south", "north"}:
         return float(line[0][1])
@@ -2505,6 +2754,7 @@ def _validate_shell_topology(
     tolerances: dict[str, float],
 ) -> None:
     by_host: dict[str, list[list[float]]] = {}
+    by_side: dict[str, list[list[list[float]]]] = {}
     for action in wall_actions:
         host_key = action["parameters"].get("host_key")
         line = action["parameters"]["geometry_for_revit"].get("centerline")
@@ -2523,7 +2773,7 @@ def _validate_shell_topology(
                 f"Shell side '{host_key}' has invalid centerline geometry."
             )
         length = math.dist(line[0][:2], line[1][:2])
-        if length < tolerances["minimum_wall_span_m"]:
+        if length + 1e-9 < tolerances["minimum_wall_span_m"]:
             raise TopologyValidationError(
                 f"Shell side '{host_key}' is shorter than the minimum wall span."
             )
@@ -2541,12 +2791,21 @@ def _validate_shell_topology(
                 f"Shell side '{host_key}' is non-orthogonal."
             )
         by_host[host_key] = line
+        side = _host_side(host_key)
+        if side is None:
+            raise TopologyValidationError(
+                f"Shell side '{host_key}' does not identify a room side."
+            )
+        by_side.setdefault(side, []).append(line)
 
     expected = ["wall:west", "wall:north", "wall:east", "wall:south"]
-    if set(by_host) != set(expected):
+    expected_sides = {"west", "north", "east", "south"}
+    if set(by_side) != expected_sides:
         raise TopologyValidationError(
-            "Shell must contain exactly one south, east, north, and west side."
+            "Shell must contain south, east, north, and west boundary sides."
         )
+    if set(by_host) != set(expected):
+        return
     for current, following in zip(expected, expected[1:] + expected[:1]):
         gap = math.dist(
             by_host[current][1][:2],

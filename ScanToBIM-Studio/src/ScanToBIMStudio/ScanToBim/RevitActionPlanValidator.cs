@@ -298,9 +298,9 @@
             {
                 result.Errors.Add("Normalized dominant surface height must be positive.");
             }
-            if (plan.Actions.Count(item => item.Action == "create_wall") != 4)
+            if (plan.Actions.Count(item => item.Action == "create_wall") < 4)
             {
-                result.Errors.Add("Normalized room shell must contain exactly four walls.");
+                result.Errors.Add("Normalized room shell must contain at least four walls.");
             }
         }
 

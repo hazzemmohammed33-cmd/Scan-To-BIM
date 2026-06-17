@@ -170,6 +170,81 @@ def test_beam_along_missing_side_anchors_wall_room_face():
     assert geometry["location_line"] == "finish_face_interior"
 
 
+def test_observed_stepped_wall_profile_replaces_straight_boundary():
+    review = create_review_handoff()
+    review["candidates"] = [
+        item for item in review["candidates"] if item["id"] != "wall_n"
+    ]
+    review["candidates"].extend(
+        [
+            fixtures._candidate(
+                "wall_n_left",
+                "Wall",
+                [0.0, 3.8, 0.2],
+                [1.0, 4.0, 2.9],
+            ),
+            fixtures._candidate(
+                "wall_n_recess",
+                "Wall",
+                [1.0, 3.0, 0.2],
+                [4.2, 3.2, 2.9],
+            ),
+            fixtures._candidate(
+                "wall_n_right",
+                "Wall",
+                [4.2, 3.8, 0.2],
+                [5.0, 4.0, 2.9],
+            ),
+        ]
+    )
+    plan = create_action_plan()
+    plan["actions"] = [
+        item for item in plan["actions"] if "wall_n" not in item["source_ids"]
+    ]
+    plan["actions"].extend(
+        [
+            fixtures._action("wall_n_left_action", "create_wall", "wall_n_left"),
+            fixtures._action(
+                "wall_n_recess_action",
+                "create_wall",
+                "wall_n_recess",
+            ),
+            fixtures._action("wall_n_right_action", "create_wall", "wall_n_right"),
+        ]
+    )
+
+    result = topology.build_normalized_plan(
+        plan,
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    north_segments = [
+        item
+        for item in result["actions"]
+        if item["action"] == "create_wall"
+        and item["parameters"]["host_key"].startswith("wall:north:")
+    ]
+    assert [item["parameters"]["host_key"] for item in north_segments] == [
+        "wall:north:01",
+        "wall:north:02",
+        "wall:north:03",
+    ]
+    assert not any(
+        item["parameters"].get("host_key") == "wall:north"
+        for item in result["actions"]
+        if item["action"] == "create_wall"
+    )
+    assert north_segments[1]["parameters"]["provenance"] == "observed_profile"
+    assert north_segments[1]["parameters"]["geometry_for_revit"]["centerline"] == [
+        [1.0, 3.0, 0.2],
+        [4.2, 3.0, 0.2],
+    ]
+
+
 def test_internal_beam_does_not_anchor_missing_wall_side():
     review = create_review_handoff()
     review["candidates"] = [

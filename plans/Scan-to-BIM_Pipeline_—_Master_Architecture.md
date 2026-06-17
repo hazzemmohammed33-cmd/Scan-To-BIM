@@ -333,11 +333,15 @@ unresolved required closure walls block the room.
 between the hydrated action plan and native Revit execution. It requires both
 the action plan and its compact review handoff, records exact SHA-256 source
 identities, selects dominant floor/ceiling evidence, derives one shared
-orthogonal footprint, and emits four corner-connected walls spanning the
-dominant floor-to-ceiling range. The normalized shell uses the scanner-visible
-room-side faces as the authoritative geometry: the floor elevation is the
-observed top face, the ceiling elevation is the observed lower face, and shell
-wall paths are the interior finish faces ordered clockwise around the room.
+orthogonal floor/ceiling envelope, and emits the required room boundary walls
+spanning the dominant floor-to-ceiling range. Simple rectangular rooms remain
+four corner-connected walls, but observed stepped/notched boundary evidence can
+replace a straight side with multiple `profile_shell_wall` segments using
+unique host keys such as `wall:north:02`. The normalized shell uses the
+scanner-visible room-side faces as the authoritative geometry: the floor
+elevation is the observed top face, the ceiling elevation is the observed lower
+face, and shell wall paths are the interior finish faces ordered clockwise
+around the room.
 Wall actions therefore carry `location_line: finish_face_interior`,
 `observed_face: interior_finish`, and an `interior_face_normal`; native Revit
 creation offsets those face paths outward by half the wall thickness before
