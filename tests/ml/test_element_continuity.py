@@ -598,6 +598,39 @@ def test_shifted_wall_continuations_merge_and_remap_hosted_dependencies():
     assert artifact["hosted_dependency_remaps"][0]["status"] == "remapped"
 
 
+def test_opposite_room_faces_of_shared_wall_merge_into_one_canonical_wall():
+    left = fixtures.wall_action(
+        "wall_east_room_a",
+        "wall_segment_room_a",
+        (5.00, 0.0),
+        (5.00, 4.0),
+        thickness=0.20,
+        location_line="finish_face_interior",
+        interior_face_normal=(-1.0, 0.0, 0.0),
+    )
+    right = fixtures.wall_action(
+        "wall_west_room_b",
+        "wall_segment_room_b",
+        (5.20, 0.0),
+        (5.20, 4.0),
+        thickness=0.20,
+        location_line="finish_face_interior",
+        interior_face_normal=(1.0, 0.0, 0.0),
+    )
+
+    artifact = continuity.build_continuity_plan(_plans([left], [right]))
+
+    walls = [item for item in artifact["canonical_actions"] if item["action"] == "create_wall"]
+    assert len(walls) == 1
+    assert artifact["summary"]["canonical_action_count"] == 1
+    geometry = walls[0]["parameters"]["geometry_for_revit"]
+    assert geometry["location_line"] == "centerline"
+    assert geometry["centerline"] == [
+        [5.10, 0.0, 0.0],
+        [5.10, 4.0, 0.0],
+    ]
+
+
 def test_openings_are_carried_to_canonical_actions_with_remapped_hosts():
     wall = fixtures.wall_action(
         "wall_right",

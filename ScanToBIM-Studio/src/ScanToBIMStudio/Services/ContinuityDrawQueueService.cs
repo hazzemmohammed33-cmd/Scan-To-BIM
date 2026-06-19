@@ -237,6 +237,94 @@ namespace ScanToBIMStudio.Services
         public static string QueuePathForReviewedPlan(string reviewedPath) =>
             QueuePath(reviewedPath);
 
+        public static string ReviewedPlanPathForSourcePlan(string sourcePlanPath) =>
+            ReviewedPlanPath(sourcePlanPath);
+
+        public ContinuityDirectCreationGuard EvaluateDirectCreationGuard(
+            string sourcePlanPath,
+            string? roomId)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePlanPath))
+            {
+                throw new ArgumentException("Source plan path is required.", nameof(sourcePlanPath));
+            }
+
+            string reviewedPath = ReviewedPlanPath(sourcePlanPath);
+            string queuePath = QueuePath(reviewedPath);
+            if (!File.Exists(queuePath))
+            {
+                return new ContinuityDirectCreationGuard
+                {
+                    QueuePath = queuePath,
+                    ReviewedPlanPath = reviewedPath
+                };
+            }
+
+            ContinuityDrawQueueManifest queue = LoadQueue(queuePath);
+            string normalizedRoomId = string.IsNullOrWhiteSpace(roomId)
+                ? string.Empty
+                : roomId!.Trim();
+            string reviewedFullPath = Path.GetFullPath(reviewedPath);
+            List<ContinuityDrawQueueEntry> eligibleEntries = queue.Entries
+                .Where(item => string.Equals(
+                    item.EligibilityStatus,
+                    "eligible",
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            bool currentReviewedPlanQueued = eligibleEntries.Any(item =>
+                string.Equals(
+                    Path.GetFullPath(item.SourcePlanPath),
+                    reviewedFullPath,
+                    StringComparison.OrdinalIgnoreCase));
+            HashSet<string> eligibleRooms = eligibleEntries
+                .Select(item => item.RoomId?.Trim())
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Cast<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            bool currentRoomQueued = currentReviewedPlanQueued ||
+                (!string.IsNullOrWhiteSpace(normalizedRoomId) &&
+                 eligibleRooms.Contains(normalizedRoomId));
+            int otherEligibleRoomCount;
+            if (!string.IsNullOrWhiteSpace(normalizedRoomId))
+            {
+                otherEligibleRoomCount = eligibleRooms.Count(item =>
+                    !string.Equals(
+                        item,
+                        normalizedRoomId,
+                        StringComparison.OrdinalIgnoreCase));
+            }
+            else if (currentReviewedPlanQueued && eligibleRooms.Count > 0)
+            {
+                otherEligibleRoomCount = Math.Max(0, eligibleRooms.Count - 1);
+            }
+            else
+            {
+                otherEligibleRoomCount = eligibleRooms.Count;
+            }
+            bool shouldBlock = otherEligibleRoomCount > 0;
+            string? reason = shouldBlock
+                ? currentRoomQueued
+                    ? $"The shared continuity queue already contains {otherEligibleRoomCount} other eligible reviewed room(s). " +
+                      "Drawing this room directly can create duplicated shared walls. " +
+                      "Use Resolve and Draw Queue so continuity produces one canonical wall per shared boundary."
+                    : $"The shared continuity queue for this area already contains {otherEligibleRoomCount} eligible reviewed room(s). " +
+                      "Direct room-by-room creation can duplicate shared walls across adjacent rooms. " +
+                      "Add this reviewed room to the queue and use Resolve and Draw Queue instead."
+                : null;
+
+            return new ContinuityDirectCreationGuard
+            {
+                QueuePath = queuePath,
+                ReviewedPlanPath = reviewedPath,
+                EligibleRoomCount = eligibleRooms.Count,
+                OtherEligibleRoomCount = otherEligibleRoomCount,
+                CurrentRoomQueued = currentRoomQueued,
+                CurrentReviewedPlanQueued = currentReviewedPlanQueued,
+                ShouldBlockDirectCreation = shouldBlock,
+                Reason = reason
+            };
+        }
+
         private static string SharedQueueDirectory(string reviewedDirectory)
         {
             var directory = new DirectoryInfo(Path.GetFullPath(reviewedDirectory));
@@ -384,5 +472,17 @@ namespace ScanToBIMStudio.Services
         public int RemovedCount { get; set; }
         public int EntryCount { get; set; }
         public string QueueStatus { get; set; } = string.Empty;
+    }
+
+    public sealed class ContinuityDirectCreationGuard
+    {
+        public string QueuePath { get; set; } = string.Empty;
+        public string ReviewedPlanPath { get; set; } = string.Empty;
+        public int EligibleRoomCount { get; set; }
+        public int OtherEligibleRoomCount { get; set; }
+        public bool CurrentRoomQueued { get; set; }
+        public bool CurrentReviewedPlanQueued { get; set; }
+        public bool ShouldBlockDirectCreation { get; set; }
+        public string? Reason { get; set; }
     }
 }

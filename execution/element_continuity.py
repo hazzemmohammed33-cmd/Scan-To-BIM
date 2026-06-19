@@ -668,8 +668,8 @@ def _compatible_walls(
     tolerances: dict[str, float],
 ) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
     direction_delta, drift, span_gap, elevation_delta = _linear_pair_metrics(
-        left.geometry,
-        right.geometry,
+        _wall_executable_geometry(left.geometry),
+        _wall_executable_geometry(right.geometry),
     )
     thickness_delta = abs(
         _geometry_number(left.geometry, "thickness_m")
@@ -713,6 +713,9 @@ def _independent_canonical_action(candidate: ContinuityCandidate) -> dict[str, A
     action = _canonical_copy(candidate, _canonical_id(candidate.category, [candidate]))
     if candidate.category == "wall":
         action.setdefault("parameters", {})["host_key"] = action["action_id"]
+        geometry = action.setdefault("parameters", {}).setdefault("geometry_for_revit", {})
+        geometry.update(_wall_executable_geometry(candidate.geometry))
+        geometry["location_line"] = "centerline"
     return action
 
 
@@ -806,12 +809,14 @@ def _canonical_wall(
     axis_selection, centerline = _canonical_centerline(
         members,
         tolerances["evidence_strength_tie_delta"],
+        geometry_selector=_wall_executable_geometry,
     )
     strongest = _strongest_member(members)
     action = _canonical_copy(strongest, _canonical_id("wall", members))
     geometry = action.setdefault("parameters", {}).setdefault("geometry_for_revit", {})
     geometry["centerline"] = centerline
     geometry["thickness_m"] = max(_geometry_number(member.geometry, "thickness_m") for member in members)
+    geometry["location_line"] = "centerline"
     action.setdefault("parameters", {})["host_key"] = action["action_id"]
     action.setdefault("parameters", {})["observed_geometry"] = [
         member.geometry for member in members
@@ -1151,9 +1156,10 @@ def _selected_elevation(
 def _canonical_centerline(
     members: list[ContinuityCandidate],
     tie_delta: float,
+    geometry_selector=lambda geometry: geometry,
 ) -> tuple[str, list[list[float]]]:
     strongest = _strongest_member(members)
-    ref = _line_data(strongest.geometry)
+    ref = _line_data(geometry_selector(strongest.geometry))
     axis_selection = (
         "centered"
         if max(member.evidence_strength for member in members)
@@ -1166,7 +1172,7 @@ def _canonical_centerline(
         normal = ref["normal"]
         offsets = []
         for member in members:
-            mid = _line_data(member.geometry)["mid"]
+            mid = _line_data(geometry_selector(member.geometry))["mid"]
             offsets.append(_dot2(_sub2(mid, ref["origin"]), normal))
         offset = sum(offsets) / len(offsets)
         origin[0] += normal[0] * offset
@@ -1175,7 +1181,7 @@ def _canonical_centerline(
     intervals = []
     z_values = []
     for member in members:
-        data = _line_data(member.geometry)
+        data = _line_data(geometry_selector(member.geometry))
         for point in (data["p0"], data["p1"]):
             intervals.append(_dot2(_sub2(point, origin), ref["dir"]))
             z_values.append(point[2])
@@ -1213,6 +1219,52 @@ def _linear_pair_metrics(
     left_z = (left["p0"][2] + left["p1"][2]) / 2.0
     right_z = (right["p0"][2] + right["p1"][2]) / 2.0
     return direction_delta, drift, interval_gap, abs(left_z - right_z)
+
+
+def _wall_executable_geometry(geometry: dict[str, Any]) -> dict[str, Any]:
+    location_line = str(geometry.get("location_line") or "").lower()
+    if location_line != "finish_face_interior":
+        return geometry
+
+    thickness = geometry.get("thickness_m")
+    if not _finite(thickness) or float(thickness) <= 0:
+        return geometry
+
+    centerline = geometry.get("centerline")
+    if not (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return geometry
+
+    interior_face_normal = geometry.get("interior_face_normal")
+    if not (
+        isinstance(interior_face_normal, list)
+        and len(interior_face_normal) >= 2
+        and _finite(interior_face_normal[0])
+        and _finite(interior_face_normal[1])
+    ):
+        return geometry
+
+    nx = float(interior_face_normal[0])
+    ny = float(interior_face_normal[1])
+    length = math.hypot(nx, ny)
+    if length <= 1e-9:
+        return geometry
+
+    offset = float(thickness) / 2.0
+    nx /= length
+    ny /= length
+    shifted = [
+        [float(point[0]) - nx * offset, float(point[1]) - ny * offset, float(point[2])]
+        for point in centerline
+    ]
+    executable = json.loads(json.dumps(geometry))
+    executable["centerline"] = shifted
+    executable["location_line"] = "centerline"
+    return executable
 
 
 def _line_data(geometry: dict[str, Any]) -> dict[str, Any]:

@@ -102,7 +102,22 @@ def wall_action(
     offset_z: float = 0.0,
     thickness: float = 0.20,
     confidence: float = 0.9,
+    location_line: str = "centerline",
+    interior_face_normal: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
+    geometry_for_revit: dict[str, Any] = {
+        "kind": "wall_centerline_from_box",
+        "centerline": [
+            [start[0], start[1], offset_z],
+            [end[0], end[1], offset_z],
+        ],
+        "height_m": 3.0,
+        "thickness_m": thickness,
+        "location_line": location_line,
+    }
+    if interior_face_normal is not None:
+        geometry_for_revit["interior_face_normal"] = list(interior_face_normal)
+
     return {
         "action_id": action_id,
         "action": "create_wall",
@@ -113,15 +128,7 @@ def wall_action(
             "category": "Wall",
             "host_key": action_id,
             "revit": {"level": "Level 1", "target_type": "Basic Wall"},
-            "geometry_for_revit": {
-                "kind": "wall_centerline_from_box",
-                "centerline": [
-                    [start[0], start[1], offset_z],
-                    [end[0], end[1], offset_z],
-                ],
-                "height_m": 3.0,
-                "thickness_m": thickness,
-            },
+            "geometry_for_revit": geometry_for_revit,
             "projection": {"mode": "use_normalized_wall_centerline"},
         },
     }

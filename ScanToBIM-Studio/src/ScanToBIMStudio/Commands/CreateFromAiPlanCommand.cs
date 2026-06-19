@@ -2,6 +2,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using ScanToBIMStudio.ScanToBim;
+using ScanToBIMStudio.Services;
 using System.IO;
 
 namespace ScanToBIMStudio.Commands
@@ -125,6 +126,23 @@ namespace ScanToBIMStudio.Commands
                 message = string.Join(Environment.NewLine, validation.Errors);
                 ShowDialog(options, "Scan to BIM", message);
                 return Result.Cancelled;
+            }
+
+            if (plan.IsNormalizedRoomShell)
+            {
+                ContinuityDirectCreationGuard guard =
+                    new ContinuityDrawQueueService().EvaluateDirectCreationGuard(
+                        sourcePlanPath,
+                        plan.RoomId);
+                if (guard.ShouldBlockDirectCreation)
+                {
+                    message =
+                        (guard.Reason ??
+                         "This reviewed room should be drawn through continuity queue resolution.") +
+                        "\n\nQueue: " + guard.QueuePath;
+                    ShowDialog(options, "Scan to BIM", message);
+                    return Result.Cancelled;
+                }
             }
 
             var metadata = new RevitSourceMetadataService();
