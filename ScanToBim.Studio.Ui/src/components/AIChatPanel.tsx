@@ -12,6 +12,7 @@ const MODEL_OPTIONS = [
   { id: 'gemma4:26b-a4b-it-qat', label: 'Gemma 4 (26B)', vramRequired: 17000 },
   { id: 'gemma4:12b-it-qat', label: 'Gemma 4 (12B)', vramRequired: 11000 },
   { id: 'qwen3:8b', label: 'Qwen 3 (8B)', vramRequired: 10000 },
+  { id: 'qwen3:1.7b', label: 'Qwen 3 (1.7B)', vramRequired: 2500 },
 ]
 
 const SUGGESTIONS = [
@@ -27,9 +28,24 @@ interface VRAMHealth {
 }
 
 const STORAGE_KEY = 'ai-chat-history'
+const MODEL_STORAGE_KEY = 'ai-chat-selected-model'
+const DEFAULT_MODEL_ID = 'qwen3:1.7b'
+
+function bestCompatibleModelId(availableMib: number | null) {
+  if (availableMib === null) {
+    return undefined
+  }
+
+  const compatible = MODEL_OPTIONS
+    .filter((model) => model.vramRequired <= availableMib)
+    .sort((left, right) => right.vramRequired - left.vramRequired)
+
+  return compatible[0]?.id ?? MODEL_OPTIONS.at(-1)?.id ?? MODEL_OPTIONS[0].id
+}
 
 function directivesFromCommand(
   message: string,
+  selectedModel: string,
   command?: { exclude_elements?: string[] } | null,
 ): ProcessingDirectives {
   const excludedElements = [...new Set(command?.exclude_elements ?? [])]
@@ -37,11 +53,15 @@ function directivesFromCommand(
     originalInstruction: message,
     excludedElements,
     isFullScene: excludedElements.length === 0,
+    selectedModel,
   }
 }
 
 export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
-  const [selectedModel, setSelectedModel] = useState(MODEL_OPTIONS[0].id)
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const stored = localStorage.getItem(MODEL_STORAGE_KEY)
+    return MODEL_OPTIONS.some((model) => model.id === stored) ? stored! : DEFAULT_MODEL_ID
+  })
   const [vramHealth, setVramHealth] = useState<VRAMHealth | null>(null)
   const [messages, setMessages] = useState<ReactChatMessage[]>(() => {
     const stored = localStorage.getItem(STORAGE_KEY)
@@ -57,6 +77,10 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
   }, [messages])
 
   useEffect(() => {
+    localStorage.setItem(MODEL_STORAGE_KEY, selectedModel)
+  }, [selectedModel])
+
+  useEffect(() => {
     const checkVram = async () => {
       try {
         const response = await fetch('http://127.0.0.1:8765/health')
@@ -68,14 +92,17 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
           const available = data.vram_available_mib ?? null
           const model = MODEL_OPTIONS.find((m) => m.id === selectedModel)
           const required = model?.vramRequired ?? 0
-          const fallback = available !== null && available < required
-            ? MODEL_OPTIONS.find((m) => m.vramRequired <= (available ?? 0))?.id
+          const compatibleModelId = available !== null && available < required
+            ? bestCompatibleModelId(available)
             : undefined
+          if (compatibleModelId && compatibleModelId !== selectedModel) {
+            setSelectedModel(compatibleModelId)
+          }
           setVramHealth({
             availableMib: available,
-            selectedModel,
+            selectedModel: compatibleModelId ?? selectedModel,
             status: available !== null && available < required ? 'insufficient' : 'ok',
-            fallbackTo: fallback,
+            fallbackTo: compatibleModelId,
           })
         }
       } catch {
@@ -111,7 +138,12 @@ export function AIChatPanel({ roomId: _roomId, onProcess }: AIChatPanelProps) {
           'Content-Type': 'application/json',
           ...(isPackaged ? { 'X-Api-Key': configuredPipelineApiKey() } : {})
         },
-        body: JSON.stringify({ message: currentInput }),
+        body: JSON.stringify({
+          message: currentInput,
+          selected_model: selectedModel,
+          selectedModel,
+          SelectedModel: selectedModel,
+        }),
       })
       if (!response.ok) {
         const body = await response.text()
@@ -166,7 +198,7 @@ if (data.type === 'status' && data.message) {
                if (data.requires_confirmation) {
                  setMessages((prev) => [...prev, { id: `confirm-${Date.now()}`, role: 'system', content: 'Click "Process entire scene" below to confirm.' }])
                } else if (data.command && data.command.type === 'process_point_cloud') {
-                 onProcess?.(directivesFromCommand(currentInput, data.command))
+                 onProcess?.(directivesFromCommand(currentInput, selectedModel, data.command))
                }
              }
           }
@@ -177,26 +209,31 @@ if (data.type === 'status' && data.message) {
     } finally {
       setSending(false)
     }
-  }, [input, onProcess])
+  }, [input, onProcess, selectedModel])
 
   const handleSuggestionClick = useCallback((suggestion: { text: string; action: string }) => {
     if (suggestion.action === 'process') {
-      onProcess?.({ originalInstruction: '', excludedElements: [], isFullScene: true })
+      onProcess?.({ originalInstruction: '', excludedElements: [], isFullScene: true, selectedModel })
     } else {
       setInput(suggestion.text)
     }
-  }, [onProcess])
+  }, [onProcess, selectedModel])
 
   const handleModelChange = useCallback((modelId: string) => {
-    setSelectedModel(modelId)
+    const requestedModel = MODEL_OPTIONS.find((m) => m.id === modelId)
     const model = MODEL_OPTIONS.find((m) => m.id === modelId)
     const available = vramHealth?.availableMib ?? null
-    const fallback = available !== null && available < (model?.vramRequired ?? 0)
-      ? MODEL_OPTIONS.find((m) => m.vramRequired <= (available ?? 0))?.id
-      : undefined
-    const msg = model?.vramRequired && available !== null && available < model.vramRequired
-      ? `Model ${model.label} selected. VRAM is insufficient; fallback to ${fallback}.`
-      : `Model ${model?.label ?? modelId} selected.`
+    const compatibleModelId = available !== null && available < (model?.vramRequired ?? 0)
+      ? bestCompatibleModelId(available)
+      : modelId
+    const actualModelId = compatibleModelId ?? modelId
+    const actualModel = MODEL_OPTIONS.find((entry) => entry.id === actualModelId) ?? requestedModel
+
+    setSelectedModel(actualModelId)
+
+    const msg = requestedModel?.vramRequired && available !== null && available < requestedModel.vramRequired
+      ? `Model ${requestedModel.label} needs more VRAM. Switched to ${actualModel?.label ?? actualModelId}.`
+      : `Model ${actualModel?.label ?? actualModelId} selected.`
     setMessages((prev) => [...prev, { id: `model-${Date.now()}`, role: 'system', content: msg }])
   }, [vramHealth?.availableMib])
 

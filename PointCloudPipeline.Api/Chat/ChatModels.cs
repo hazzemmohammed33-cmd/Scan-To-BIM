@@ -64,7 +64,8 @@ namespace PointCloudPipeline.Api.Chat
         string SelectedInputFile,
         string CurrentActionPlanPath,
         string CurrentReviewedActionPlanPath,
-        ChatMessage[] ChatHistory
+        ChatMessage[] ChatHistory,
+        string? SelectedModel
     );
 
     public sealed record ChatResponse
@@ -96,10 +97,11 @@ namespace PointCloudPipeline.Api.Chat
     (
         string OriginalInstruction,
         string[] ExcludedElements,
-        bool IsFullScene
+        bool IsFullScene,
+        string? SelectedModel
     )
     {
         public static ProcessingDirectives FullScene { get; } =
-            new(string.Empty, Array.Empty<string>(), true);
+            new(string.Empty, Array.Empty<string>(), true, null);
     }
 }

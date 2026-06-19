@@ -107,6 +107,9 @@ namespace PointCloudPipeline.Api.Jobs
                     force = false,
                     user_instructions = processingDirectives.OriginalInstruction ?? "",
                     excluded_categories = ExcludedCategories(processingDirectives).ToList(),
+                    selected_model = string.IsNullOrWhiteSpace(processingDirectives.SelectedModel)
+                        ? null
+                        : processingDirectives.SelectedModel.Trim(),
                 };
                 string bodyJson = JsonSerializer.Serialize(requestBody);
                 using var content = new StringContent(bodyJson, System.Text.Encoding.UTF8, "application/json");

@@ -88,6 +88,7 @@ export interface ProcessingDirectives {
   originalInstruction: string
   excludedElements: string[]
   isFullScene: boolean
+  selectedModel?: string
 }
 
 export interface HostServiceStatus {

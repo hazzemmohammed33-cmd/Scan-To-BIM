@@ -479,7 +479,7 @@ namespace ScanToBIMStudio.Views
                 await EnsureVisibleBeforeNavigationAsync();
                 
                 await SetStartupStageAsync("Navigating to Studio UI...");
-                string targetUri = _uiSourceResolution?.SourceUri.ToString() ?? "about:blank";
+                string targetUri = BuildStudioTargetUri();
                 _ = Dispatcher.BeginInvoke(
                     new Action(() =>
                     {
@@ -495,6 +495,29 @@ namespace ScanToBIMStudio.Views
             TraceStartup("Studio UI navigation completed. Waiting for visual ready signal before hiding the loading screen.");
             _ = WaitForStudioUiReadyFallbackAsync();
             await TryFinalizeStartupAsync("navigation_completed");
+        }
+
+        private string BuildStudioTargetUri()
+        {
+            string targetUri = _uiSourceResolution?.SourceUri.ToString() ?? "about:blank";
+            if (_uiSourceResolution?.SourceMode != "packaged" || string.IsNullOrWhiteSpace(_uiSourceResolution.SelectedPath))
+            {
+                return targetUri;
+            }
+
+            try
+            {
+                long version = File.GetLastWriteTimeUtc(_uiSourceResolution.SelectedPath).Ticks;
+                string[] hashParts = targetUri.Split(new[] { '#' }, 2);
+                string baseUri = hashParts[0];
+                string hash = hashParts.Length > 1 ? "#" + hashParts[1] : string.Empty;
+                string separator = baseUri.Contains("?", StringComparison.Ordinal) ? "&" : "?";
+                return $"{baseUri}{separator}v={version}{hash}";
+            }
+            catch
+            {
+                return targetUri;
+            }
         }
 
         private void CoreWebView2_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)

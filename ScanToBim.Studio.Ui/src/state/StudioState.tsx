@@ -133,6 +133,7 @@ const fullSceneDirectives: ProcessingDirectives = {
   originalInstruction: '',
   excludedElements: [],
   isFullScene: true,
+  selectedModel: undefined,
 }
 
 function readStoredState<T>(key: string, fallback: T): T {

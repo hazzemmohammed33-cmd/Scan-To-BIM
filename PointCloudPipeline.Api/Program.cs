@@ -685,7 +685,11 @@ app.MapPost("/api/chat/message/stream", async (
     try
     {
         var sidecarRequest = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:8765/ai/chat/stream");
-        sidecarRequest.Content = new StringContent(JsonSerializer.Serialize(new { message = request.Message }));
+        sidecarRequest.Content = new StringContent(JsonSerializer.Serialize(new
+        {
+            message = request.Message,
+            selected_model = request.SelectedModel
+        }));
         sidecarRequest.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         
         var response = await client.SendAsync(sidecarRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
