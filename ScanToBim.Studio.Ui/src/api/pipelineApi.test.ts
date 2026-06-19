@@ -78,6 +78,7 @@ describe('PipelineApiClient', () => {
         originalInstruction: 'Do not draw structural elements',
         excludedElements: ['columns', 'beams'],
         isFullScene: false,
+        preferredPlanningModel: 'qwen3:1.7b',
       },
     })
 
@@ -104,6 +105,7 @@ describe('PipelineApiClient', () => {
     expect(body.get('UserDirectiveOriginalInstruction')).toBe('Do not draw structural elements')
     expect(body.get('UserDirectiveExcludedElements')).toBe('columns,beams')
     expect(body.get('UserDirectiveIsFullScene')).toBe('false')
+    expect(body.get('UserDirectivePreferredPlanningModel')).toBe('qwen3:1.7b')
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://localhost:5055/v1/jobs/upload',
       expect.objectContaining({ method: 'POST', headers: { 'X-Api-Key': 'test-key' } }),

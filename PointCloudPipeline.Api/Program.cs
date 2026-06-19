@@ -688,7 +688,7 @@ app.MapPost("/api/chat/message/stream", async (
         sidecarRequest.Content = new StringContent(JsonSerializer.Serialize(new
         {
             message = request.Message,
-            selected_model = request.SelectedModel
+            preferred_model = request.PreferredModel ?? string.Empty
         }));
         sidecarRequest.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         

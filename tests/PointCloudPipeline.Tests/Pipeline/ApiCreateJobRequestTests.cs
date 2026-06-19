@@ -8,6 +8,21 @@ namespace PointCloudPipeline.Tests.Pipeline;
 public sealed class ApiCreateJobRequestTests
 {
     [Fact]
+    public void ToProcessingDirectives_PreservesPreferredPlanningModel()
+    {
+        var request = new CreateJobRequest
+        {
+            UserDirectiveOriginalInstruction = "Process the entire scene",
+            UserDirectiveIsFullScene = true,
+            UserDirectivePreferredPlanningModel = "qwen3:1.7b"
+        };
+
+        var directives = request.ToProcessingDirectives();
+
+        Assert.Equal("qwen3:1.7b", directives.PreferredPlanningModel);
+    }
+
+    [Fact]
     public void ToPipelineConfig_UsesTunedApiDefaultsForStudioIntegratedUploads()
     {
         using var workspace = TestWorkspace.WithRuntimeConfig("""

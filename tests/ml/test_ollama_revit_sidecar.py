@@ -376,6 +376,33 @@ def test_plan_file_writes_default_path_and_artifact_metadata(monkeypatch, tmp_pa
     assert response.cache_hit is False
 
 
+def test_plan_file_uses_preferred_model_for_this_request(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness",
+        lambda model=None: {"status": "ok", "detail": f"{model} ready"},
+    )
+    requested_models = []
+
+    def fake_request(path, payload, **kwargs):
+        requested_models.append(payload["model"])
+        return _valid_model_response()
+
+    monkeypatch.setattr(sidecar, "_ollama_request", fake_request)
+    input_path = tmp_path / "room_ai_revit_review.json"
+    input_path.write_text(json.dumps(_compact_handoff()), encoding="utf-8")
+
+    response = sidecar.plan_file(
+        sidecar.PlanFromFileRequest(
+            input_path=str(input_path),
+            preferred_model="qwen3:1.7b",
+        )
+    )
+
+    assert requested_models == ["qwen3:1.7b"]
+    assert response.plan.planning_model == "qwen3:1.7b"
+
+
 def test_plan_file_reuses_matching_cached_plan(monkeypatch, tmp_path):
     _ready(monkeypatch)
     calls = 0
@@ -455,6 +482,53 @@ def test_selected_model_allows_explicit_operator_override(monkeypatch):
 
     assert sidecar._selected_model() == "custom-primary"
     assert sidecar._fallback_model("custom-primary") == "custom-fallback"
+
+
+def test_chat_model_falls_back_from_26b_to_12b_for_available_vram(monkeypatch):
+    monkeypatch.setattr(sidecar, "_total_vram_mib", lambda: 16376)
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness_for",
+        lambda model: {"status": "ok", "detail": f"{model} ready"},
+    )
+
+    assert sidecar._ready_chat_model("gemma4:26b-a4b-it-qat") == "gemma4:12b-it-qat"
+
+
+def test_chat_model_honors_qwen_1_7b_selection(monkeypatch):
+    monkeypatch.setattr(sidecar, "_total_vram_mib", lambda: 16376)
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness_for",
+        lambda model: {"status": "ok", "detail": f"{model} ready"},
+    )
+
+    assert sidecar._ready_chat_model("qwen3:1.7b") == "qwen3:1.7b"
+
+
+def test_chat_status_distinguishes_selected_model_from_fallback():
+    assert sidecar._chat_model_status("qwen3:1.7b", "qwen3:1.7b") == (
+        "Using model: qwen3:1.7b"
+    )
+    assert sidecar._chat_model_status(
+        "gemma4:26b-a4b-it-qat",
+        "gemma4:12b-it-qat",
+    ) == (
+        "Using model: gemma4:12b-it-qat "
+        "(fallback from gemma4:26b-a4b-it-qat)"
+    )
+
+
+def test_loaded_model_does_not_disqualify_itself_using_free_vram(monkeypatch):
+    monkeypatch.setattr(sidecar, "_available_vram_mib", lambda: 4096)
+    monkeypatch.setattr(sidecar, "_total_vram_mib", lambda: 16376)
+    monkeypatch.setattr(
+        sidecar,
+        "_planning_readiness_for",
+        lambda model: {"status": "ok", "detail": f"{model} ready"},
+    )
+
+    assert sidecar._ready_chat_model("gemma4:12b-it-qat") == "gemma4:12b-it-qat"
 
 
 def test_primary_runtime_failure_retries_complete_plan_with_qwen(monkeypatch):

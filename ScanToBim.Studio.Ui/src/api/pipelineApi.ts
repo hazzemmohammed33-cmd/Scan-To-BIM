@@ -199,7 +199,7 @@ export class PipelineApiClient {
     form.append('UserDirectiveOriginalInstruction', directives.originalInstruction)
     form.append('UserDirectiveExcludedElements', directives.excludedElements.join(','))
     form.append('UserDirectiveIsFullScene', String(directives.isFullScene))
-    form.append('UserDirectiveSelectedModel', directives.selectedModel ?? '')
+    form.append('UserDirectivePreferredPlanningModel', directives.preferredPlanningModel ?? '')
     form.append('AreaName', options.areaName ?? 'Area')
     form.append('RoomName', options.roomName ?? file.name.replace(/\.(xyz|txt|e57)$/i, ''))
     if (options.previewOnly) {

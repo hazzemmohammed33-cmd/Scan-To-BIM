@@ -63,9 +63,9 @@ function Assert-PythonRuntime {
         throw "The sidecar requires Python 3.11; $venvPythonPath reports '$version'."
     }
 
-    & $venvPythonPath -c "import numpy, fastapi, pydantic; print(numpy.__version__)" | Out-Null
+    & $venvPythonPath -c "import numpy, fastapi, httpx, pydantic; print(numpy.__version__)" | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        throw "The Python 3.11 environment failed its NumPy/FastAPI/Pydantic import check."
+        throw "The Python 3.11 environment failed its NumPy/FastAPI/httpx/Pydantic import check. Run: .\.venv\Scripts\python.exe -m pip install -r ml\requirements-sidecar.txt"
     }
 }
 

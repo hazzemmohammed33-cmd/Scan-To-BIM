@@ -157,7 +157,11 @@ API-only defaults: `ClassificationMode=integration`,
 the active RandLA endpoint/gates (`RandLaEndpoint`, `RandLaMinCoverage`,
 `RandLaMinVote=0.65`, `RandLaMinConfidence`). Chat-initiated constrained jobs also
 send `UserDirectiveOriginalInstruction`, `UserDirectiveExcludedElements`, and
-`UserDirectiveIsFullScene`. `Process entire scene` always sends an empty
+`UserDirectiveIsFullScene`, and the optional
+`UserDirectivePreferredPlanningModel`. The workspace AI model selector is
+captured per processing job and applies to the Ollama Revit action-planning
+stage; it does not replace the deterministic geometry stages or the RandLA
+semantic classifier. `Process entire scene` always sends an empty
 exclusion list and is treated as the default unconstrained run. User exclusions
 are deterministic job metadata, not prompt-only hints; for example
 `structural elements` maps to `Column` and `Beam` for action-plan and Review BIM
@@ -263,8 +267,23 @@ as the final fallback without a VRAM threshold. The sidecar retries the complete
 bounded planning pass with each subsequent model when the preceding model is
 unavailable, times out, or returns an invalid plan; `planning_model` records the
 model that actually produced the result. `OLLAMA_REVIT_MODEL` and
-`OLLAMA_REVIT_FALLBACK_MODEL` are explicit operator overrides. `GET /health`
-reports the complete model chain, Python version, loaded module path, and SHA-256 source
+`OLLAMA_REVIT_FALLBACK_MODEL` are explicit operator overrides. The workspace
+chat sends its selected model per message and resolves it through
+the VRAM-aware chain `gemma4:26b-a4b-it-qat` → `gemma4:12b-it-qat` →
+`qwen3:8b` → `qwen3:1.7b`. The streamed status event reports the model that
+actually runs and names the originally selected model when a fallback occurs.
+The packaged UI sends `preferredModel` to the Pipeline API while direct
+developer-sidecar requests send `preferred_model`; the selected combobox value
+is persisted across panel remounts. Model eligibility uses total
+dedicated VRAM rather than momentary free VRAM so a resident model does not
+disqualify itself; Ollama is allowed to unload/swap resident models. Chat
+generation disables model thinking output, parses Ollama JSON Lines by line,
+and retries the next eligible model only after a real generation failure.
+Chat requests are serialized and unload other resident chat models before a
+model switch, keeping one chat model resident at a time and avoiding VRAM
+eviction races.
+`GET /health` reports the complete
+model chain, Python version, loaded module path, and SHA-256 source
 fingerprint so stale processes fail startup validation. The sidecar returns only
 a validated action plan containing `schema_version`, `artifact_type`,
 `message_to_user`, `needs_user_confirmation`, and bounded actions. The model

@@ -51,7 +51,7 @@ namespace PointCloudPipeline.Api.Jobs
         public string UserDirectiveOriginalInstruction { get; init; } = string.Empty;
         public string UserDirectiveExcludedElements { get; init; } = string.Empty;
         public bool UserDirectiveIsFullScene { get; init; } = true;
-        public string UserDirectiveSelectedModel { get; init; } = string.Empty;
+        public string UserDirectivePreferredPlanningModel { get; init; } = string.Empty;
 
         public static CreateJobRequest FromForm(IFormCollection form, string inputFilePath = "")
         {
@@ -140,7 +140,7 @@ namespace PointCloudPipeline.Api.Jobs
                 UserDirectiveOriginalInstruction = Read(nameof(UserDirectiveOriginalInstruction)),
                 UserDirectiveExcludedElements = Read(nameof(UserDirectiveExcludedElements)),
                 UserDirectiveIsFullScene = ReadBool(nameof(UserDirectiveIsFullScene), true),
-                UserDirectiveSelectedModel = Read(nameof(UserDirectiveSelectedModel))
+                UserDirectivePreferredPlanningModel = Read(nameof(UserDirectivePreferredPlanningModel))
             };
         }
 
@@ -155,7 +155,7 @@ namespace PointCloudPipeline.Api.Jobs
                 UserDirectiveOriginalInstruction,
                 excluded,
                 UserDirectiveIsFullScene,
-                string.IsNullOrWhiteSpace(UserDirectiveSelectedModel) ? null : UserDirectiveSelectedModel.Trim());
+                UserDirectivePreferredPlanningModel);
         }
 
         public PipelineConfig ToPipelineConfig(string normalizedInputPath, string outputDirectory)

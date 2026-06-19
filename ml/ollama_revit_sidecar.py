@@ -14,6 +14,7 @@ Planning model policy:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import hashlib
 import math
@@ -40,7 +41,7 @@ except ImportError:
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_TIMEOUT_SECONDS = 300
-DEFAULT_MAX_OUTPUT_TOKENS = 8192
+DEFAULT_MAX_OUTPUT_TOKENS = 1024
 PLANNING_TIMEOUT_SECONDS = 60
 PRIMARY_PLANNING_TIMEOUT_SECONDS = 45
 PLANNING_BATCH_SIZE = 8
@@ -52,6 +53,12 @@ ACTION_PLAN_ARTIFACT_TYPE = "ai_revit_action_plan"
 MODEL_PRIORITY = [
     ("gemma4:12b-it-qat", 10000),
     ("qwen3:8b", 9000),
+]
+CHAT_MODEL_PRIORITY = [
+    ("gemma4:26b-a4b-it-qat", 17000),
+    ("gemma4:12b-it-qat", 11000),
+    ("qwen3:8b", 10000),
+    ("qwen3:1.7b", 0),
 ]
 DEFAULT_MODEL = MODEL_PRIORITY[0][0]
 DEFAULT_FALLBACK_MODEL = MODEL_PRIORITY[1][0]
@@ -147,7 +154,7 @@ class PlanFromFileRequest(BaseModel):
     force: bool = False
     user_instructions: str = ""
     excluded_categories: list[str] = Field(default_factory=list)
-    selected_model: str | None = None
+    preferred_model: str = ""
 
 
 class PlanFromFileResponse(BaseModel):
@@ -161,6 +168,7 @@ class ModelPlanningFailure(RuntimeError):
 
 
 app = FastAPI(title="Ollama Revit AI bridge")
+CHAT_REQUEST_LOCK = asyncio.Lock()
 
 # Enable CORS for browser UI
 app.add_middleware(
@@ -174,7 +182,7 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
-    selected_model: str | None = None
+    preferred_model: str = ""
 
 
 class ChatResponse(BaseModel):
@@ -211,16 +219,24 @@ def _chat_exclusions(lower_message: str) -> list[str]:
     return list(dict.fromkeys(exclusions))
 
 
+def _chat_model_status(requested_model: str, actual_model: str) -> str:
+    if requested_model and requested_model != actual_model:
+        return f"Using model: {actual_model} (fallback from {requested_model})"
+    return f"Using model: {actual_model}"
+
+
 @app.get("/health")
 def health():
     """Report the exact runtime, model, and loaded source identity."""
     vram_available = _available_vram_mib()
+    vram_total = _total_vram_mib()
     selected = _ollama_model()
     threshold = next((vram for model, vram in MODEL_PRIORITY if model == selected), 0)
     module_path = Path(__file__).resolve()
     return {
         "status": "ok",
         "vram_available_mib": vram_available,
+        "vram_total_mib": vram_total,
         "configured_model": selected,
         "fallback_model": _fallback_model(selected),
         "final_fallback_model": DEFAULT_FINAL_FALLBACK_MODEL,
@@ -233,9 +249,11 @@ def health():
 
 @app.post("/ai/chat")
 async def ai_chat(request: ChatRequest) -> ChatResponse:
-    selected_model = request.selected_model.strip() if request.selected_model else _ollama_model()
+    import httpx
+    
     user_message = request.message.strip()
     lower_message = user_message.lower()
+    selected_model = _ready_chat_model(request.preferred_model or None)
 
     if lower_message in ("hi", "hello", "what can you do?", "help") or not lower_message:
         return ChatResponse(
@@ -257,21 +275,39 @@ async def ai_chat(request: ChatRequest) -> ChatResponse:
 
     system_prompt = "You are a Scan-to-BIM AI assistant. You help users process point cloud data to generate Revit elements like walls, floors, ceilings, doors, windows, columns, and beams. Be helpful and conversational, but focus on the architecture, structure, and BIM workflow."
     
-    try:
-        data = _ollama_request(
-            "/api/generate",
-            {
-                "model": selected_model,
-                "prompt": user_message,
-                "system": system_prompt,
-                "stream": False,
-                "max_tokens": DEFAULT_MAX_OUTPUT_TOKENS,
-            },
-            timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS,
+    failures: list[str] = []
+    model_response = ""
+    async with CHAT_REQUEST_LOCK:
+        async with httpx.AsyncClient(timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS) as client:
+            for candidate_model in _ready_chat_models(request.preferred_model or None):
+                try:
+                    await _unload_other_chat_models(client, candidate_model)
+                    response = await client.post(
+                        f"{DEFAULT_OLLAMA_URL}/api/generate",
+                        json={
+                            "model": candidate_model,
+                            "prompt": user_message,
+                            "system": system_prompt,
+                            "stream": False,
+                            "think": False,
+                            "keep_alive": "5m",
+                            "options": {"num_predict": DEFAULT_MAX_OUTPUT_TOKENS},
+                        },
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    model_response = data.get("response", "").strip()
+                    if model_response:
+                        selected_model = candidate_model
+                        break
+                    failures.append(f"{candidate_model}: empty response")
+                except Exception as exc:
+                    failures.append(f"{candidate_model}: {_compact_error(exc)}")
+    if not model_response:
+        raise HTTPException(
+            status_code=503,
+            detail="AI chat failed for all ready models. " + "; ".join(failures),
         )
-        model_response = str(data.get("response", "")).strip()
-    except Exception:
-        model_response = "I'm here to help with your point cloud processing workflow."
 
     element_scope = [
         name for keyword, name in [
@@ -300,16 +336,18 @@ async def ai_chat(request: ChatRequest) -> ChatResponse:
 @app.post("/ai/chat/stream")
 async def ai_chat_stream(request: ChatRequest):
     """Streaming chat endpoint using Server-Sent Events with Ollama streaming."""
-    selected_model = request.selected_model.strip() if request.selected_model else _ollama_model()
+    import httpx
+    
     user_message = request.message.strip()
     lower_message = user_message.lower()
+    requested_model = request.preferred_model.strip() or _ollama_model()
+    ready_models = _ready_chat_models(request.preferred_model or None)
 
     async def event_generator():
-        # Send initial connection message
-        yield f"data: {json.dumps({'type': 'status', 'message': f'Using model: {selected_model}'})}\n\n"
-
         # Check for explicit out-of-scope topics
         if lower_message in ("hi", "hello", "what can you do?", "help") or not lower_message:
+            selected_model = ready_models[0]
+            yield f"data: {json.dumps({'type': 'status', 'message': _chat_model_status(requested_model, selected_model)})}\n\n"
             greeting = {
                 "type": "response",
                 "assistant_message": "Hi, I'm ready to help process the current point cloud.",
@@ -333,37 +371,62 @@ async def ai_chat_stream(request: ChatRequest):
         # Always call Ollama with system prompt defining Scan-to-BIM workflow
         system_prompt = "You are a Scan-to-BIM AI assistant. You help users process point cloud data to generate Revit elements like walls, floors, ceilings, doors, windows, columns, and beams. Be helpful and conversational, but focus on the architecture, structure, and BIM workflow. Keep responses concise unless detailed explanation is requested."
         
-        try:
-            data = _ollama_request(
-                "/api/generate",
-                {
-                    "model": selected_model,
-                    "prompt": user_message,
-                    "system": system_prompt,
-                    "stream": False,
-                    "max_tokens": DEFAULT_MAX_OUTPUT_TOKENS,
-                },
-                timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS,
-            )
-            buffer = str(data.get("response", "")).strip() or "Processing complete."
+        failures: list[str] = []
+        async with CHAT_REQUEST_LOCK:
+            async with httpx.AsyncClient(timeout=DEFAULT_OLLAMA_TIMEOUT_SECONDS) as client:
+                for candidate_model in ready_models:
+                    buffer = ""
+                    try:
+                        await _unload_other_chat_models(client, candidate_model)
+                        async with client.stream(
+                            "POST",
+                            f"{DEFAULT_OLLAMA_URL}/api/generate",
+                            json={
+                                "model": candidate_model,
+                                "prompt": user_message,
+                                "system": system_prompt,
+                                "stream": True,
+                                "think": False,
+                                "keep_alive": "5m",
+                                "options": {"num_predict": DEFAULT_MAX_OUTPUT_TOKENS},
+                            },
+                        ) as response:
+                            response.raise_for_status()
+                            yield f"data: {json.dumps({'type': 'status', 'message': _chat_model_status(requested_model, candidate_model)})}\n\n"
+                            async for line in response.aiter_lines():
+                                if not line.strip():
+                                    continue
+                                try:
+                                    data = json.loads(line)
+                                    response_chunk = data.get("response", "")
+                                    if response_chunk:
+                                        buffer += response_chunk
+                                        yield f"data: {json.dumps({'type': 'stream', 'chunk': response_chunk})}\n\n"
+                                except json.JSONDecodeError:
+                                    continue
+                    except Exception as exc:
+                        failures.append(f"{candidate_model}: {_compact_error(exc)}")
+                        if buffer:
+                            yield f"data: {json.dumps({'type': 'error', 'message': f'{candidate_model} stopped after a partial response.'})}\n\n"
+                            return
+                        continue
 
-            # Emit one stream chunk so the UI starts rendering immediately.
-            yield f"data: {json.dumps({'type': 'stream', 'chunk': buffer})}\n\n"
+                    if buffer:
+                        element_scope = [
+                            name for keyword, name in [
+                                ("wall", "walls"), ("floor", "floors"), ("ceiling", "ceilings"),
+                                ("door", "doors"), ("window", "windows"), ("column", "columns"), ("beam", "beams")
+                            ] if keyword in lower_message
+                        ]
+                        exclude_elements = _chat_exclusions(lower_message)
+                        if exclude_elements:
+                            element_scope = [element for element in element_scope if element not in exclude_elements]
+                        in_scope = bool(element_scope or exclude_elements or "process" in lower_message or "review" in lower_message)
+                        yield f"data: {json.dumps({'type': 'response', 'assistant_message': buffer or 'Processing complete.', 'in_scope': in_scope, 'intent': 'process_point_cloud' if in_scope else 'chat_only', 'requires_confirmation': False, 'command': {'type': 'process_point_cloud', 'element_scope': element_scope, 'exclude_elements': exclude_elements, 'summary_required': 'summarize' in lower_message} if in_scope else None})}\n\n"
+                        return
+                    failures.append(f"{candidate_model}: empty response")
 
-            # Send final response
-            element_scope = [
-                name for keyword, name in [
-                    ("wall", "walls"), ("floor", "floors"), ("ceiling", "ceilings"),
-                    ("door", "doors"), ("window", "windows"), ("column", "columns"), ("beam", "beams")
-                ] if keyword in lower_message
-            ]
-            exclude_elements = _chat_exclusions(lower_message)
-            if exclude_elements:
-                element_scope = [element for element in element_scope if element not in exclude_elements]
-            in_scope = bool(element_scope or exclude_elements or "process" in lower_message or "review" in lower_message)
-            yield f"data: {json.dumps({'type': 'response', 'assistant_message': buffer, 'in_scope': in_scope, 'intent': 'process_point_cloud' if in_scope else 'chat_only', 'requires_confirmation': False, 'command': {'type': 'process_point_cloud', 'element_scope': element_scope, 'exclude_elements': exclude_elements, 'summary_required': 'summarize' in lower_message} if in_scope else None})}\n\n"
-        except Exception as e:
-            yield f"data: {json.dumps({'type': 'response', 'assistant_message': f'Error: {str(e)}', 'in_scope': False, 'intent': 'error', 'requires_confirmation': False, 'command': None})}\n\n"
+        yield f"data: {json.dumps({'type': 'error', 'message': 'AI chat failed for all ready models. ' + '; '.join(failures)})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -373,10 +436,10 @@ def plan_from_compact(
     compact_handoff: dict[str, Any],
     user_instructions: str | None = None,
     excluded_categories: list[str] | None = None,
-    selected_model: str | None = None,
+    preferred_model: str | None = None,
 ) -> RevitActionPlan:
     _validate_compact_handoff(compact_handoff)
-    selected_model = _ready_planning_model(selected_model)
+    selected_model = _ready_planning_model(preferred_model)
     excluded = _normalize_categories(excluded_categories or [])
     planning_models = _planning_model_chain(selected_model)
     planning_started = time.monotonic()
@@ -441,7 +504,7 @@ def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
         if request.output_path
         else _default_action_plan_path(input_path)
     )
-    selected_model = request.selected_model.strip() if request.selected_model else _ollama_model()
+    selected_model = request.preferred_model.strip() or _ollama_model()
     excluded = _normalize_categories(request.excluded_categories)
     planning_input_identity = _planning_input_identity(
         compact_handoff,
@@ -465,7 +528,7 @@ def plan_file(request: PlanFromFileRequest) -> PlanFromFileResponse:
         compact_handoff,
         user_instructions=request.user_instructions,
         excluded_categories=sorted(excluded),
-        selected_model=selected_model,
+        preferred_model=request.preferred_model or None,
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
@@ -542,6 +605,22 @@ def _available_vram_mib() -> int:
     return 0
 
 
+def _total_vram_mib() -> int:
+    """Detect total dedicated VRAM for model capacity decisions."""
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return int(result.stdout.strip().splitlines()[0].strip())
+    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError, IndexError):
+        pass
+    return 0
+
+
 def _selected_model() -> str:
     """Use the configured primary model."""
     env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
@@ -568,6 +647,61 @@ def _planning_model_chain(start_model: str | None = None) -> list[str]:
     return list(dict.fromkeys(model for model in models if model))
 
 
+def _chat_model_chain(preferred_model: str | None = None) -> list[str]:
+    preferred = (preferred_model or _ollama_model()).strip()
+    ordered = [model for model, _ in CHAT_MODEL_PRIORITY]
+    if preferred in ordered:
+        return ordered[ordered.index(preferred):]
+    return list(dict.fromkeys([preferred, *ordered]))
+
+
+def _ready_chat_model(preferred_model: str | None = None) -> str:
+    return _ready_chat_models(preferred_model)[0]
+
+
+def _ready_chat_models(preferred_model: str | None = None) -> list[str]:
+    total_vram = _total_vram_mib()
+    requirements = dict(CHAT_MODEL_PRIORITY)
+    failures: list[str] = []
+    ready: list[str] = []
+    for model in _chat_model_chain(preferred_model):
+        readiness = _planning_readiness_for(model)
+        if readiness["status"] != "ok":
+            failures.append(f"{model}: {readiness['detail']}")
+            continue
+        required_vram = requirements.get(model, 0)
+        if total_vram > 0 and required_vram > total_vram:
+            failures.append(
+                f"{model}: requires {required_vram} MiB VRAM, "
+                f"but the GPU has {total_vram} MiB total"
+            )
+            continue
+        ready.append(model)
+
+    if not ready:
+        raise HTTPException(
+            status_code=503,
+            detail="No chat model is ready. " + "; ".join(failures),
+        )
+    return ready
+
+
+async def _unload_other_chat_models(client: Any, selected_model: str) -> None:
+    """Keep only the selected chat model resident to avoid VRAM eviction races."""
+    chat_models = {model for model, _ in CHAT_MODEL_PRIORITY}
+    response = await client.get(f"{DEFAULT_OLLAMA_URL}/api/ps")
+    response.raise_for_status()
+    for entry in response.json().get("models", []):
+        model = entry.get("name") or entry.get("model")
+        if not model or model == selected_model or model not in chat_models:
+            continue
+        unload = await client.post(
+            f"{DEFAULT_OLLAMA_URL}/api/generate",
+            json={"model": model, "prompt": "", "keep_alive": 0},
+        )
+        unload.raise_for_status()
+
+
 def _planning_readiness_for(model: str) -> dict[str, Any]:
     try:
         return _planning_readiness(model)
@@ -575,9 +709,9 @@ def _planning_readiness_for(model: str) -> dict[str, Any]:
         return _planning_readiness()
 
 
-def _ready_planning_model(start_model: str | None = None) -> str:
+def _ready_planning_model(preferred_model: str | None = None) -> str:
     readiness_failures = []
-    for model in _planning_model_chain(start_model):
+    for model in _planning_model_chain(preferred_model):
         readiness = _planning_readiness_for(model)
         if readiness["status"] == "ok":
             return model
