@@ -421,6 +421,11 @@ describe('Studio navigation and mock actions', () => {
     expect(await screen.findByText(/REVIEW REQUIRED \/ 1 ITEMS/)).toBeInTheDocument()
     expect(screen.getByText(/Classification diagnostics \(30,/)).toBeInTheDocument()
 
+    const reviewActionRow = screen.getByText('create wall opening').closest('.issue-row-action')
+    expect(reviewActionRow).not.toHaveClass('focused')
+    fireEvent.click(screen.getByText('create wall opening'))
+    expect(reviewActionRow).toHaveClass('focused')
+
     fireEvent.change(await screen.findByLabelText('Decision for opening_001'), {
       target: { value: 'approved' },
     })

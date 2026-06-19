@@ -258,12 +258,13 @@ The optional local AI planning bridge is `ml/ollama_revit_sidecar.py`, served
 with `python -m uvicorn ml.ollama_revit_sidecar:app --host 127.0.0.1 --port
 8765`. It exposes `GET /health` and `POST /ai/plan-from-compact`, uses local
 Ollama at `OLLAMA_URL` (default `http://127.0.0.1:11434`). The default planning
-chain is `gemma4:12b-it-qat` primary with `qwen3:8b` fallback. The sidecar
-retries the complete bounded planning pass with Qwen when Gemma is unavailable,
-times out, or returns an invalid plan; `planning_model` records the model that
-actually produced the result. `OLLAMA_REVIT_MODEL` and
+chain is `gemma4:12b-it-qat` primary, `qwen3:8b` fallback, then `qwen3:1.7b`
+as the final fallback without a VRAM threshold. The sidecar retries the complete
+bounded planning pass with each subsequent model when the preceding model is
+unavailable, times out, or returns an invalid plan; `planning_model` records the
+model that actually produced the result. `OLLAMA_REVIT_MODEL` and
 `OLLAMA_REVIT_FALLBACK_MODEL` are explicit operator overrides. `GET /health`
-reports both models, Python version, loaded module path, and SHA-256 source
+reports the complete model chain, Python version, loaded module path, and SHA-256 source
 fingerprint so stale processes fail startup validation. The sidecar returns only
 a validated action plan containing `schema_version`, `artifact_type`,
 `message_to_user`, `needs_user_confirmation`, and bounded actions. The model
@@ -589,7 +590,9 @@ editing remains out of scope.
 The Studio has three distinct review signals. The main `REVIEW REQUIRED` queue
 comes from `GET /v1/jobs/{id}/review-queue` and contains only normalized actions
 whose approval is required and pending; these are the decisions that block a
-reviewed draw plan. Low-confidence rows from `*_segment_classifications.csv`
+reviewed draw plan. Selecting one of these main queue rows focuses and
+highlights the source segment referenced by the action's `source_ids` in the
+classified point-cloud viewer. Low-confidence rows from `*_segment_classifications.csv`
 remain in a collapsed classification diagnostics/editor panel. Read-only
 opening, structural, relationship, and partition diagnostics from
 `*_normalized_room_shell_plan.json` remain visible in a separate non-blocking

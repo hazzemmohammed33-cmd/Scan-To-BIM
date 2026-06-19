@@ -47,9 +47,11 @@ decisions, validates them, and hydrates trusted Revit parameters from the
 deterministic handoff. If Ollama is unavailable or returns invalid JSON, no
 trusted action plan is saved; the compact review handoff remains available.
 
-Default model:
+Default model chain:
 
+- `gemma4:12b-it-qat`
 - `qwen3:8b`
+- `qwen3:1.7b` (final fallback; no VRAM threshold)
 
 Environment overrides:
 
@@ -62,6 +64,7 @@ Start Ollama and pull the model:
 
 ```powershell
 ollama pull qwen3:8b
+ollama pull qwen3:1.7b
 ```
 
 Run the bridge from the repository root:

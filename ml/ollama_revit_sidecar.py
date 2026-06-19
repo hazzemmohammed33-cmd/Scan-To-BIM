@@ -8,6 +8,7 @@ Planning model policy:
 - Uses gemma4:12b-it-qat as the default primary model
 - Retries the complete planning pass with qwen3:8b when the primary is
   unavailable, times out, or returns an invalid plan
+- Uses qwen3:1.7b as the final fallback when qwen3:8b also cannot plan
 - OLLAMA_REVIT_MODEL and OLLAMA_REVIT_FALLBACK_MODEL override the defaults
 """
 
@@ -54,6 +55,7 @@ MODEL_PRIORITY = [
 ]
 DEFAULT_MODEL = MODEL_PRIORITY[0][0]
 DEFAULT_FALLBACK_MODEL = MODEL_PRIORITY[1][0]
+DEFAULT_FINAL_FALLBACK_MODEL = "qwen3:1.7b"
 
 MODEL_ENV_VAR = "OLLAMA_REVIT_MODEL"
 FALLBACK_MODEL_ENV_VAR = "OLLAMA_REVIT_FALLBACK_MODEL"
@@ -219,6 +221,7 @@ def health():
         "vram_available_mib": vram_available,
         "configured_model": selected,
         "fallback_model": _fallback_model(selected),
+        "final_fallback_model": DEFAULT_FINAL_FALLBACK_MODEL,
         "vram_threshold_mib": threshold,
         "python_version": sys.version.split()[0],
         "module_path": str(module_path),
@@ -384,43 +387,45 @@ def plan_from_compact(
     _validate_compact_handoff(compact_handoff)
     selected_model = _ready_planning_model()
     excluded = _normalize_categories(excluded_categories or [])
-    fallback_model = _fallback_model(selected_model)
+    planning_models = _planning_model_chain(selected_model)
     planning_started = time.monotonic()
     overall_deadline = planning_started + PLANNING_TIMEOUT_SECONDS
-    primary_deadline = (
-        min(
-            overall_deadline,
-            planning_started + PRIMARY_PLANNING_TIMEOUT_SECONDS,
-        )
-        if fallback_model
-        else overall_deadline
-    )
-    try:
-        decisions = _request_ollama_decisions(
-            compact_handoff,
-            selected_model,
-            user_instructions=user_instructions,
-            excluded_categories=excluded,
-            fail_fast=bool(fallback_model),
-            deadline=primary_deadline,
-        )
-    except ModelPlanningFailure:
-        fallback_readiness = _planning_readiness_for(fallback_model)
-        if fallback_readiness["status"] != "ok":
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    f"Primary model '{selected_model}' failed and fallback planning "
-                    f"is not ready: {fallback_readiness['detail']}"
-                ),
+    failures: list[str] = []
+    decisions: AiDecisionPlan | None = None
+    for index, candidate_model in enumerate(planning_models):
+        readiness = _planning_readiness_for(candidate_model)
+        if readiness["status"] != "ok":
+            failures.append(f"{candidate_model}: {readiness['detail']}")
+            continue
+
+        has_more_fallbacks = index < len(planning_models) - 1
+        deadline = (
+            min(
+                overall_deadline,
+                planning_started + PRIMARY_PLANNING_TIMEOUT_SECONDS,
             )
-        selected_model = fallback_model
-        decisions = _request_ollama_decisions(
-            compact_handoff,
-            selected_model,
-            user_instructions=user_instructions,
-            excluded_categories=excluded,
-            deadline=overall_deadline,
+            if index == 0 and has_more_fallbacks
+            else overall_deadline
+        )
+        try:
+            decisions = _request_ollama_decisions(
+                compact_handoff,
+                candidate_model,
+                user_instructions=user_instructions,
+                excluded_categories=excluded,
+                fail_fast=has_more_fallbacks,
+                deadline=deadline,
+            )
+            selected_model = candidate_model
+            break
+        except ModelPlanningFailure as exc:
+            failures.append(f"{candidate_model}: {exc}")
+
+    if decisions is None:
+        raise HTTPException(
+            status_code=503,
+            detail="AI Revit planning failed for all configured models. "
+            + "; ".join(failures),
         )
     return _hydrate_action_plan(
         decisions,
@@ -564,6 +569,13 @@ def _fallback_model(selected_model: str) -> str:
     return fallback if fallback and fallback != selected_model else ""
 
 
+def _planning_model_chain(start_model: str | None = None) -> list[str]:
+    primary = start_model or _ollama_model()
+    configured_fallback = _fallback_model(primary)
+    models = [primary, configured_fallback, DEFAULT_FINAL_FALLBACK_MODEL]
+    return list(dict.fromkeys(model for model in models if model))
+
+
 def _planning_readiness_for(model: str) -> dict[str, Any]:
     try:
         return _planning_readiness(model)
@@ -572,27 +584,16 @@ def _planning_readiness_for(model: str) -> dict[str, Any]:
 
 
 def _ready_planning_model() -> str:
-    primary = _ollama_model()
-    primary_readiness = _planning_readiness_for(primary)
-    if primary_readiness["status"] == "ok":
-        return primary
+    readiness_failures = []
+    for model in _planning_model_chain():
+        readiness = _planning_readiness_for(model)
+        if readiness["status"] == "ok":
+            return model
+        readiness_failures.append(f"'{model}': {readiness['detail']}")
 
-    fallback = _fallback_model(primary)
-    fallback_readiness = _planning_readiness_for(fallback) if fallback else None
-    if fallback_readiness and fallback_readiness["status"] == "ok":
-        return fallback
-
-    fallback_detail = (
-        f" Fallback '{fallback}': {fallback_readiness['detail']}"
-        if fallback_readiness
-        else ""
-    )
     raise HTTPException(
         status_code=503,
-        detail=(
-            f"AI Revit planning is not ready. Primary '{primary}': "
-            f"{primary_readiness['detail']}.{fallback_detail}"
-        ),
+        detail="AI Revit planning is not ready. " + "; ".join(readiness_failures),
     )
 
 

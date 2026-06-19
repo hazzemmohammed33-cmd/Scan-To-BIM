@@ -367,6 +367,13 @@ export function ReviewPage() {
     'HvacCandidate',
     'Clutter',
   ]
+  const segmentIndexesFromSourceIds = (sourceIds: string[]) => [
+    ...new Set(
+      sourceIds.flatMap((sourceId) =>
+        [...sourceId.matchAll(/segment_(\d+)/gi)].map((match) => Number(match[1])),
+      ),
+    ),
+  ].filter(Number.isInteger)
 
   const openManualMenu = (selection: SegmentSelection) => {
     setFocusedSegmentIndex(selection.segmentIndex)
@@ -433,6 +440,20 @@ export function ReviewPage() {
     : queueState === 'executing'
       ? 'Drawing Queue...'
       : 'Resolve and Draw Queue'
+
+  const focusReviewAction = (sourceIds: string[]) => {
+    const segmentIndexes = segmentIndexesFromSourceIds(sourceIds)
+    const segmentIndex = segmentIndexes.find((candidate) =>
+      cloud?.segments?.some((segment) => segment.segmentIndex === candidate),
+    ) ?? segmentIndexes[0]
+
+    if (segmentIndex === undefined) {
+      return
+    }
+
+    setFocusedSegmentIndex(segmentIndex)
+    setManualMenu(null)
+  }
 
   const clearQueueMessageTimeout = useCallback(() => {
     if (queueMessageTimeoutRef.current !== null) {
@@ -760,14 +781,29 @@ export function ReviewPage() {
           )}
           {blockingItems.map((item) => (
             <div
-              className="issue-row issue-row-action"
+              className={
+                segmentIndexesFromSourceIds(item.source_ids).includes(focusedSegmentIndex ?? -1)
+                  ? 'issue-row issue-row-action focused'
+                  : 'issue-row issue-row-action'
+              }
               key={item.action_id}
+              role="button"
+              tabIndex={0}
+              onClick={() => focusReviewAction(item.source_ids)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  focusReviewAction(item.source_ids)
+                }
+              }}
             >
               <strong>{item.action.replaceAll('_', ' ')}</strong>
               <span>{item.reason}</span>
               <small>{Math.round(item.confidence * 100)}% · {item.provenance || 'deterministic'}</small>
               <select
                 value={actionDecisions[item.action_id] ?? 'pending'}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => event.stopPropagation()}
                 onChange={(event) => setActionDecisions((current) => ({
                   ...current,
                   [item.action_id]: event.target.value as ReviewDecisionState,
