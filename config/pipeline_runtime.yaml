@@ -14,15 +14,15 @@ sidecar:
   port: 8000
   health_poll_interval_seconds: 2
   health_poll_timeout_seconds: 30
-  checkpoint_root: Trained Model/RandLA-Net
-  checkpoint_area: Area_1
+  checkpoint_root: RandLA Checkpoints
+  checkpoint_area: Area1
 
 classification:
   tier_a_confidence_threshold: 0.75
   bimnet_endpoint: http://localhost:8000/predict_randla
   randla_endpoint: http://localhost:8000/predict_randla
   randla_label_space: s3dis13
-  randla_request_timeout_seconds: 180
+  randla_request_timeout_seconds: 300
   randla_max_points_per_pass: 120000
   randla_min_coverage_ratio: 0.50
   randla_min_winning_vote_ratio: 0.65

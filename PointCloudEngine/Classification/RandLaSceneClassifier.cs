@@ -58,47 +58,71 @@ namespace PointCloudEngine.Classification
             };
 
             string json = JsonSerializer.Serialize(request);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+            string cancellationError = string.Empty;
 
-            try
+            for (int attempt = 1; attempt <= 2; attempt++)
             {
-                using HttpResponseMessage response = HttpClient.PostAsync(_endpoint, content, cts.Token).GetAwaiter().GetResult();
-                if (!response.IsSuccessStatusCode)
-                {
-                    error = $"worker returned {(int)response.StatusCode} {response.ReasonPhrase}";
-                    return false;
-                }
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
 
-                string body = response.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
-                RandLaScenePrediction? parsed = JsonSerializer.Deserialize<RandLaScenePrediction>(
-                    body,
-                    new JsonSerializerOptions
+                try
+                {
+                    using HttpResponseMessage response = HttpClient.PostAsync(_endpoint, content, cts.Token).GetAwaiter().GetResult();
+                    if (!response.IsSuccessStatusCode)
                     {
-                        PropertyNameCaseInsensitive = true
-                    });
+                        error = $"worker returned {(int)response.StatusCode} {response.ReasonPhrase}";
+                        return false;
+                    }
 
-                if (parsed == null)
+                    string body = response.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
+                    RandLaScenePrediction? parsed = JsonSerializer.Deserialize<RandLaScenePrediction>(
+                        body,
+                        new JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        });
+
+                    if (parsed == null)
+                    {
+                        error = "worker response was empty";
+                        return false;
+                    }
+
+                    RandLaScenePredictionValidationResult validation = parsed.Validate(sceneBundle.PointCount);
+                    if (!validation.IsValid)
+                    {
+                        error = $"worker response failed validation: {validation.Error}";
+                        return false;
+                    }
+
+                    prediction = parsed;
+                    return true;
+                }
+                catch (Exception ex) when (ex is TaskCanceledException || ex is OperationCanceledException)
                 {
-                    error = "worker response was empty";
+                    cancellationError = cts.IsCancellationRequested
+                        ? $"worker request timed out after {timeoutSeconds}s"
+                        : ex.Message;
+
+                    if (attempt == 2)
+                    {
+                        error = cancellationError;
+                        return false;
+                    }
+
+                    Thread.Sleep(TimeSpan.FromSeconds(1));
+                }
+                catch (Exception ex) when (ex is HttpRequestException || ex is JsonException)
+                {
+                    error = ex.Message;
                     return false;
                 }
-
-                RandLaScenePredictionValidationResult validation = parsed.Validate(sceneBundle.PointCount);
-                if (!validation.IsValid)
-                {
-                    error = $"worker response failed validation: {validation.Error}";
-                    return false;
-                }
-
-                prediction = parsed;
-                return true;
             }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException || ex is OperationCanceledException)
-            {
-                error = ex.Message;
-                return false;
-            }
+
+            error = string.IsNullOrWhiteSpace(cancellationError)
+                ? "worker request failed"
+                : cancellationError;
+            return false;
         }
     }
 }

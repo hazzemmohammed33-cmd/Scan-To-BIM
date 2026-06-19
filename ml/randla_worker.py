@@ -138,6 +138,10 @@ def _env_optional_float(name: str) -> Optional[float]:
     return value
 
 
+def _normalize_area_name(value: str) -> str:
+    return "".join(ch.lower() for ch in value if ch.isalnum())
+
+
 def _selected_backend() -> str:
     backend = _env_text(BACKEND_ENV, DEFAULT_BACKEND)
     allowed = {"experimental_geometry_bridge", "custom_tf1_xyzrgb_bridge"}
@@ -172,10 +176,34 @@ def _parse_manifest(manifest_path: Path) -> str:
     return snapshot
 
 
-def _resolve_checkpoint_bundle() -> CheckpointBundle:
-    root = _env_path(CHECKPOINT_ROOT_ENV, DEFAULT_CHECKPOINT_ROOT).resolve()
-    area = _env_text(CHECKPOINT_AREA_ENV, DEFAULT_CHECKPOINT_AREA)
+def _resolve_checkpoint_root_dir(root: Path) -> Path:
+    if root.is_dir():
+        return root
+
+    fallback = _repo_root() / "RandLA Checkpoints"
+    if fallback.is_dir():
+        return fallback
+
+    return root
+
+
+def _resolve_checkpoint_area_dir(root: Path, area: str) -> tuple[str, Path]:
     area_dir = (root / area).resolve()
+    if area_dir.is_dir():
+        return area, area_dir
+
+    normalized = _normalize_area_name(area)
+    for child in root.iterdir() if root.is_dir() else []:
+        if child.is_dir() and _normalize_area_name(child.name) == normalized:
+            return child.name, child.resolve()
+
+    return area, area_dir
+
+
+def _resolve_checkpoint_bundle() -> CheckpointBundle:
+    root = _resolve_checkpoint_root_dir(_env_path(CHECKPOINT_ROOT_ENV, DEFAULT_CHECKPOINT_ROOT).resolve())
+    area = _env_text(CHECKPOINT_AREA_ENV, DEFAULT_CHECKPOINT_AREA)
+    area, area_dir = _resolve_checkpoint_area_dir(root, area)
     manifest_path = area_dir / "checkpoint"
 
     if not area_dir.is_dir():
@@ -609,7 +637,7 @@ def predict_randla(body: PredictRandLaRequest) -> Dict[str, Any]:
     metadata = _validate_metadata(scene_metadata_path, len(points))
 
     requested_area = body.checkpoint_area.strip() if body.checkpoint_area else _checkpoint_bundle.area
-    if requested_area != _checkpoint_bundle.area:
+    if _normalize_area_name(requested_area) != _normalize_area_name(_checkpoint_bundle.area):
         raise HTTPException(
             status_code=409,
             detail=f"Worker is running with checkpoint area '{_checkpoint_bundle.area}', but request asked for '{requested_area}'.",

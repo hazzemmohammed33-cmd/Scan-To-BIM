@@ -471,7 +471,7 @@ namespace PipelineRunner
                 }
 
                 string condaEnv = context.Config.Sidecar.CondaEnvName;
-                string condaExecutable = context.Config.Sidecar.CondaExecutable;
+                string condaExecutable = RandLaRuntimeResolver.ResolveCondaExecutable(context.Config.Sidecar.CondaExecutable);
                 int launchPort = context.Config.RandLaEndpoint.Port > 0
                     ? context.Config.RandLaEndpoint.Port
                     : context.Config.Sidecar.SidecarPort;
@@ -491,10 +491,14 @@ namespace PipelineRunner
                         RedirectStandardOutput = true,
                         RedirectStandardError = true
                     };
-                    psi.Environment["RANDLA_CHECKPOINT_ROOT"] = ResolveWorkerPath(repoRoot, context.Config.Sidecar.CheckpointRoot);
-                    psi.Environment["RANDLA_CHECKPOINT_AREA"] = context.Config.Sidecar.CheckpointArea;
+                    string checkpointRoot = RandLaRuntimeResolver.ResolveCheckpointRoot(repoRoot, context.Config.Sidecar.CheckpointRoot);
+                    string checkpointArea = RandLaRuntimeResolver.ResolveCheckpointArea(checkpointRoot, context.Config.Sidecar.CheckpointArea);
+                    string tf1CondaExecutable = RandLaRuntimeResolver.ResolveCondaExecutable(context.Config.Sidecar.Tf1CondaExecutable);
+
+                    psi.Environment["RANDLA_CHECKPOINT_ROOT"] = checkpointRoot;
+                    psi.Environment["RANDLA_CHECKPOINT_AREA"] = checkpointArea;
                     psi.Environment["RANDLA_BACKEND"] = context.Config.Sidecar.Backend;
-                    psi.Environment["RANDLA_TF1_CONDA_EXE"] = context.Config.Sidecar.Tf1CondaExecutable;
+                    psi.Environment["RANDLA_TF1_CONDA_EXE"] = tf1CondaExecutable;
                     psi.Environment["RANDLA_TF1_ENV_NAME"] = context.Config.Sidecar.Tf1EnvName;
                     psi.Environment["RANDLA_MULTIBLOCK_PROFILE"] = context.Config.Sidecar.RandLaMultiblockProfile;
                     psi.Environment["RANDLA_MULTIBLOCK_COVERAGE_TARGET"] = context.Config.Sidecar.RandLaMultiblockCoverageTarget.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -649,7 +653,7 @@ namespace PipelineRunner
 
                 string expectedArea = context.Config.Sidecar.CheckpointArea;
                 string actualArea = health?.CheckpointArea ?? string.Empty;
-                if (!string.Equals(actualArea, expectedArea, StringComparison.OrdinalIgnoreCase))
+                if (!RandLaRuntimeResolver.CheckpointAreasMatch(actualArea, expectedArea))
                 {
                     reason = $"checkpoint area '{actualArea}' does not match requested area '{expectedArea}'";
                     return false;

@@ -535,6 +535,11 @@ namespace PointCloudEngine.Pipeline
             string tf1CondaExecutable = string.IsNullOrWhiteSpace(tf1CondaExecutableOverride)
                 ? condaExecutable
                 : tf1CondaExecutableOverride;
+            string repoRoot = ResolveRepositoryRoot();
+            condaExecutable = RandLaRuntimeResolver.ResolveCondaExecutable(condaExecutable);
+            tf1CondaExecutable = RandLaRuntimeResolver.ResolveCondaExecutable(tf1CondaExecutable);
+            checkpointRoot = RandLaRuntimeResolver.ResolveCheckpointRoot(repoRoot, checkpointRoot);
+            checkpointArea = RandLaRuntimeResolver.ResolveCheckpointArea(checkpointRoot, checkpointArea);
 
             ValidateRuntimeOptions(
                 bimNetEndpoint,
@@ -1042,6 +1047,26 @@ namespace PointCloudEngine.Pipeline
             }
 
             return null;
+        }
+
+        private static string ResolveRepositoryRoot()
+        {
+            foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+            {
+                DirectoryInfo? directory = new DirectoryInfo(start);
+                while (directory != null)
+                {
+                    if (File.Exists(Path.Combine(directory.FullName, "PointCloudPipeline.slnx")) ||
+                        File.Exists(Path.Combine(directory.FullName, "ml", "randla_worker.py")))
+                    {
+                        return directory.FullName;
+                    }
+
+                    directory = directory.Parent;
+                }
+            }
+
+            return Directory.GetCurrentDirectory();
         }
 
         private static Uri BuildDefaultRandLaEndpoint(int port)

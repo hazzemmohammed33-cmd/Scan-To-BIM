@@ -458,9 +458,9 @@ namespace PointCloudPipeline.Api.RevitReview
             string scriptPath = ResolveScriptPath(relativeScriptPath);
             var startInfo = new ProcessStartInfo
             {
-                FileName = string.IsNullOrWhiteSpace(_options.PythonExecutable)
-                    ? "python"
-                    : _options.PythonExecutable,
+                FileName = ApiJobPathResolver.ResolvePythonExecutable(
+                    _options.PythonExecutable,
+                    _options.ScriptsRootDirectory),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
@@ -509,42 +509,14 @@ namespace PointCloudPipeline.Api.RevitReview
 
         private string ResolveRepositoryRelativePath(string configuredPath)
         {
-            string resolvedPath = Path.IsPathRooted(configuredPath)
-                ? Path.GetFullPath(configuredPath)
-                : Path.GetFullPath(Path.Combine(ResolveScriptsRoot(), configuredPath));
-            if (!File.Exists(resolvedPath))
-            {
-                throw new FileNotFoundException($"Configured Revit artifact path was not found: {resolvedPath}", resolvedPath);
-            }
-
-            return resolvedPath;
+            return ApiJobPathResolver.ResolveRepositoryRelativePath(
+                configuredPath,
+                _options.ScriptsRootDirectory);
         }
 
         private string ResolveScriptsRoot()
         {
-            return string.IsNullOrWhiteSpace(_options.ScriptsRootDirectory)
-                ? FindRepositoryRoot()
-                : Path.GetFullPath(_options.ScriptsRootDirectory);
-        }
-
-        private static string FindRepositoryRoot()
-        {
-            var candidates = new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory };
-            foreach (string candidate in candidates)
-            {
-                var directory = new DirectoryInfo(candidate);
-                while (directory is not null)
-                {
-                    if (File.Exists(Path.Combine(directory.FullName, "execution", "room_shell_topology.py")))
-                    {
-                        return directory.FullName;
-                    }
-
-                    directory = directory.Parent;
-                }
-            }
-
-            throw new DirectoryNotFoundException("Could not locate repository root. Configure ApiJobs:ScriptsRootDirectory.");
+            return ApiJobPathResolver.ResolveScriptsRoot(_options.ScriptsRootDirectory);
         }
 
         private static string ResolveRequestedOrArtifactPath(
