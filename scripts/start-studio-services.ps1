@@ -37,11 +37,12 @@ function Stop-RepoListenerForRestart {
         [string]$ServiceName
     )
 
-    $processInfo = Get-ListeningProcess -Port $Port
-    if (-not $processInfo) {
+    if (-not $Restart) {
         return
     }
-    if (-not $Restart) {
+
+    $processInfo = Get-ListeningProcess -Port $Port
+    if (-not $processInfo) {
         return
     }
     if (-not (Test-RepoOwnedProcess -ProcessInfo $processInfo)) {
@@ -69,27 +70,31 @@ function Assert-PythonRuntime {
     }
 }
 
-# Find Ollama executable
-$ollamaPaths = @(
-    "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe",
-    "$env:ProgramFiles\Ollama\ollama.exe",
-    "ollama"  # Try PATH as fallback
-)
 $ollamaExe = $null
-foreach ($path in $ollamaPaths) {
-    if (Test-Path $path) {
-        $ollamaExe = $path
-        break
-    } elseif (Get-Command $path -ErrorAction SilentlyContinue) {
-        $ollamaExe = $path
-        break
-    }
-}
+if (-not $NoOllama) {
+    $ollamaPaths = @(
+        "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe",
+        "$env:ProgramFiles\Ollama\ollama.exe",
+        "ollama"  # Try PATH as fallback
+    )
+    foreach ($path in $ollamaPaths) {
+        if (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction SilentlyContinue) {
+            $ollamaExe = $path
+            break
+        }
 
-if (-not $ollamaExe -and -not $NoOllama) {
-    Write-Warning "Ollama not found. Install from https://ollama.com"
-    Write-Warning "Expected location: $env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
-    exit 1
+        $ollamaCommand = Get-Command $path -ErrorAction SilentlyContinue
+        if ($ollamaCommand) {
+            $ollamaExe = $ollamaCommand.Source
+            break
+        }
+    }
+
+    if (-not $ollamaExe) {
+        Write-Warning "Ollama not found. AI chat/planning will be unavailable, but the Pipeline API can still run."
+        Write-Warning "Install Ollama from https://ollama.com when AI planning is required."
+        $NoOllama = $true
+    }
 }
 
 # Start Ollama if not disabled and not already running
@@ -192,49 +197,89 @@ if (-not $NoSidecar) {
 if (-not $NoApi) {
     Write-Host "Checking Pipeline API..."
 
-    Assert-PythonRuntime
-    Stop-RepoListenerForRestart -Port 5055 -ServiceName "Pipeline API"
-    $apiProcessInfo = Get-ListeningProcess -Port 5055
-    if ($apiProcessInfo) {
-        if (-not (Test-RepoOwnedProcess -ProcessInfo $apiProcessInfo)) {
-            throw "Pipeline API port 5055 is owned by a process outside this repository: $($apiProcessInfo.CommandLine)"
+    $existingApiReady = $false
+    if (-not $Restart) {
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:5055/health/ready" -Method Get -TimeoutSec 2
+            $existingApiReady = $health.status -eq "ready"
+        } catch {
+            $existingApiReady = $false
         }
-        Write-Host "Pipeline API already running on port 5055"
+    }
+
+    if ($existingApiReady) {
+        Write-Host "Pipeline API already running and ready on port 5055"
     } else {
-        $dotnetExe = Get-Command "dotnet" -ErrorAction SilentlyContinue
-        if (-not $dotnetExe) {
-            Write-Warning "dotnet not found. Install .NET SDK."
-            return
-        }
-        
-        Write-Host "Starting Pipeline API..."
-        $apiProject = Join-Path $root "PointCloudPipeline.Api"
-        $apiStartInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $apiStartInfo.FileName = "dotnet"
-        $apiStartInfo.Arguments = "run --project `"$apiProject`""
-        $apiStartInfo.WorkingDirectory = $root
-        $apiStartInfo.CreateNoWindow = $true
-        $apiStartInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
-        $apiStartInfo.UseShellExecute = $false
-        $apiStartInfo.Environment["ApiJobs__PythonExecutable"] = $venvPythonPath
-        [System.Diagnostics.Process]::Start($apiStartInfo) | Out-Null
-        
-        # Wait for API to become available
-        $timeout = (Get-Date).AddSeconds(10)
-        while ((Get-Date) -lt $timeout) {
-            try {
-                $health = Invoke-RestMethod -Uri "http://localhost:5055/health/ready" -Method Get -TimeoutSec 2
-                Write-Host "Pipeline API is running on port 5055"
-                break
-            } catch {
-                Start-Sleep -Milliseconds 500
+        Stop-RepoListenerForRestart -Port 5055 -ServiceName "Pipeline API"
+        $apiProcessInfo = Get-ListeningProcess -Port 5055
+        if ($apiProcessInfo) {
+            throw "Port 5055 is already occupied but the Pipeline API health check failed: $($apiProcessInfo.CommandLine)"
+        } else {
+            Write-Host "Starting Pipeline API..."
+            $apiProject = Join-Path $root "PointCloudPipeline.Api\PointCloudPipeline.Api.csproj"
+            $apiProjectDirectory = Split-Path -Parent $apiProject
+            $publishedApiExecutable = Join-Path $apiProjectDirectory "bin\Release\net10.0\publish\PointCloudPipeline.Api.exe"
+            $apiStartInfo = New-Object System.Diagnostics.ProcessStartInfo
+            if (Test-Path -LiteralPath $publishedApiExecutable -PathType Leaf) {
+                $apiStartInfo.FileName = $publishedApiExecutable
+                $apiStartInfo.Arguments = "--contentRoot `"$(Split-Path -Parent $publishedApiExecutable)`" --urls http://127.0.0.1:5055"
+            } else {
+                $dotnetExe = Get-Command "dotnet" -ErrorAction SilentlyContinue
+                if (-not $dotnetExe) {
+                    throw "dotnet not found and no published Pipeline API executable is available."
+                }
+
+                $apiStartInfo.FileName = "dotnet"
+                $apiStartInfo.Arguments = "run --project `"$apiProject`" --no-launch-profile -- --contentRoot `"$apiProjectDirectory`" --urls http://127.0.0.1:5055"
+            }
+            $apiStartInfo.WorkingDirectory = $root
+            $apiStartInfo.CreateNoWindow = $true
+            $apiStartInfo.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+            $apiStartInfo.UseShellExecute = $false
+            $apiStartInfo.Environment["ApiJobs__PythonExecutable"] = if (Test-Path -LiteralPath $venvPythonPath -PathType Leaf) {
+                $venvPythonPath
+            } else {
+                "python"
+            }
+            $apiStartInfo.Environment["ApiJobs__ScriptsRootDirectory"] = $root
+            $apiProcess = [System.Diagnostics.Process]::Start($apiStartInfo)
+
+            # Wait for API to become available
+            $timeout = (Get-Date).AddSeconds(30)
+            $apiReady = $false
+            while ((Get-Date) -lt $timeout) {
+                if ($apiProcess.HasExited) {
+                    throw "Pipeline API exited with code $($apiProcess.ExitCode) before becoming ready."
+                }
+
+                try {
+                    $health = Invoke-RestMethod -Uri "http://127.0.0.1:5055/health/ready" -Method Get -TimeoutSec 2
+                    if ($health.status -ne "ready") {
+                        throw "Unexpected health status: $($health.status)"
+                    }
+                    Write-Host "Pipeline API is running on port 5055"
+                    $apiReady = $true
+                    break
+                } catch {
+                    Start-Sleep -Milliseconds 500
+                }
+            }
+
+            if (-not $apiReady) {
+                throw "Pipeline API did not become ready on port 5055 within 30 seconds."
             }
         }
     }
 }
 
-Write-Host "`nAll services ready:"
-Write-Host "  - Ollama: http://127.0.0.1:11434 (AI model service)"
-Write-Host "  - Sidecar: http://127.0.0.1:8765 (AI chat and planning bridge)"
-Write-Host "  - Pipeline API: http://localhost:5055 (Job processing API)"
+Write-Host "`nRequested services are ready:"
+if (-not $NoOllama) {
+    Write-Host "  - Ollama: http://127.0.0.1:11434 (AI model service)"
+}
+if (-not $NoSidecar) {
+    Write-Host "  - Sidecar: http://127.0.0.1:8765 (AI chat and planning bridge)"
+}
+if (-not $NoApi) {
+    Write-Host "  - Pipeline API: http://127.0.0.1:5055 (Job processing API)"
+}
 Write-Host "`nYou can now open Revit and launch ScanToBIM Studio."

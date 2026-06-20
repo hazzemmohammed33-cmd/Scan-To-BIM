@@ -23,16 +23,32 @@ Close Revit, then run:
 ```
 
 The script refuses to deploy while Revit is running because Revit keeps the
-loaded assembly locked until the process exits.
+loaded assembly locked until the process exits. It also publishes the Pipeline
+API into the deployed add-in's `Backend` folder and configures the packaged
+Studio to start that API automatically on `http://127.0.0.1:5055`.
 
 After deployment, reopen Revit 2024. The installed manifest points directly to:
 
 ```text
-ScanToBIM-Studio\src\ScanToBIMStudio\bin\Release\net48\ScanToBIMStudio.dll
+C:\ProgramData\Autodesk\Revit\Addins\2024\ScanToBIMStudio\ScanToBIMStudio.dll
 ```
 
-Cleaning or rebuilding `Debug` does not update that DLL. Use the deployment
-script, which performs a `Release` build and prints the deployed assembly hash.
+The deployed Pipeline API executable is:
+
+```text
+C:\ProgramData\Autodesk\Revit\Addins\2024\ScanToBIMStudio\Backend\PointCloudPipeline.Api.exe
+```
+
+Cleaning or rebuilding `Debug` does not update these files. Use the deployment
+script, which performs a `Release` build/API publish and prints the deployed
+assembly hash.
+
+For source-tree troubleshooting, the Pipeline API can be started without the
+AI services:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-studio-services.ps1 -NoOllama -NoSidecar
+```
 
 Manual installation:
 

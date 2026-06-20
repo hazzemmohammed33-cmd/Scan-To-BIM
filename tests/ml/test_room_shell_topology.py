@@ -610,6 +610,90 @@ def test_open_door_prefers_host_gap_and_requires_floor_contact():
     )
 
 
+def test_negative_space_door_gap_uses_exact_gap_and_preserves_provenance():
+    review = create_review_handoff()
+    review["candidates"] = [
+        item for item in review["candidates"] if item["id"] != "door_1"
+    ]
+    review["candidates"].append(
+        fixtures._candidate(
+            "door_gap_east_1",
+            "Door",
+            [4.9, 1.0, 0.2],
+            [5.0, 1.9, 2.2],
+            rule_status="review_opening_candidate",
+            evidence={
+                "review_subtype": "opening_review",
+                "opening_kind": "door",
+                "host_gap_bounds": {
+                    "min": [4.9, 1.0, 0.2],
+                    "max": [5.0, 1.9, 2.2],
+                },
+                "door_gap_status": "resolved",
+                "opening_provenance": "wall_gap_negative_space",
+            },
+        )
+    )
+    plan = create_action_plan()
+    plan["actions"] = [
+        item for item in plan["actions"] if "door_1" not in item["source_ids"]
+    ]
+    plan["actions"].append(
+        fixtures._action("door_gap_review", "review", "door_gap_east_1")
+    )
+
+    result = topology.build_normalized_plan(
+        plan,
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    opening = next(
+        item for item in result["actions"] if item["action"] == "create_wall_opening"
+    )
+    assert opening["parameters"]["host_key"] == "wall:east"
+    assert opening["parameters"]["provenance"] == "wall_gap_negative_space"
+    assert opening["parameters"]["approval"] == {
+        "required": True,
+        "state": "pending",
+    }
+    assert opening["parameters"]["opening"]["corner_points"][0] == pytest.approx(
+        [5.0, 1.0, 0.2]
+    )
+    assert opening["parameters"]["opening"]["corner_points"][1] == pytest.approx(
+        [5.0, 1.9, 2.2]
+    )
+
+
+def test_ambiguous_open_door_leaf_is_review_only_without_host_gap():
+    review = create_review_handoff()
+    door = next(item for item in review["candidates"] if item["id"] == "door_1")
+    door["evidence"]["door_gap_status"] = "ambiguous"
+    door["evidence"]["door_gap_reason"] = "swing_direction_ambiguous"
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    assert not any(
+        item["action"] == "create_wall_opening"
+        and "door_1" in item.get("source_ids", [])
+        for item in result["actions"]
+    )
+    assert any(
+        "ambiguous swing direction" in item["reason"]
+        for item in result["diagnostics"]
+    )
+
+
 def test_door_shrunk_below_sanity_threshold_by_clearance_is_review_only():
     review = create_review_handoff()
     door = next(item for item in review["candidates"] if item["id"] == "door_1")

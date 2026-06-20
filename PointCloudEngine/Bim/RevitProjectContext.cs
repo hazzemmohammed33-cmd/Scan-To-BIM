@@ -316,6 +316,23 @@ namespace PointCloudEngine.Bim
         public double OpeningHostM { get; init; } = 0.35;
         public double OpeningCornerClearanceM { get; init; } = 0.15;
         public double OpeningOverlapM { get; init; } = 0.05;
+        public bool DoorGapDetectionEnabled { get; init; } = true;
+        public double DoorGapGridM { get; init; } = 0.05;
+        public double DoorGapPlaneBandM { get; init; } = 0.12;
+        public int DoorGapMinPointsPerCell { get; init; } = 1;
+        public double DoorGapMinWidthM { get; init; } = 0.60;
+        public double DoorGapMaxWidthM { get; init; } = 1.40;
+        public double DoorGapMinHeightM { get; init; } = 1.80;
+        public double DoorGapMaxHeightM { get; init; } = 2.40;
+        public double DoorGapFloorBandM { get; init; } = 0.10;
+        public double DoorGapJambProbeM { get; init; } = 0.20;
+        public double DoorGapLintelProbeM { get; init; } = 0.20;
+        public double DoorGapMaxInteriorOccupancyRatio { get; init; } = 0.20;
+        public double DoorGapMinJambCoverageRatio { get; init; } = 0.45;
+        public double DoorGapMinLintelCoverageRatio { get; init; } = 0.50;
+        public double DoorGapLeafMatchM { get; init; } = 0.10;
+        public double DoorGapDirectionalMinScore { get; init; } = 0.55;
+        public double DoorGapDirectionalMinMargin { get; init; } = 0.08;
         public double ColumnGroupingDistanceM { get; init; } = 0.10;
         public double ColumnVerticalOverlapRatio { get; init; } = 0.60;
         public double WindowRoundingM { get; init; } = 0.05;
@@ -334,6 +351,46 @@ namespace PointCloudEngine.Bim
             ValidatePositive(OpeningHostM, nameof(OpeningHostM));
             ValidatePositive(OpeningCornerClearanceM, nameof(OpeningCornerClearanceM));
             ValidatePositive(OpeningOverlapM, nameof(OpeningOverlapM));
+            ValidatePositive(DoorGapGridM, nameof(DoorGapGridM));
+            ValidatePositive(DoorGapPlaneBandM, nameof(DoorGapPlaneBandM));
+            if (DoorGapMinPointsPerCell <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"Topology tolerance {nameof(DoorGapMinPointsPerCell)} must be positive.");
+            }
+            ValidatePositive(DoorGapMinWidthM, nameof(DoorGapMinWidthM));
+            ValidatePositive(DoorGapMaxWidthM, nameof(DoorGapMaxWidthM));
+            ValidatePositive(DoorGapMinHeightM, nameof(DoorGapMinHeightM));
+            ValidatePositive(DoorGapMaxHeightM, nameof(DoorGapMaxHeightM));
+            ValidatePositive(DoorGapFloorBandM, nameof(DoorGapFloorBandM));
+            ValidatePositive(DoorGapJambProbeM, nameof(DoorGapJambProbeM));
+            ValidatePositive(DoorGapLintelProbeM, nameof(DoorGapLintelProbeM));
+            ValidateRatio(
+                DoorGapMaxInteriorOccupancyRatio,
+                nameof(DoorGapMaxInteriorOccupancyRatio));
+            ValidateRatio(
+                DoorGapMinJambCoverageRatio,
+                nameof(DoorGapMinJambCoverageRatio));
+            ValidateRatio(
+                DoorGapMinLintelCoverageRatio,
+                nameof(DoorGapMinLintelCoverageRatio));
+            ValidatePositive(DoorGapLeafMatchM, nameof(DoorGapLeafMatchM));
+            ValidateRatio(
+                DoorGapDirectionalMinScore,
+                nameof(DoorGapDirectionalMinScore));
+            ValidateRatio(
+                DoorGapDirectionalMinMargin,
+                nameof(DoorGapDirectionalMinMargin));
+            if (DoorGapMaxWidthM < DoorGapMinWidthM)
+            {
+                throw new InvalidOperationException(
+                    $"Topology tolerance {nameof(DoorGapMaxWidthM)} must be >= {nameof(DoorGapMinWidthM)}.");
+            }
+            if (DoorGapMaxHeightM < DoorGapMinHeightM)
+            {
+                throw new InvalidOperationException(
+                    $"Topology tolerance {nameof(DoorGapMaxHeightM)} must be >= {nameof(DoorGapMinHeightM)}.");
+            }
             ValidatePositive(ColumnGroupingDistanceM, nameof(ColumnGroupingDistanceM));
             ValidateRatio(
                 ColumnVerticalOverlapRatio,

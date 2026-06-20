@@ -194,7 +194,13 @@ app.MapPost("/v1/jobs", [Authorize] async (
     string jobId = Guid.NewGuid().ToString("N");
     string workDirectory = Path.Combine(jobsRoot, jobId);
 
-    var config = request.ToPipelineConfig(normalizedInput, workDirectory);
+    string pythonExecutable = ApiJobPathResolver.ResolvePythonExecutable(
+        options.Value.PythonExecutable,
+        options.Value.ScriptsRootDirectory);
+    var config = request.ToPipelineConfig(
+        normalizedInput,
+        workDirectory,
+        pythonExecutable);
 
     var job = JobRecord.CreateQueued(
         id: jobId,
@@ -298,7 +304,13 @@ app.MapPost("/v1/jobs/upload", [Authorize] async (
         }
 
         request = CreateJobRequest.FromForm(form, uploadPath);
-        var config = request.ToPipelineConfig(uploadPath, outputDirectory);
+        string pythonExecutable = ApiJobPathResolver.ResolvePythonExecutable(
+            options.Value.PythonExecutable,
+            options.Value.ScriptsRootDirectory);
+        var config = request.ToPipelineConfig(
+            uploadPath,
+            outputDirectory,
+            pythonExecutable);
 
         string jobId = Guid.NewGuid().ToString("N");
         var job = JobRecord.CreateQueued(

@@ -111,6 +111,25 @@ public sealed class ApiCreateJobRequestTests
         Assert.Equal(0.82f, config.RandLa.MinimumMeanConfidence);
     }
 
+    [Fact]
+    public void ToPipelineConfig_UsesConfiguredPythonExecutableForPreflight()
+    {
+        using var workspace = TestWorkspace.WithRuntimeConfig(string.Empty);
+        string pythonExecutable = System.IO.Path.Combine(
+            workspace.Path,
+            ".venv",
+            "Scripts",
+            "python.exe");
+        var request = new CreateJobRequest();
+
+        PipelineConfig config = request.ToPipelineConfig(
+            workspace.RoomPath,
+            workspace.OutputPath,
+            pythonExecutable);
+
+        Assert.Equal(pythonExecutable, config.Preflight.PythonExecutable);
+    }
+
     private sealed class TestWorkspace : IDisposable
     {
         private readonly string _previousDirectory;

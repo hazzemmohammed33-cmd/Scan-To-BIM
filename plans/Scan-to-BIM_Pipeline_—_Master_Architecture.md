@@ -184,6 +184,11 @@ overwrites adjacent channels instead of producing point-major RGB order.
 `PipelineConfig.FromArgs` path used by CLI runs, so
 `config/pipeline_runtime.yaml` remains the runtime source of truth when a Studio
 field is omitted and explicit Studio values behave like CLI overrides. API
+job creation also resolves `ApiJobs:PythonExecutable` against
+`ApiJobs:ScriptsRootDirectory` and passes the resulting executable into the
+pipeline configuration. Python-backed stages such as scan-quality preflight
+therefore use the configured environment even when the API was launched by
+Revit and its inherited `PATH` does not contain Python. API
 artifact preparation resolves configured Revit handoff paths such as
 `config/project_context.json` relative to the repository/script root, not the
 `PointCloudPipeline.Api` process directory. API upload jobs also run the same
@@ -375,10 +380,32 @@ internal, too short, non-parallel, or too far from the edge cannot move the room
 shell. Missing boundary walls without wall or beam support and valid inferred
 door/window openings are per-item approval gated. Invalid,
 ambiguous, or overlapping observations remain visible in the topology review
-as read-only evidence and cannot become executable through approval. Door host selection uses the
-observation edge nearest the completed wall, not the displaced centroid of an
-open leaf. The stage never invents an opening when the compact handoff contains
-no Door or Window evidence.
+as read-only evidence and cannot become executable through approval. Before the
+compact handoff is written, door resolution samples the reduced cloud against
+each completed room-shell wall on a configurable occupancy grid. A gap is
+accepted only when its low-occupancy region is floor-connected, falls inside the
+configured door width and height ranges, and has measured support on both jambs
+and the lintel. The resolver then writes the measured `host_gap_bounds`, host
+side, confidence metrics, supporting segment IDs, and `opening_provenance` into
+the Door evidence. Door host selection and placement use this measured wall gap,
+not the displaced centroid of an open leaf. A parallel leaf may confirm the gap
+span; a perpendicular leaf may identify its hinge/swing side only when that
+direction wins by the configured confidence margin. Ambiguous swing direction
+remains review-only and cannot fall back to centroid placement.
+
+A strong wall gap without a Door semantic label is emitted as a synthetic,
+review-only `wall_gap_negative_space` Door candidate. It may become executable
+only through the normal per-item approval gate; the detector never silently
+draws it. The detector is geometry-only so missing RGB or unavailable learned
+inference does not suppress gap evidence, while the handoff records degraded
+learned-inference status explicitly. Weak gaps, corner-adjacent gaps, spans
+outside the configured door range, and gaps without both jamb and lintel support
+remain diagnostics rather than executable openings. Active defaults live under
+`revit.topology_tolerances` in `config/project_context.json`: a `0.05 m` grid,
+`0.12 m` wall-plane band, `0.60–1.40 m` width range, `1.80–2.40 m` height
+range, maximum interior occupancy ratio `0.20`, minimum jamb coverage `0.45`,
+minimum lintel coverage `0.50`, and directional score/margin thresholds of
+`0.55`/`0.08`.
 Related same-kind door/window fragments on the same completed host are grouped
 before sizing. Width is measured along the host direction; height and sill are
 measured vertically from the resolved floor. Door opening span prefers the host
@@ -565,16 +592,27 @@ detailed warning dump.
 The integrated Studio ribbon command opens one reusable modeless WPF window
 hosting the packaged React UI through WebView2. `StudioHostSettings.json`
 selects packaged versus developer UI origin, Pipeline API endpoint, Ollama
-sidecar endpoint, optional explicit service auto-start commands, service health
+sidecar endpoint, explicit service auto-start commands, service health
 timeouts, and jobs-root overrides; environment variables may override local
-developer endpoints without changing pipeline defaults. The packaged Revit
-Studio default Pipeline API endpoint is `http://localhost:5055`, matching the
-API launch profile used by local development notes. When the WPF host publishes
-service readiness, the web client must treat the published Pipeline API endpoint
-as the active upload/review endpoint instead of retaining a stale build-time
-default. The WPF host probes and may start only configured local services,
-publishes service readiness to the web UI, blocks navigation outside the
-approved origin, and stops only processes it owns on shutdown. The web UI
+developer endpoints without changing pipeline defaults. The source-tree Studio
+default Pipeline API endpoint remains `http://localhost:5055`. The Revit 2024
+deployment publishes `PointCloudPipeline.Api` beside the add-in under
+`ScanToBIMStudio/Backend`, rewrites the deployed endpoint to
+`http://127.0.0.1:5055`, and enables API auto-start with the repository root as
+the working/scripts directory. This keeps the packaged Studio processing path
+available without requiring an operator to run a separate backend command,
+while preserving access to the checked-in configuration, Python execution
+tools, and disposable `.tmp` jobs root. For source-tree operation,
+`scripts/start-studio-services.ps1 -NoOllama -NoSidecar` starts or reuses the
+Pipeline API independently; API readiness is not gated on Ollama discovery or
+the FastAPI packages used only by the AI sidecar. Pipeline stages that actually
+invoke Python still report their own runtime failures when Python is missing.
+When the WPF host publishes service
+readiness, the web client must treat the published Pipeline API endpoint as the
+active upload/review endpoint instead of retaining a stale build-time default.
+The WPF host probes and may start only configured local services, publishes
+service readiness to the web UI, blocks navigation outside the approved origin,
+and stops only processes it owns on shutdown. The web UI
 handles point-cloud upload/drop, progress, preview, review, AI-unavailable
 warning, fallback processing, and confirmation. It never
 receives direct Revit document-modification authority: Draw is a controlled

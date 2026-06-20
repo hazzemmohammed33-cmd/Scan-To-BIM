@@ -379,6 +379,117 @@ public sealed class BimExportStageTests
     }
 
     [Fact]
+    public void AiRevitReview_UsesWallGapInsteadOfOpenLeafCentroid()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit);
+            context.ReducedCloud = DoorGapPointCloud(
+                gapStart: 1.0f,
+                gapEnd: 1.9f,
+                gapTop: 2.2f);
+            context.SegmentFeatures = new[]
+            {
+                BoxFeature(1, 0, 0, 0, 5, 4, 0.2f),
+                BoxFeature(2, 0, 0, 3.0f, 5, 4, 3.2f),
+                BoxFeature(3, 4.1f, 0.98f, 0.2f, 5.0f, 1.05f, 2.3f),
+                BoxFeature(4, 4.9f, 0, 0.2f, 5.0f, 4.0f, 3.0f)
+            };
+            context.SegmentClassifications = new[]
+            {
+                Classification(1, SegmentLabel.Floor, 0.95f),
+                Classification(2, SegmentLabel.Ceiling, 0.95f),
+                Classification(3, SegmentLabel.Door, 0.92f),
+                Classification(4, SegmentLabel.Wall, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement door = Assert.Single(
+                document.RootElement.GetProperty("candidates").EnumerateArray(),
+                candidate => candidate.GetProperty("segment_id").GetString() ==
+                    "segment_000003");
+            JsonElement evidence = door.GetProperty("evidence");
+            JsonElement gap = evidence.GetProperty("host_gap_bounds");
+            Assert.Equal(
+                "door_leaf_matched_wall_gap",
+                evidence.GetProperty("opening_provenance").GetString());
+            Assert.Equal(1.0, gap.GetProperty("min")[1].GetDouble(), precision: 1);
+            Assert.Equal(1.9, gap.GetProperty("max")[1].GetDouble(), precision: 1);
+            Assert.True(
+                gap.GetProperty("max")[1].GetDouble() -
+                gap.GetProperty("min")[1].GetDouble() > 0.8);
+            Assert.True(
+                gap.GetProperty("max")[1].GetDouble() > 1.8,
+                "The opening must extend to the detected jamb, not remain centered on the thin open leaf.");
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AiRevitReview_EmitsReviewOnlyDoorForStrongWallGapWithoutDoorLabel()
+    {
+        string outputDirectory = CreateTempDirectory();
+        try
+        {
+            PipelineContext context = CreateContext(
+                outputDirectory,
+                ExportMode.Revit);
+            context.ReducedCloud = DoorGapPointCloud(
+                gapStart: 1.0f,
+                gapEnd: 1.9f,
+                gapTop: 2.2f);
+            context.SegmentFeatures = new[]
+            {
+                BoxFeature(1, 0, 0, 0, 5, 4, 0.2f),
+                BoxFeature(2, 0, 0, 3.0f, 5, 4, 3.2f),
+                BoxFeature(4, 4.9f, 0, 0.2f, 5.0f, 4.0f, 3.0f)
+            };
+            context.SegmentClassifications = new[]
+            {
+                Classification(1, SegmentLabel.Floor, 0.95f),
+                Classification(2, SegmentLabel.Ceiling, 0.95f),
+                Classification(4, SegmentLabel.Wall, 0.94f)
+            };
+
+            new BimExportStage().Execute(context);
+
+            using JsonDocument document = JsonDocument.Parse(
+                File.ReadAllText(context.AiRevitReviewPath!));
+            JsonElement syntheticDoor = Assert.Single(
+                document.RootElement.GetProperty("candidates").EnumerateArray(),
+                candidate =>
+                    candidate.GetProperty("category").GetString() == "Door" &&
+                    candidate.GetProperty("evidence")
+                        .GetProperty("fusion_outcome").GetString() ==
+                        "wall_gap_negative_space");
+            Assert.Equal(
+                "review_only",
+                syntheticDoor.GetProperty("evidence")
+                    .GetProperty("promotion_status").GetString());
+            Assert.Equal(
+                "wall_gap_negative_space",
+                syntheticDoor.GetProperty("evidence")
+                    .GetProperty("opening_provenance").GetString());
+            Assert.True(
+                document.RootElement.GetProperty("quality_status")
+                    .GetProperty("synthetic_door_gap_count").GetInt32() >= 1);
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void AiRevitReview_EmitsSyntheticWindowRectangleForVerticalCompletion()
     {
         string outputDirectory = CreateTempDirectory();
@@ -635,6 +746,57 @@ public sealed class BimExportStageTests
             Planarity = 0.9f,
             Verticality = 0.9f
         };
+
+    private static SegmentFeatures BoxFeature(
+        int index,
+        float minX,
+        float minY,
+        float minZ,
+        float maxX,
+        float maxY,
+        float maxZ) =>
+        new()
+        {
+            SegmentIndex = index,
+            PointCount = 100,
+            MinX = minX,
+            MinY = minY,
+            MinZ = minZ,
+            MaxX = maxX,
+            MaxY = maxY,
+            MaxZ = maxZ,
+            SizeX = maxX - minX,
+            SizeY = maxY - minY,
+            SizeZ = maxZ - minZ,
+            CentroidX = (minX + maxX) * 0.5f,
+            CentroidY = (minY + maxY) * 0.5f,
+            CentroidZ = (minZ + maxZ) * 0.5f,
+            AreaM2 = Math.Max(maxX - minX, maxY - minY) * (maxZ - minZ),
+            Planarity = 0.9f,
+            Verticality = 0.9f
+        };
+
+    private static PointCloud DoorGapPointCloud(
+        float gapStart,
+        float gapEnd,
+        float gapTop)
+    {
+        var points = new List<Point3D>();
+        const float cell = 0.05f;
+        for (float y = cell * 0.5f; y < 4.0f; y += cell)
+        {
+            for (float z = 0.2f + cell * 0.5f; z < 3.0f; z += cell)
+            {
+                bool insideDoor =
+                    y >= gapStart && y < gapEnd && z < gapTop;
+                if (!insideDoor)
+                {
+                    points.Add(new Point3D(5.0f, y, z));
+                }
+            }
+        }
+        return new PointCloud(points);
+    }
 
     private static SegmentClassification Classification(int index, SegmentLabel label, float confidence) =>
         new()

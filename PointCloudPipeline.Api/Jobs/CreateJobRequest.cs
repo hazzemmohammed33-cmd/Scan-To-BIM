@@ -158,7 +158,10 @@ namespace PointCloudPipeline.Api.Jobs
                 UserDirectivePreferredPlanningModel);
         }
 
-        public PipelineConfig ToPipelineConfig(string normalizedInputPath, string outputDirectory)
+        public PipelineConfig ToPipelineConfig(
+            string normalizedInputPath,
+            string outputDirectory,
+            string? pythonExecutable = null)
         {
             var args = new List<string>
             {
@@ -191,6 +194,12 @@ namespace PointCloudPipeline.Api.Jobs
                 "--run-segment-classification",
                 RunSegmentClassification.ToString(CultureInfo.InvariantCulture).ToLowerInvariant()
             };
+
+            if (!string.IsNullOrWhiteSpace(pythonExecutable))
+            {
+                args.Add("--python-exe");
+                args.Add(pythonExecutable);
+            }
 
             if (!string.IsNullOrWhiteSpace(InputFormat))
             {

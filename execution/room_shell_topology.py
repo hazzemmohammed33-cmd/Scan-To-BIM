@@ -577,6 +577,15 @@ def _build_openings(
         if opening_kind not in {"door", "window"}:
             continue
         try:
+            if (
+                opening_kind == "door"
+                and isinstance(evidence, dict)
+                and evidence.get("door_gap_status") == "ambiguous"
+            ):
+                raise TopologyValidationError(
+                    "Open door leaf has ambiguous swing direction; adjust the "
+                    "opening in topology review."
+                )
             bounds = _candidate_bounds(candidate)
             evidence_bounds = _opening_evidence_bounds(
                 candidate,
@@ -615,6 +624,11 @@ def _build_openings(
                 "kind": opening_kind,
                 "host_key": host_key,
                 "bounds": evidence_bounds,
+                "provenance": (
+                    evidence.get("opening_provenance")
+                    if isinstance(evidence, dict)
+                    else None
+                ),
             }
         )
 
@@ -629,6 +643,14 @@ def _build_openings(
         )
         opening_kind = group[0]["kind"]
         host_key = group[0]["host_key"]
+        opening_provenance = next(
+            (
+                str(item["provenance"])
+                for item in group
+                if item.get("provenance")
+            ),
+            "projected_open_leaf" if opening_kind == "door" else "window_occlusion",
+        )
         line = wall_hosts[host_key]["parameters"]["geometry_for_revit"]["centerline"]
         grouped_bounds = _bounds_envelope(item["bounds"] for item in group)
         sources = list(
@@ -690,7 +712,10 @@ def _build_openings(
                 "source_ids": sources,
                 "confidence": float(candidate.get("confidence", 0.0)),
                 "reason": (
-                    "Open door observation projected to a completed host wall."
+                    "Door opening resolved from wall-gap evidence."
+                    if opening_kind == "door"
+                    and opening_provenance != "projected_open_leaf"
+                    else "Open door observation projected to a completed host wall."
                     if opening_kind == "door"
                     else "Window observation projected to a completed host wall."
                 ),
@@ -699,11 +724,7 @@ def _build_openings(
                     "category": f"{opening_kind.title()}Opening",
                     "rule_status": "inferred_opening_candidate",
                     "host_key": host_key,
-                    "provenance": (
-                        "projected_open_leaf"
-                        if opening_kind == "door"
-                        else "window_occlusion"
-                    ),
+                    "provenance": opening_provenance,
                     "approval": {"required": True, "state": "pending"},
                     "opening": opening,
                     "fallback": {
@@ -1958,6 +1979,12 @@ def _opening_review_item(
     opening_kind: str,
     reason: str,
 ) -> dict[str, Any]:
+    evidence = candidate.get("evidence", {})
+    opening_provenance = (
+        evidence.get("opening_provenance")
+        if isinstance(evidence, dict)
+        else None
+    )
     return {
         "action_id": f"review_opening_{_safe_id(candidate)}",
         "item_kind": "opening",
@@ -1965,7 +1992,7 @@ def _opening_review_item(
         "source_ids": _candidate_sources(candidate),
         "confidence": float(candidate.get("confidence", 0.0)),
         "provenance": (
-            "projected_open_leaf"
+            opening_provenance or "projected_open_leaf"
             if opening_kind == "door"
             else "window_occlusion"
         ),

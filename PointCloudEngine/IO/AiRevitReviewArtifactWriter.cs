@@ -39,6 +39,12 @@ namespace PointCloudEngine.IO
 
             RevitLevelContext defaultLevel = projectContext.ResolveDefaultLevel();
             var featureBySegment = features.ToDictionary(feature => feature.SegmentIndex);
+            DoorOpeningEvidenceResolution doorOpeningEvidence =
+                DoorOpeningEvidenceResolver.Resolve(
+                    context,
+                    features,
+                    classifications,
+                    projectContext.TopologyTolerances);
             var skipped = new List<AiSkippedSegment>();
             object[] segmentCandidates = classifications
                 .OrderBy(classification => classification.SegmentIndex)
@@ -48,7 +54,8 @@ namespace PointCloudEngine.IO
                     context.Config.BimExport.FinalExportMinConfidence,
                     projectContext,
                     defaultLevel,
-                    skipped))
+                    skipped,
+                    doorOpeningEvidence.SegmentResolutions))
                 .Where(candidate => candidate != null)
                 .Select(candidate => candidate!)
                 .ToArray();
@@ -59,8 +66,15 @@ namespace PointCloudEngine.IO
                     defaultLevel,
                     context.Config.BimExport.FinalExportMinConfidence)
                 .ToArray();
+            object[] inferredDoorCandidates = BuildDoorGapCandidates(
+                    doorOpeningEvidence.SyntheticGaps,
+                    projectContext,
+                    defaultLevel,
+                    context.Config.BimExport.FinalExportMinConfidence)
+                .ToArray();
             object[] candidates = segmentCandidates
                 .Concat(rectangleCandidates)
+                .Concat(inferredDoorCandidates)
                 .ToArray();
 
             var skippedReasonCounts = skipped
@@ -114,6 +128,15 @@ namespace PointCloudEngine.IO
                     topology_tolerances = projectContext.TopologyTolerances
                 },
                 coordinate_status = CoordinateStatus(context, projectContext),
+                quality_status = new
+                {
+                    learned_inference_degraded = context.LearnedInferenceDegraded,
+                    learned_inference_degraded_reason = context.LearnedInferenceDegradedReason,
+                    door_gap_detection_status = doorOpeningEvidence.Status,
+                    door_gap_detection_reason = doorOpeningEvidence.Reason,
+                    synthetic_door_gap_count = inferredDoorCandidates.Length,
+                    warnings = OpeningQualityWarnings(context, doorOpeningEvidence)
+                },
                 allowed_actions = AllowedActions,
                 action_plan_contract = new
                 {
@@ -395,7 +418,8 @@ namespace PointCloudEngine.IO
             float finalExportMinConfidence,
             RevitProjectContext projectContext,
             RevitLevelContext defaultLevel,
-            List<AiSkippedSegment> skipped)
+            List<AiSkippedSegment> skipped,
+            IReadOnlyDictionary<int, DoorSegmentGapResolution> doorSegmentResolutions)
         {
             if (!featureBySegment.TryGetValue(classification.SegmentIndex, out SegmentFeatures? feature))
             {
@@ -424,6 +448,10 @@ namespace PointCloudEngine.IO
                 : rule.DefaultRevitType;
             string segmentId = SegmentId(classification.SegmentIndex);
             string candidateId = $"revit_{segmentId}";
+            doorSegmentResolutions.TryGetValue(
+                classification.SegmentIndex,
+                out DoorSegmentGapResolution? doorResolution);
+            DoorGapEvidence? doorGap = doorResolution?.Gap;
             var warnings = new List<string>();
             if (!string.IsNullOrWhiteSpace(mappingWarning))
             {
@@ -464,6 +492,31 @@ namespace PointCloudEngine.IO
                         min = new[] { geometry.MinX, geometry.MinY, geometry.MinZ },
                         max = new[] { geometry.MaxX, geometry.MaxY, geometry.MaxZ }
                     },
+                    host_gap_bounds = doorGap == null
+                        ? null
+                        : new
+                        {
+                            min = doorGap.Minimum,
+                            max = doorGap.Maximum
+                        },
+                    door_gap_status = category == "Door"
+                        ? doorResolution?.Status ?? "unavailable"
+                        : null,
+                    door_gap_reason = category == "Door"
+                        ? doorResolution?.Reason
+                        : null,
+                    opening_provenance = doorGap?.Method,
+                    opening_host_side = doorGap?.HostSide,
+                    opening_gap_confidence = doorGap?.Confidence,
+                    opening_gap_metrics = doorGap == null
+                        ? null
+                        : new
+                        {
+                            interior_occupancy_ratio = doorGap.InteriorOccupancyRatio,
+                            left_jamb_coverage_ratio = doorGap.LeftJambCoverageRatio,
+                            right_jamb_coverage_ratio = doorGap.RightJambCoverageRatio,
+                            lintel_coverage_ratio = doorGap.LintelCoverageRatio
+                        },
                     review_subtype = category is "Door" or "Window"
                         ? "opening_review"
                         : null,
@@ -501,6 +554,154 @@ namespace PointCloudEngine.IO
                     merge_wall_fragments_allowed = projectContext.AiPolicy.AllowMergeWallFragments
                 }
             };
+        }
+
+        private static IEnumerable<object> BuildDoorGapCandidates(
+            IReadOnlyList<DoorGapEvidence> gaps,
+            RevitProjectContext projectContext,
+            RevitLevelContext defaultLevel,
+            float finalExportMinConfidence)
+        {
+            projectContext.CategoryRules.TryGetValue(
+                "Door",
+                out RevitCategoryRule? rule);
+            rule ??= new RevitCategoryRule { Create = false };
+            int index = 0;
+            foreach (DoorGapEvidence gap in gaps
+                         .OrderBy(item => item.HostSide, StringComparer.Ordinal)
+                         .ThenBy(item => item.AxisStart))
+            {
+                index++;
+                var geometry = new AiBoxGeometry(
+                    gap.Minimum[0],
+                    gap.Minimum[1],
+                    gap.Minimum[2],
+                    gap.Maximum[0],
+                    gap.Maximum[1],
+                    gap.Maximum[2]);
+                float confidence = Math.Min(
+                    0.84f,
+                    Math.Max(0.55f, gap.Confidence));
+                string syntheticSourceId =
+                    $"door_gap_{gap.HostSide}_{index:D2}";
+                string candidateId = $"revit_{syntheticSourceId}";
+                string targetType = string.IsNullOrWhiteSpace(rule.DefaultRevitType)
+                    ? "Generic Door"
+                    : rule.DefaultRevitType;
+                string[] supportingSourceIds = gap.SourceSegmentIndexes
+                    .Select(SegmentId)
+                    .ToArray();
+                yield return new
+                {
+                    id = candidateId,
+                    source_ids = new[] { syntheticSourceId },
+                    segment_id = syntheticSourceId,
+                    category = "Door",
+                    rule_status = DetermineRuleStatus(
+                        "Door",
+                        geometry,
+                        rule,
+                        confidence,
+                        finalExportMinConfidence),
+                    confidence,
+                    revit = new
+                    {
+                        target_category = "Doors",
+                        target_type = targetType,
+                        level = defaultLevel.Name,
+                        base_offset_m = geometry.MinZ - defaultLevel.ElevationM,
+                        ask_before_drawing = true
+                    },
+                    geometry_for_revit = BuildGeometry("Door", geometry, rule),
+                    evidence = new
+                    {
+                        bounds = new
+                        {
+                            min = gap.Minimum,
+                            max = gap.Maximum
+                        },
+                        source_bounds = new
+                        {
+                            min = gap.Minimum,
+                            max = gap.Maximum
+                        },
+                        host_gap_bounds = new
+                        {
+                            min = gap.Minimum,
+                            max = gap.Maximum
+                        },
+                        door_gap_status = "resolved",
+                        door_gap_reason = (string?)null,
+                        opening_provenance = gap.Method,
+                        opening_host_side = gap.HostSide,
+                        opening_gap_confidence = gap.Confidence,
+                        opening_gap_metrics = new
+                        {
+                            interior_occupancy_ratio = gap.InteriorOccupancyRatio,
+                            left_jamb_coverage_ratio = gap.LeftJambCoverageRatio,
+                            right_jamb_coverage_ratio = gap.RightJambCoverageRatio,
+                            lintel_coverage_ratio = gap.LintelCoverageRatio
+                        },
+                        supporting_source_ids = supportingSourceIds,
+                        review_subtype = "opening_review",
+                        opening_kind = "door",
+                        dimensions_m = new
+                        {
+                            x = geometry.SizeX,
+                            y = geometry.SizeY,
+                            z = geometry.SizeZ
+                        },
+                        area_m2 = Math.Max(geometry.SizeX, geometry.SizeY) * geometry.SizeZ,
+                        point_count = 0,
+                        label = SegmentLabel.Door,
+                        source = "geometry_gap",
+                        decision_tier = "synthetic_review_candidate",
+                        fusion_outcome = "wall_gap_negative_space",
+                        promotion_status = "review_only",
+                        learned_evidence_status = "not_required",
+                        learned_coverage_ratio = (float?)null,
+                        learned_winning_vote_ratio = (float?)null,
+                        learned_mean_confidence = (float?)null,
+                        geometry_plausibility_status = "plausible_wall_gap_door",
+                        fallback_reason = (string?)null,
+                        evidence_summary =
+                            $"synthetic door opening from wall negative space; " +
+                            $"host_side={gap.HostSide}; supporting_source_ids={string.Join(",", supportingSourceIds)}",
+                        method_ids = new[] { "layout.opening_gap_candidates" },
+                        warnings = new[] { "synthetic_door_gap_requires_review" }
+                    },
+                    inference = new
+                    {
+                        has_inferred_geometry = true,
+                        inferred_spans = new[]
+                        {
+                            new
+                            {
+                                kind = "wall_gap_negative_space",
+                                supporting_source_ids = supportingSourceIds
+                            }
+                        },
+                        inferred_geometry_allowed = projectContext.AiPolicy.AllowInferredGeometry,
+                        merge_wall_fragments_allowed = projectContext.AiPolicy.AllowMergeWallFragments
+                    }
+                };
+            }
+        }
+
+        private static string[] OpeningQualityWarnings(
+            PipelineContext context,
+            DoorOpeningEvidenceResolution resolution)
+        {
+            var warnings = new List<string>();
+            if (context.LearnedInferenceDegraded)
+            {
+                warnings.Add("learned_inference_degraded_opening_recall_may_be_reduced");
+            }
+            if (!string.Equals(resolution.Status, "available", StringComparison.Ordinal))
+            {
+                warnings.Add("door_gap_detection_unavailable_leaf_centroid_fallback_is_review_only_when_ambiguous");
+            }
+            return warnings.ToArray();
         }
 
         private static string DetermineRuleStatus(
