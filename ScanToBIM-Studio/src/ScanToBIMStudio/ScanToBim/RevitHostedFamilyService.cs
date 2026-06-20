@@ -66,7 +66,7 @@ namespace ScanToBIMStudio.ScanToBim
             XYZ location = new XYZ(
                 (first.X + second.X) / 2.0,
                 (first.Y + second.Y) / 2.0,
-                first.Z);
+                level.Elevation);
             FamilyInstance instance = document.Create.NewFamilyInstance(
                 location,
                 symbol,
