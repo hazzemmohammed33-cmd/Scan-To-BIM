@@ -646,6 +646,68 @@ public sealed class SegmentClassificationStageFusionTests
     }
 
     [Fact]
+    public void BuildFinalClassifications_RecoversAdjacentColumnFragmentsFromWallAndReview()
+    {
+        SegmentFeatures anchor = ColumnFeature(0);
+        SegmentFeatures wallFragment = ColumnFragmentFeature(1, xOffset: 0.30f);
+        SegmentFeatures reviewFragment = ColumnFragmentFeature(2, xOffset: 0.58f);
+        var context = Context(anchor, wallFragment, reviewFragment);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(anchor, SegmentLabel.Column),
+            Classification(wallFragment, SegmentLabel.Wall),
+            Classification(reviewFragment, SegmentLabel.ReviewRequired));
+        RandLaSegmentVote[] votes =
+        {
+            UnavailableVote(0),
+            UnavailableVote(1),
+            UnavailableVote(2)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(),
+            votes);
+
+        Assert.All(results, result => Assert.Equal(SegmentLabel.Column, result.Label));
+        Assert.Contains(
+            results,
+            result => result.SegmentIndex == 1 &&
+                      result.FusionOutcome == "column_fragment_recovery_from_adjacent_vertical_segments");
+        Assert.Contains(
+            results,
+            result => result.SegmentIndex == 2 &&
+                      result.EvidenceSummary!.Contains("member_ids=0,1,2"));
+    }
+
+    [Fact]
+    public void BuildFinalClassifications_DoesNotRecoverOpeningReviewAsColumnFragment()
+    {
+        SegmentFeatures anchor = ColumnFeature(0);
+        SegmentFeatures openingJamb = ColumnFragmentFeature(1, xOffset: 0.30f);
+        var context = Context(anchor, openingJamb);
+        Dictionary<int, SegmentClassification> tierB = TierBClassifications(
+            Classification(anchor, SegmentLabel.Column),
+            OpeningReviewClassification(openingJamb));
+        RandLaSegmentVote[] votes =
+        {
+            AcceptedVote(0, SegmentLabel.Column, rawClassId: 4, rawClassName: "column"),
+            UnavailableVote(1)
+        };
+
+        IReadOnlyList<SegmentClassification> results = BuildFinal(
+            context,
+            tierB,
+            new TierBThresholds(),
+            Prediction(),
+            votes);
+
+        Assert.Equal(SegmentLabel.Column, results.Single(result => result.SegmentIndex == 0).Label);
+        Assert.Equal(SegmentLabel.ReviewRequired, results.Single(result => result.SegmentIndex == 1).Label);
+    }
+
+    [Fact]
     public void BuildFinalClassifications_RandLaClutterDoesNotOverrideGeometryWall()
     {
         SegmentFeatures feature = WallFeature(0);
@@ -1653,6 +1715,29 @@ public sealed class SegmentClassificationStageFusionTests
         SizeX = 0.35f,
         SizeY = 0.40f,
         SizeZ = 2.7f
+    };
+
+    private static SegmentFeatures ColumnFragmentFeature(int segmentIndex, float xOffset) => new()
+    {
+        SegmentIndex = segmentIndex,
+        PointCount = 95,
+        Planarity = 0.62f,
+        Linearity = 0.64f,
+        Verticality = 0.80f,
+        NormalZ = 0.0f,
+        AreaM2 = 0.70f,
+        MinX = xOffset,
+        MaxX = xOffset + 0.32f,
+        MinY = 0.02f,
+        MaxY = 0.42f,
+        MinZ = 0.0f,
+        MaxZ = 2.65f,
+        SizeX = 0.32f,
+        SizeY = 0.40f,
+        SizeZ = 2.65f,
+        CentroidX = xOffset + 0.16f,
+        CentroidY = 0.22f,
+        CentroidZ = 1.32f
     };
 
     private static SegmentFeatures FloorFeature(int segmentIndex) => new()

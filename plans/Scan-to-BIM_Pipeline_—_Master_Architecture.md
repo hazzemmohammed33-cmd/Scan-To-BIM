@@ -441,22 +441,23 @@ normalized plan, rounded by `window_sill_rounding_m: 0.05`, with
 available. The continuity queue applies the same idea again across all queued
 rooms, so windows such as `1.45 m`, `1.50 m`, and `1.55 m` resolve to a shared
 `1.50 m` sill in the final continuity-resolved draw plan. The upper head follows
-the observed point-cloud window head after that sill shift. This preserves
-tall/transom window evidence instead of collapsing it to a fixed low target. Only
-when the observed head would intersect the resolved ceiling does topology apply a
-minimal guard (`window_head_clearance_m: 0.02`, also bounded by
-`vertical_bound_m`) and round the resulting target downward. The normalized
-opening carries the original estimated sill/height for audit plus
+the observed point-cloud window head after that sill shift, with no artificial
+ceiling clearance injected by topology. This preserves tall/transom window
+evidence instead of collapsing it to a fixed low target or creating a visible
+gap that was not present in the scan. The normalized opening carries the
+original estimated sill/height for audit plus
 `maximum_allowed_height_m`, `head_clearance_m`, `sill_alignment_status`, and
 `height_constraint_status`; the hosted window `family_match` carries the same
 scan-preserved height ceiling so Revit cannot reuse an over-height type.
 Existing window types use a strict `0.05 m` dimension tolerance; if no loaded
 type matches, a writable source type is duplicated to the normalized target
-instead of accepting a window that touches or exceeds the ceiling. For doors, the hosted-family target
-width adds a configurable total frame allowance of `0.075 m` after opening
-rounding, so the family's clear opening aligns with the scan while its frame
-extends beyond that span. The measured opening geometry and raw fallback remain
-unchanged. Revit family matching first reuses a
+instead of accepting a mismatched window type. For doors, the hosted-family target
+width is the rounded measured opening span itself; no frame allowance is added
+to the Revit family target width, so the placed door does not grow wider than
+the scan evidence. The legacy `door_frame_width_allowance_m` tolerance remains
+readable for compatibility but is not applied to hosted-door sizing. The
+measured opening geometry and raw fallback remain unchanged. Revit family
+matching first reuses a
 matching `ScanToBIM_*` generated type, then accepts the nearest compatible
 loaded type, and otherwise duplicates the nearest resizable type, writes the
 rounded dimensions, regenerates, and verifies the result within `5 mm`.
@@ -505,7 +506,12 @@ to `0.05 m`; the Revit layer applies the same generated-type reuse,
 duplicate/resize, regenerate, and verify lifecycle before placing native column
 or structural-framing `FamilyInstance` elements. Columns prefer the
 architectural `M_Rectangular Column` family in `OST_Columns`; structural-column
-families are fallback content. Beam vertical geometry follows a deterministic
+families are fallback content. Column base elevation follows the observed scan
+base unless the active `project_context` explicitly provides a finish-floor
+thickness, in which case the column base drops below the floor finish by that
+configured thickness. Beam-supported missing shell sides anchor to the beam's
+room-face coordinate rather than inventing an offset from a non-existent wall.
+Beam vertical geometry follows a deterministic
 soffit-to-ceiling rule: the lowest observed beam elevation is the soffit, the
 dominant ceiling elevation is the section top, and the physical section center
 is halfway between them. Revit structural-framing families use an offset
@@ -889,6 +895,15 @@ final extents remain the existing geometric segment boundaries instead of raw
 RandLA point bleed. Accepted RandLA `Clutter` votes do not get priority override
 authority. Geometry-only `Beam` or `Column` labels are routed to `ReviewRequired`
 unless RandLA evidence supports the same structural label, preventing inaccurate
+single-segment structural claims. A post-fusion column-fragment recovery pass may
+promote adjacent compact vertical fragments back to `Column` when they form a
+small shared footprint and either include a `Column` anchor or all members have
+strong linear vertical evidence. The pass accepts mixed `Column`/`Wall`/
+`ReviewRequired` fragments such as split column faces, but excludes door/window
+opening-review candidates so jambs and window edges do not become structural
+columns. Recovered records carry
+`fusion_outcome = column_fragment_recovery_from_adjacent_vertical_segments` and
+`method_id = classify.column_fragment_recovery`.
 rule-only structural detections from becoming final output. RandLA wall evidence
 also rejects geometry-only door or window false positives for the same segment;
 those outcomes are recorded as `learned_door_rejects_geometry_door` and

@@ -2776,7 +2776,11 @@ def _apply_opening_sill(action: dict[str, Any], target_sill_m: float) -> None:
         and _valid_point(corners[1])
     ):
         corners[0][2] = float(corners[0][2]) + delta
-        corners[1][2] = float(corners[1][2]) + delta
+        height = _floor_to_step(float(corners[1][2]) - float(corners[0][2]), 0.05)
+        if height >= 0.35:
+            opening["height_m"] = height
+            opening["rounded_height_m"] = height
+            opening["maximum_allowed_height_m"] = height
 
 
 def _apply_family_sill_estimate(action: dict[str, Any], sill_m: float) -> None:

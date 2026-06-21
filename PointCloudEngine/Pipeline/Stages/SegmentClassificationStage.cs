@@ -815,14 +815,262 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.SegmentFeatures,
                 results,
                 thresholds);
+            IReadOnlyList<SegmentClassification> columnRecovered =
+                RecoverColumnFragments(
+                    context.SegmentFeatures,
+                    tierBBySegment,
+                    bridgeCompleted);
 
             return ApplyWindowVerticalRectangleCompletion(
                 context.SegmentFeatures,
                 tierBBySegment,
                 thresholds,
                 randLaWindowEvidenceAnchors,
-                bridgeCompleted,
+                columnRecovered,
                 results);
+        }
+
+        private static IReadOnlyList<SegmentClassification> RecoverColumnFragments(
+            IReadOnlyList<SegmentFeatures> features,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment,
+            IReadOnlyList<SegmentClassification> classifications)
+        {
+            Dictionary<int, SegmentClassification> resultByIndex =
+                classifications.ToDictionary(item => item.SegmentIndex);
+            HashSet<int> recovered = new();
+            List<SegmentFeatures> eligible = features
+                .Where(feature =>
+                    resultByIndex.TryGetValue(feature.SegmentIndex, out SegmentClassification? current) &&
+                    tierBBySegment.TryGetValue(feature.SegmentIndex, out SegmentClassification? tierB) &&
+                    IsColumnFragmentRecoveryCandidate(feature, current, tierB))
+                .OrderBy(feature => feature.SegmentIndex)
+                .ToList();
+
+            foreach (SegmentFeatures seed in eligible)
+            {
+                if (recovered.Contains(seed.SegmentIndex))
+                {
+                    continue;
+                }
+
+                var group = new List<SegmentFeatures> { seed };
+                var pending = new Queue<SegmentFeatures>();
+                pending.Enqueue(seed);
+                recovered.Add(seed.SegmentIndex);
+
+                while (pending.Count > 0)
+                {
+                    SegmentFeatures current = pending.Dequeue();
+                    foreach (SegmentFeatures candidate in eligible)
+                    {
+                        if (recovered.Contains(candidate.SegmentIndex) ||
+                            !ColumnFragmentsAreAdjacent(current, candidate))
+                        {
+                            continue;
+                        }
+
+                        group.Add(candidate);
+                        pending.Enqueue(candidate);
+                        recovered.Add(candidate.SegmentIndex);
+                    }
+                }
+
+                if (!ShouldPromoteColumnFragmentGroup(group, resultByIndex, tierBBySegment))
+                {
+                    foreach (SegmentFeatures feature in group)
+                    {
+                        recovered.Remove(feature.SegmentIndex);
+                    }
+                    continue;
+                }
+
+                foreach (SegmentFeatures feature in group)
+                {
+                    SegmentClassification original = resultByIndex[feature.SegmentIndex];
+                    SegmentClassification tierB = tierBBySegment[feature.SegmentIndex];
+                    resultByIndex[feature.SegmentIndex] =
+                        BuildColumnFragmentRecoveryClassification(
+                            feature,
+                            original,
+                            tierB,
+                            group);
+                }
+            }
+
+            return classifications
+                .Select(classification => resultByIndex[classification.SegmentIndex])
+                .ToArray();
+        }
+
+        private static bool IsColumnFragmentRecoveryCandidate(
+            SegmentFeatures feature,
+            SegmentClassification current,
+            SegmentClassification tierB)
+        {
+            if (current.Label is SegmentLabel.Door or
+                SegmentLabel.Window or
+                SegmentLabel.Beam or
+                SegmentLabel.Floor or
+                SegmentLabel.Ceiling or
+                SegmentLabel.Clutter)
+            {
+                return false;
+            }
+
+            if (string.Equals(
+                current.ContextEvidence?.ReviewSubtype,
+                "opening_review",
+                StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(
+                tierB.ContextEvidence?.ReviewSubtype,
+                "opening_review",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (!IsColumnRecoverySourceLabel(current.Label) &&
+                !IsColumnRecoverySourceLabel(tierB.Label))
+            {
+                return false;
+            }
+
+            float height = Math.Max(feature.SizeZ, feature.MaxZ - feature.MinZ);
+            float horizontalA = Math.Max(0f, feature.SizeX);
+            float horizontalB = Math.Max(0f, feature.SizeY);
+            float maxHorizontal = Math.Max(horizontalA, horizontalB);
+            float minHorizontal = Math.Min(horizontalA, horizontalB);
+            bool verticalEnough =
+                feature.Verticality >= 0.55f ||
+                Math.Abs(feature.NormalZ) <= 0.35f ||
+                height >= Math.Max(1.20f, maxHorizontal * 2.5f);
+            bool elongatedOrColumnSeed =
+                feature.Linearity >= 0.45f ||
+                current.Label == SegmentLabel.Column ||
+                tierB.Label == SegmentLabel.Column;
+
+            return height >= 0.75f &&
+                   verticalEnough &&
+                   elongatedOrColumnSeed &&
+                   minHorizontal <= 0.65f &&
+                   maxHorizontal <= 1.10f &&
+                   height >= Math.Max(1.0f, maxHorizontal * 1.5f);
+        }
+
+        private static bool IsColumnRecoverySourceLabel(SegmentLabel label) =>
+            label is SegmentLabel.Column or
+                SegmentLabel.ReviewRequired or
+                SegmentLabel.Wall or
+                SegmentLabel.WallCandidate or
+                SegmentLabel.FinishSurface or
+                SegmentLabel.FinishSurfaceCandidate;
+
+        private static bool ColumnFragmentsAreAdjacent(SegmentFeatures first, SegmentFeatures second)
+        {
+            float xyGap = MathF.Sqrt(
+                MathF.Pow(AxisGap(first.MinX, first.MaxX, second.MinX, second.MaxX), 2f) +
+                MathF.Pow(AxisGap(first.MinY, first.MaxY, second.MinY, second.MaxY), 2f));
+            float zGap = AxisGap(first.MinZ, first.MaxZ, second.MinZ, second.MaxZ);
+            bool verticalRelationship =
+                VerticalOverlapRatio(first, second) >= 0.15f ||
+                zGap <= 0.25f;
+
+            return xyGap <= 0.25f &&
+                   verticalRelationship &&
+                   BoundingBoxDistance(first, second) <= 0.45f;
+        }
+
+        private static bool ShouldPromoteColumnFragmentGroup(
+            IReadOnlyList<SegmentFeatures> group,
+            IReadOnlyDictionary<int, SegmentClassification> currentBySegment,
+            IReadOnlyDictionary<int, SegmentClassification> tierBBySegment)
+        {
+            if (group.Count < 2)
+            {
+                return false;
+            }
+
+            bool hasColumnAnchor = group.Any(feature =>
+                currentBySegment[feature.SegmentIndex].Label == SegmentLabel.Column ||
+                tierBBySegment[feature.SegmentIndex].Label == SegmentLabel.Column);
+            bool hasReviewOrWallMember = group.Any(feature =>
+                currentBySegment[feature.SegmentIndex].Label is SegmentLabel.ReviewRequired or
+                    SegmentLabel.Wall or
+                    SegmentLabel.WallCandidate or
+                    SegmentLabel.FinishSurface or
+                    SegmentLabel.FinishSurfaceCandidate ||
+                tierBBySegment[feature.SegmentIndex].Label is SegmentLabel.ReviewRequired or
+                    SegmentLabel.Wall or
+                    SegmentLabel.WallCandidate or
+                    SegmentLabel.FinishSurface or
+                    SegmentLabel.FinishSurfaceCandidate);
+            bool allHighLinearity = group.All(feature => feature.Linearity >= 0.55f);
+            float minX = group.Min(feature => feature.MinX);
+            float maxX = group.Max(feature => feature.MaxX);
+            float minY = group.Min(feature => feature.MinY);
+            float maxY = group.Max(feature => feature.MaxY);
+            float minZ = group.Min(feature => feature.MinZ);
+            float maxZ = group.Max(feature => feature.MaxZ);
+            float footprintX = maxX - minX;
+            float footprintY = maxY - minY;
+            float maxFootprint = Math.Max(footprintX, footprintY);
+            float minFootprint = Math.Min(footprintX, footprintY);
+            float combinedHeight = maxZ - minZ;
+
+            return hasReviewOrWallMember &&
+                   (hasColumnAnchor || allHighLinearity) &&
+                   combinedHeight >= 1.40f &&
+                   minFootprint <= 0.70f &&
+                   maxFootprint <= 1.15f &&
+                   combinedHeight >= Math.Max(1.60f, maxFootprint * 1.75f);
+        }
+
+        private static SegmentClassification BuildColumnFragmentRecoveryClassification(
+            SegmentFeatures feature,
+            SegmentClassification original,
+            SegmentClassification tierB,
+            IReadOnlyList<SegmentFeatures> group)
+        {
+            string memberIds = string.Join(
+                ",",
+                group.Select(item => item.SegmentIndex).OrderBy(index => index));
+            float nearestDistance = group
+                .Where(item => item.SegmentIndex != feature.SegmentIndex)
+                .Select(item => BoundingBoxDistance(feature, item))
+                .DefaultIfEmpty(0f)
+                .Min();
+            return new SegmentClassification
+            {
+                SegmentIndex = original.SegmentIndex,
+                Label = SegmentLabel.Column,
+                Confidence = Math.Max(original.Confidence, 0.64f),
+                Source = "fusion",
+                DecisionTier = original.DecisionTier,
+                FusionOutcome = "column_fragment_recovery_from_adjacent_vertical_segments",
+                ResidualReason = original.ResidualReason,
+                PromotionStatus = original.PromotionStatus,
+                MethodIds = original.MethodIds
+                    .Concat(new[] { "classify.column_fragment_recovery" })
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray(),
+                ContextEvidence = original.ContextEvidence,
+                LearnedEvidenceStatus = original.LearnedEvidenceStatus,
+                LearnedCoverageRatio = original.LearnedCoverageRatio,
+                LearnedWinningVoteRatio = original.LearnedWinningVoteRatio,
+                LearnedMeanConfidence = original.LearnedMeanConfidence,
+                LearnedWinningRawClassId = original.LearnedWinningRawClassId,
+                LearnedWinningRawClassName = original.LearnedWinningRawClassName,
+                LearnedMappedLabel = original.LearnedMappedLabel,
+                LearnedTopCompetingClasses = original.LearnedTopCompetingClasses,
+                GeometryPlausibilityStatus = "plausible_column_fragment_group",
+                FallbackReason = "adjacent vertical structural fragments form a column footprint",
+                RandLaLabelSpace = original.RandLaLabelSpace,
+                CheckpointArea = original.CheckpointArea,
+                CheckpointSnapshot = original.CheckpointSnapshot,
+                EvidenceSummary =
+                    $"column fragment recovery: member_ids={memberIds}; original_label={original.Label}; tier_b_label={tierB.Label}; nearest_distance={nearestDistance:F2}m; " +
+                    $"height={feature.SizeZ:F2}m; size=[{feature.SizeX:F2},{feature.SizeY:F2},{feature.SizeZ:F2}]"
+            };
         }
 
         private static bool IsWallLikeGeometry(SegmentLabel label) =>

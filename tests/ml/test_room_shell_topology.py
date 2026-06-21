@@ -590,9 +590,9 @@ def test_open_door_prefers_host_gap_and_requires_floor_contact():
     )
     assert family["parameters"]["family_match"][
         "rounded_target_dimensions_m"
-    ] == pytest.approx([0.975, 2.1])
+    ] == pytest.approx([0.9, 2.1])
     assert family["parameters"]["family_match"]["generated_type_name"].startswith(
-        "ScanToBIM_Door_975x"
+        "ScanToBIM_Door_900x"
     )
 
     door["evidence"]["source_bounds"]["min"][2] = 0.8
@@ -900,7 +900,7 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
     }
 
 
-def test_window_architectural_normalization_aligns_sill_and_clears_ceiling():
+def test_window_architectural_normalization_aligns_sill_and_preserves_scan_head():
     review = create_review_handoff()
     review["candidates"].append(
         fixtures._candidate(
@@ -942,16 +942,16 @@ def test_window_architectural_normalization_aligns_sill_and_clears_ceiling():
     assert geometry["estimated_sill_m"] == pytest.approx(0.58)
     assert geometry["base_or_sill_m"] == pytest.approx(0.60)
     assert geometry["rounded_base_or_sill_m"] == pytest.approx(0.60)
-    assert geometry["height_m"] == pytest.approx(2.15)
+    assert geometry["height_m"] == pytest.approx(2.20)
     assert geometry["corner_points"][0][2] == pytest.approx(0.80)
-    assert geometry["corner_points"][1][2] == pytest.approx(2.95)
-    assert geometry["maximum_allowed_height_m"] == pytest.approx(2.15)
-    assert geometry["head_clearance_m"] == pytest.approx(0.05)
+    assert geometry["corner_points"][1][2] == pytest.approx(3.00)
+    assert geometry["maximum_allowed_height_m"] == pytest.approx(2.20)
+    assert geometry["head_clearance_m"] == pytest.approx(0.00)
     assert geometry["sill_alignment_status"] == "average_observed_sill"
-    assert geometry["height_constraint_status"] == "ceiling_guard"
-    assert match["rounded_target_dimensions_m"] == pytest.approx([2.05, 2.15])
-    assert match["maximum_allowed_height_m"] == pytest.approx(2.15)
-    assert match["height_constraint_status"] == "ceiling_guard"
+    assert geometry["height_constraint_status"] == "scan_head_preserved"
+    assert match["rounded_target_dimensions_m"] == pytest.approx([2.05, 2.20])
+    assert match["maximum_allowed_height_m"] == pytest.approx(2.20)
+    assert match["height_constraint_status"] == "scan_head_preserved"
 
 
 def test_window_host_selection_prefers_parallel_wall_at_corner():

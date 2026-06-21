@@ -722,11 +722,7 @@ def _build_openings(
                     aligned_sill_m=aligned_window_sill,
                 )
                 rounded_height = opening["rounded_height_m"]
-            family_target_width = (
-                rounded_width + tolerances["door_frame_width_allowance_m"]
-                if opening_kind == "door"
-                else rounded_width
-            )
+            family_target_width = rounded_width
             opening.update(
                 {
                     "estimated_width_m": estimated_width,
@@ -2476,26 +2472,35 @@ def _apply_beam_aligned_footprint(
 ) -> dict[str, float]:
     result = dict(footprint)
     for side, candidates in beam_support.items():
-        outer_faces = [
-            _beam_outer_face_coordinate(_candidate_bounds(candidate), side)
+        has_observed_wall = bool(assigned_walls.get(side))
+        beam_faces = [
+            (
+                _beam_outer_face_coordinate(_candidate_bounds(candidate), side)
+                if has_observed_wall
+                else _beam_room_face_coordinate(_candidate_bounds(candidate), side)
+            )
             for candidate in candidates
         ]
-        if not outer_faces:
+        if not beam_faces:
             continue
-        beam_outer_face = sum(outer_faces) / len(outer_faces)
+        beam_face = sum(beam_faces) / len(beam_faces)
         wall_thickness = _wall_thickness(assigned_walls.get(side, []))
-        desired_room_face = _wall_room_face_from_outer_face(
-            side,
-            beam_outer_face,
-            wall_thickness,
+        desired_room_face = (
+            _wall_room_face_from_outer_face(
+                side,
+                beam_face,
+                wall_thickness,
+            )
+            if has_observed_wall
+            else beam_face
         )
-        if side == "south" and desired_room_face < result["min_y"]:
+        if side == "south" and (not has_observed_wall or desired_room_face < result["min_y"]):
             result["min_y"] = desired_room_face
-        elif side == "north" and desired_room_face > result["max_y"]:
+        elif side == "north" and (not has_observed_wall or desired_room_face > result["max_y"]):
             result["max_y"] = desired_room_face
-        elif side == "west" and desired_room_face < result["min_x"]:
+        elif side == "west" and (not has_observed_wall or desired_room_face < result["min_x"]):
             result["min_x"] = desired_room_face
-        elif side == "east" and desired_room_face > result["max_x"]:
+        elif side == "east" and (not has_observed_wall or desired_room_face > result["max_x"]):
             result["max_x"] = desired_room_face
     if result["max_x"] <= result["min_x"] or result["max_y"] <= result["min_y"]:
         raise TopologyValidationError(
@@ -3080,11 +3085,7 @@ def _normalize_window_opening(
 
     lower_z = base + normalized_sill
     observed_head_z = float(corners[1][2])
-    minimum_guard = tolerances["window_head_clearance_m"]
-    ceiling_guard = max(minimum_guard, tolerances["vertical_bound_m"])
-    guarded_head_z = top - ceiling_guard
-    target_head_z = min(observed_head_z, guarded_head_z)
-    candidate_height = target_head_z - lower_z
+    candidate_height = observed_head_z - lower_z
     normalized_height = _floor_to_step(candidate_height, height_rounding)
     if normalized_height < 0.35:
         raise TopologyValidationError(
@@ -3103,11 +3104,7 @@ def _normalize_window_opening(
     opening["maximum_allowed_height_m"] = normalized_height
     opening["head_clearance_m"] = actual_head_clearance
     opening["sill_alignment_status"] = "average_observed_sill"
-    opening["height_constraint_status"] = (
-        "scan_head_preserved"
-        if observed_head_z <= guarded_head_z
-        else "ceiling_guard"
-    )
+    opening["height_constraint_status"] = "scan_head_preserved"
 
 
 def _validate_opening_dimensions(opening: dict[str, Any], *, kind: str) -> None:
@@ -3630,7 +3627,7 @@ def _column_base_elevation_m(
         return None
     thickness = _configured_finish_floor_thickness_m(project_context)
     if thickness is None:
-        return base_elevation
+        return None
     return base_elevation - thickness
 
 

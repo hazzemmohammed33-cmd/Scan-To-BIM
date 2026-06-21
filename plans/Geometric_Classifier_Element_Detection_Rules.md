@@ -407,7 +407,13 @@ Unsupported elongated near-ceiling candidates are routed to `Clutter`.
 
 Integrated model fusion gives RandLA `Beam` priority over geometry. Geometry-only
 beam/column structural labels are routed to `ReviewRequired` unless learned
-evidence supports the same structural category.
+evidence supports the same structural category. After that conservative gate, a
+column-fragment recovery pass can promote adjacent compact vertical fragments to
+`Column` when the group forms one small footprint and either contains a
+`Column` anchor or every member has strong linear vertical evidence. Mixed
+`Column`/`Wall`/`ReviewRequired` groups are eligible; door/window
+`opening_review` candidates are excluded to avoid turning jambs or frame edges
+into structural columns.
 
 ## Column-Like Rules
 
