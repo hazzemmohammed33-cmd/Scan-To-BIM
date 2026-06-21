@@ -61,6 +61,31 @@ namespace ScanToBIMStudio.Tests
             Assert.Equal("M_Rectangular Column", preferred[0].FamilyName);
         }
 
+        [Fact]
+        public void SelectNearestWithinMaximumHeight_RejectsCloserOversizedDoor()
+        {
+            var candidates = new[]
+            {
+                Candidate("M_Single-Flush", "0762 x 2134mm", 0.762, 2.134),
+                Candidate("Safe Door", "0800 x 2000mm", 0.800, 2.000)
+            };
+
+            FamilyTypeCandidate? selected =
+                RevitFamilyTypeRealizationService
+                    .SelectNearestWithinMaximumHeight(
+                        candidates,
+                        0.775,
+                        2.100,
+                        2.105);
+
+            Assert.NotNull(selected);
+            Assert.Equal("0800 x 2000mm", selected!.TypeName);
+            Assert.False(
+                RevitFamilyTypeRealizationService.WithinMaximumHeight(
+                    2.134,
+                    2.105));
+        }
+
         private static FamilyTypeCandidate Candidate(
             string family,
             string type,

@@ -49,7 +49,17 @@ namespace ScanToBIMStudio.ScanToBim
                 return new HostedFamilyPlacement
                 {
                     DeferredReason = realization.FailureReason ??
-                        "No compatible loaded family symbol matched the approved opening."
+                    "No compatible loaded family symbol matched the approved opening."
+                };
+            }
+            if (!RevitFamilyTypeRealizationService.WithinMaximumHeight(
+                    realization.SecondDimensionM,
+                    familyAction.Parameters.FamilyMatch.MaximumAllowedHeightM))
+            {
+                return new HostedFamilyPlacement
+                {
+                    DeferredReason =
+                        "Resolved hosted family exceeds the architectural head-clearance constraint."
                 };
             }
             FamilySymbol symbol = realization.Symbol!;
@@ -130,8 +140,8 @@ namespace ScanToBIMStudio.ScanToBim
             double estimatedHeight =
                 openingAction.Parameters.Opening.HeightM ?? 0.0;
             bool isWindow = category == BuiltInCategory.OST_Windows;
-            double widthTolerance = isWindow ? 0.35 : 0.25;
-            double heightTolerance = 0.35;
+            double widthTolerance = isWindow ? 0.05 : 0.025;
+            double heightTolerance = isWindow ? 0.05 : 0.025;
             HostedFamilyMatch? best = symbols
                 .Select(symbol =>
                 {
@@ -276,11 +286,26 @@ namespace ScanToBIMStudio.ScanToBim
                 StringComparison.OrdinalIgnoreCase)
                 ? "Window"
                 : "Door";
-            decision.GeneratedTypeName ??=
+            bool constrainedHeight =
+                decision.MaximumAllowedHeightM.HasValue &&
+                height > decision.MaximumAllowedHeightM.Value;
+            if (constrainedHeight)
+            {
+                height = decision.MaximumAllowedHeightM!.Value;
+                decision.RoundedTargetDimensionsM = new List<double>
+                {
+                    width,
+                    height
+                };
+            }
+            if (constrainedHeight || string.IsNullOrWhiteSpace(decision.GeneratedTypeName))
+            {
+                decision.GeneratedTypeName =
                 RevitFamilyTypeRealizationService.GeneratedTypeName(
                     category,
                     width,
                     height);
+            }
             decision.VerificationToleranceM ??= 0.005;
         }
 
@@ -300,7 +325,7 @@ namespace ScanToBIMStudio.ScanToBim
         }
 
         private static double ExistingTolerance(BuiltInCategory category) =>
-            category == BuiltInCategory.OST_Windows ? 0.35 : 0.25;
+            category == BuiltInCategory.OST_Windows ? 0.05 : 0.025;
 
         private static (string First, string Second) ResolveDimensionParameters(
             Document document,

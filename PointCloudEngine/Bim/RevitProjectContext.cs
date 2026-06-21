@@ -333,9 +333,17 @@ namespace PointCloudEngine.Bim
         public double DoorGapLeafMatchM { get; init; } = 0.10;
         public double DoorGapDirectionalMinScore { get; init; } = 0.55;
         public double DoorGapDirectionalMinMargin { get; init; } = 0.08;
+        public double DoorBeamHeadClearanceM { get; init; } = 0.015;
+        public double DoorBeamPlanClearanceM { get; init; } = 0.10;
         public double ColumnGroupingDistanceM { get; init; } = 0.10;
         public double ColumnVerticalOverlapRatio { get; init; } = 0.60;
         public double WindowRoundingM { get; init; } = 0.05;
+        public double WindowSillRoundingM { get; init; } = 0.05;
+        public double WindowPreferredSillM { get; init; } = 0.90;
+        public double WindowPreferredHeightM { get; init; } = 1.60;
+        public double WindowMinSillM { get; init; } = 0.60;
+        public double WindowMaxSillM { get; init; } = 1.80;
+        public double WindowHeadClearanceM { get; init; } = 0.02;
         public double DoorRoundingM { get; init; } = 0.10;
         public double StructuralSectionRoundingM { get; init; } = 0.05;
         public double BeamUnobservedDepthM { get; init; } = 0.30;
@@ -381,6 +389,12 @@ namespace PointCloudEngine.Bim
             ValidateRatio(
                 DoorGapDirectionalMinMargin,
                 nameof(DoorGapDirectionalMinMargin));
+            ValidatePositive(
+                DoorBeamHeadClearanceM,
+                nameof(DoorBeamHeadClearanceM));
+            ValidatePositive(
+                DoorBeamPlanClearanceM,
+                nameof(DoorBeamPlanClearanceM));
             if (DoorGapMaxWidthM < DoorGapMinWidthM)
             {
                 throw new InvalidOperationException(
@@ -396,6 +410,17 @@ namespace PointCloudEngine.Bim
                 ColumnVerticalOverlapRatio,
                 nameof(ColumnVerticalOverlapRatio));
             ValidatePositive(WindowRoundingM, nameof(WindowRoundingM));
+            ValidatePositive(WindowSillRoundingM, nameof(WindowSillRoundingM));
+            ValidatePositive(WindowPreferredSillM, nameof(WindowPreferredSillM));
+            ValidatePositive(WindowPreferredHeightM, nameof(WindowPreferredHeightM));
+            ValidatePositive(WindowMinSillM, nameof(WindowMinSillM));
+            ValidatePositive(WindowMaxSillM, nameof(WindowMaxSillM));
+            ValidatePositive(WindowHeadClearanceM, nameof(WindowHeadClearanceM));
+            if (WindowMaxSillM < WindowMinSillM)
+            {
+                throw new InvalidOperationException(
+                    $"Topology tolerance {nameof(WindowMaxSillM)} must be >= {nameof(WindowMinSillM)}.");
+            }
             ValidatePositive(DoorRoundingM, nameof(DoorRoundingM));
             ValidatePositive(
                 StructuralSectionRoundingM,

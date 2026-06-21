@@ -44,7 +44,17 @@ namespace ScanToBIMStudio.ScanToBim
             candidates = PreferFamily(
                 candidates,
                 decision.PreferredFamilyNameContains);
-            FamilyTypeCandidate? generated = candidates.FirstOrDefault(
+            if (decision.MaximumAllowedHeightM.HasValue &&
+                second > decision.MaximumAllowedHeightM.Value + 1e-9)
+            {
+                return Failure(
+                    "target_exceeds_maximum_allowed_height",
+                    "The requested family height exceeds the structural head-clearance constraint.");
+            }
+            List<FamilyTypeCandidate> reusableCandidates = candidates
+                .Where(item => WithinMaximumHeight(item, decision.MaximumAllowedHeightM))
+                .ToList();
+            FamilyTypeCandidate? generated = reusableCandidates.FirstOrDefault(
                 item =>
                     item.TypeName.Equals(
                         decision.GeneratedTypeName,
@@ -67,24 +77,42 @@ namespace ScanToBIMStudio.ScanToBim
                     "generated_type_name_conflict",
                     "A generated type with the requested name exists but has different dimensions.");
             }
-            FamilyTypeCandidate? nearest = SelectNearest(candidates, first, second);
-            if (nearest == null)
-            {
-                return Failure(
-                    "no_compatible_family_type",
-                    "No loaded family type exposes readable rectangular dimensions.");
-            }
-            if (Within(nearest, first, second, existingToleranceM))
+            FamilyTypeCandidate? nearest = SelectNearest(
+                reusableCandidates,
+                first,
+                second);
+            if (nearest != null && Within(nearest, first, second, existingToleranceM))
             {
                 return Describe(nearest, first, second, "matched_existing");
             }
-            if (!nearest.FirstWritable || !nearest.SecondWritable)
+            if (nearest != null)
             {
+                if (nearest.FirstWritable && nearest.SecondWritable)
+                {
+                    return Describe(nearest, first, second, "duplicate_required");
+                }
                 return Failure(
                     "dimension_parameters_read_only",
                     "The nearest loaded family type cannot be resized.");
             }
-            return Describe(nearest, first, second, "duplicate_required");
+            if (decision.MaximumAllowedHeightM.HasValue)
+            {
+                FamilyTypeCandidate? resizeSource = SelectNearest(
+                    candidates.Where(
+                        item => item.FirstWritable && item.SecondWritable),
+                    first,
+                    second);
+                if (resizeSource != null)
+                {
+                    return DescribeResizeSource(resizeSource, first, second);
+                }
+                return Failure(
+                    "no_compatible_family_type_within_height_constraint",
+                    "No loaded family type can satisfy the structural head-clearance constraint.");
+            }
+            return Failure(
+                "no_compatible_family_type",
+                "No loaded family type exposes readable rectangular dimensions.");
         }
 
         public FamilyTypeRealization Realize(
@@ -149,6 +177,13 @@ namespace ScanToBIMStudio.ScanToBim
                 throw new InvalidOperationException(
                     "Duplicated type dimensions did not verify within tolerance.");
             }
+            if (!WithinMaximumHeight(
+                    actualSecond,
+                    decision.MaximumAllowedHeightM))
+            {
+                throw new InvalidOperationException(
+                    "Duplicated family type exceeds the structural head-clearance constraint.");
+            }
             var realized = new FamilyTypeRealization
             {
                 Symbol = duplicate,
@@ -177,6 +212,24 @@ namespace ScanToBIMStudio.ScanToBim
                 .ThenBy(item => item.TypeName, StringComparer.Ordinal)
                 .FirstOrDefault();
         }
+
+        public static FamilyTypeCandidate? SelectNearestWithinMaximumHeight(
+            IEnumerable<FamilyTypeCandidate> candidates,
+            double firstTargetM,
+            double secondTargetM,
+            double? maximumHeightM)
+        {
+            return SelectNearest(
+                candidates.Where(item => WithinMaximumHeight(item, maximumHeightM)),
+                firstTargetM,
+                secondTargetM);
+        }
+
+        public static bool WithinMaximumHeight(
+            double heightM,
+            double? maximumHeightM) =>
+            !maximumHeightM.HasValue ||
+            heightM <= maximumHeightM.Value + 1e-9;
 
         public static List<FamilyTypeCandidate> PreferFamily(
             IEnumerable<FamilyTypeCandidate> candidates,
@@ -291,6 +344,21 @@ namespace ScanToBIMStudio.ScanToBim
             };
         }
 
+        private static FamilyTypeRealization DescribeResizeSource(
+            FamilyTypeCandidate source,
+            double first,
+            double second)
+        {
+            return new FamilyTypeRealization
+            {
+                Symbol = source.Symbol,
+                FirstDimensionM = first,
+                SecondDimensionM = second,
+                MatchScore = 0.0,
+                Mode = "duplicate_required"
+            };
+        }
+
         private static FamilyTypeRealization Failure(
             string code,
             string reason)
@@ -312,6 +380,11 @@ namespace ScanToBIMStudio.ScanToBim
                 Math.Abs(candidate.FirstDimensionM - first) <= tolerance &&
                 Math.Abs(candidate.SecondDimensionM - second) <= tolerance;
         }
+
+        private static bool WithinMaximumHeight(
+            FamilyTypeCandidate candidate,
+            double? maximumHeightM) =>
+            WithinMaximumHeight(candidate.SecondDimensionM, maximumHeightM);
 
         private static (double First, double Second) TargetDimensions(
             FamilyMatchDecision decision)

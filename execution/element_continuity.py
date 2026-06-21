@@ -86,6 +86,7 @@ def build_continuity_plan(
     remaps = _hosted_dependency_remaps(source_plans, canonical_actions)
     dependent_actions = _dependent_actions(source_plans, canonical_actions)
     executable_actions = canonical_actions + dependent_actions
+    _align_queue_window_sills(executable_actions)
     source_set = {
         "run_scope": (
             "queued_proposed_candidates_only"
@@ -983,6 +984,97 @@ def _dependent_actions(
                 families.append(copied)
 
     return openings + families
+
+
+def _align_queue_window_sills(actions: list[dict[str, Any]]) -> None:
+    window_openings: list[dict[str, Any]] = []
+    observed_sills: list[float] = []
+    for action in actions:
+        if action.get("action") != "create_wall_opening":
+            continue
+        opening = action.get("parameters", {}).get("opening", {})
+        if not isinstance(opening, dict) or opening.get("kind") != "window":
+            continue
+        sill = opening.get("estimated_sill_m", opening.get("base_or_sill_m"))
+        if isinstance(sill, (int, float)) and math.isfinite(float(sill)):
+            observed_sills.append(float(sill))
+            window_openings.append(action)
+
+    if not observed_sills:
+        return
+    aligned_sill = _round_to_step(sum(observed_sills) / len(observed_sills), 0.05)
+    family_by_opening_id: dict[str, dict[str, Any]] = {}
+    for action in actions:
+        if action.get("action") != "place_hosted_family":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict) or parameters.get("category") != "Window":
+            continue
+        opening_id = str(parameters.get("opening_action_id") or "")
+        if opening_id:
+            family_by_opening_id[opening_id] = action
+
+    for action in window_openings:
+        parameters = action.get("parameters", {})
+        opening = parameters.get("opening", {})
+        if not isinstance(opening, dict):
+            continue
+        corners = opening.get("corner_points")
+        if (
+            not isinstance(corners, list)
+            or len(corners) != 2
+            or not all(isinstance(point, list) and len(point) >= 3 for point in corners)
+        ):
+            continue
+        old_sill = opening.get("base_or_sill_m")
+        if not isinstance(old_sill, (int, float)) or not math.isfinite(float(old_sill)):
+            continue
+        head_z = float(corners[1][2])
+        floor_z = float(corners[0][2]) - float(old_sill)
+        lower_z = floor_z + aligned_sill
+        new_height = _floor_to_step(head_z - lower_z, 0.05)
+        if new_height < 0.35:
+            continue
+        upper_z = lower_z + new_height
+        corners[0][2] = lower_z
+        corners[1][2] = upper_z
+        opening["base_or_sill_m"] = aligned_sill
+        opening["rounded_base_or_sill_m"] = aligned_sill
+        opening["height_m"] = new_height
+        opening["rounded_height_m"] = new_height
+        opening["maximum_allowed_height_m"] = new_height
+        opening["sill_alignment_status"] = "queue_average_sill"
+        opening["height_constraint_status"] = "scan_head_preserved_after_queue_sill"
+
+        family = family_by_opening_id.get(str(action.get("action_id") or ""))
+        if family is None:
+            continue
+        match = family.get("parameters", {}).get("family_match", {})
+        if not isinstance(match, dict):
+            continue
+        targets = match.get("rounded_target_dimensions_m")
+        if isinstance(targets, list) and len(targets) >= 2:
+            targets[1] = new_height
+            width = float(targets[0])
+            match["generated_type_name"] = _generated_type_name("window", width, new_height)
+        match["estimated_sill_m"] = opening.get("estimated_sill_m", aligned_sill)
+        match["maximum_allowed_height_m"] = new_height
+        match["sill_alignment_status"] = "queue_average_sill"
+        match["height_constraint_status"] = "scan_head_preserved_after_queue_sill"
+
+
+def _round_to_step(value: float, step: float) -> float:
+    return round(round(value / step) * step, 6)
+
+
+def _floor_to_step(value: float, step: float) -> float:
+    return math.floor((value / step) + 1e-9) * step
+
+
+def _generated_type_name(kind: str, width_m: float, height_m: float) -> str:
+    width_mm = int(round(width_m * 1000))
+    height_mm = int(round(height_m * 1000))
+    return f"ScanToBIM_{kind.title()}_{width_mm}x{height_mm}mm"
 
 
 def _copy_dependent_action(

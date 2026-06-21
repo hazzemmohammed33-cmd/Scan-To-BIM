@@ -694,6 +694,79 @@ def test_ambiguous_open_door_leaf_is_review_only_without_host_gap():
     )
 
 
+def test_door_family_height_is_capped_below_overlapping_beam_soffit():
+    review = create_review_handoff()
+    door = next(item for item in review["candidates"] if item["id"] == "door_1")
+    door["evidence"]["source_bounds"] = {
+        "min": [4.0, 0.7, 0.0],
+        "max": [4.9, 1.6, 2.05],
+    }
+    review["candidates"].append(
+        fixtures._candidate(
+            "beam_over_door",
+            "Beam",
+            [4.75, 0.5, 2.28],
+            [5.05, 2.0, 3.0],
+        )
+    )
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    family = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "place_hosted_family"
+        and item["parameters"]["category"] == "Door"
+    )
+    match = family["parameters"]["family_match"]
+    assert match["maximum_allowed_height_m"] == pytest.approx(2.065)
+    assert match["rounded_target_dimensions_m"][1] == pytest.approx(2.0)
+    assert match["generated_type_name"].endswith("x2000mm")
+    assert match["height_constraint_status"] == "beam_head_clearance"
+    assert match["height_constraint_source_ids"] == ["beam_over_door"]
+
+
+def test_door_with_measured_head_inside_beam_is_review_only():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "low_beam_over_door",
+            "Beam",
+            [4.75, 0.5, 2.15],
+            [5.05, 2.0, 3.0],
+        )
+    )
+
+    result = topology.build_normalized_plan(
+        create_action_plan(),
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    assert not any(
+        item["action"] in {"create_wall_opening", "place_hosted_family"}
+        and "door_1" in item.get("source_ids", [])
+        for item in result["actions"]
+    )
+    diagnostic = next(
+        item
+        for item in result["diagnostics"]
+        if item.get("action_id", "").endswith("beam_clearance")
+    )
+    assert "structural beam" in diagnostic["reason"]
+    assert diagnostic["blocking_source_ids"] == ["low_beam_over_door"]
+
+
 def test_door_shrunk_below_sanity_threshold_by_clearance_is_review_only():
     review = create_review_handoff()
     door = next(item for item in review["candidates"] if item["id"] == "door_1")
@@ -827,6 +900,60 @@ def test_window_fragments_are_grouped_on_the_same_host_before_sizing():
     }
 
 
+def test_window_architectural_normalization_aligns_sill_and_clears_ceiling():
+    review = create_review_handoff()
+    review["candidates"].append(
+        fixtures._candidate(
+            "window_tall",
+            "Window",
+            [-0.10, 1.00, 0.78],
+            [-0.02, 3.05, 3.13],
+            rule_status="review_opening_candidate",
+            evidence={"review_subtype": "opening_review", "opening_kind": "window"},
+        )
+    )
+    plan = create_action_plan()
+    plan["actions"].append(fixtures._action("window_review", "review", "window_tall"))
+
+    result = topology.build_normalized_plan(
+        plan,
+        review,
+        action_plan_path="plan.json",
+        review_handoff_path="review.json",
+        action_plan_identity="a",
+        review_handoff_identity="b",
+    )
+
+    opening = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "create_wall_opening"
+        and item["parameters"]["opening"]["kind"] == "window"
+    )
+    family = next(
+        item
+        for item in result["actions"]
+        if item["action"] == "place_hosted_family"
+        and item["parameters"]["category"] == "Window"
+    )
+    geometry = opening["parameters"]["opening"]
+    match = family["parameters"]["family_match"]
+
+    assert geometry["estimated_sill_m"] == pytest.approx(0.58)
+    assert geometry["base_or_sill_m"] == pytest.approx(0.60)
+    assert geometry["rounded_base_or_sill_m"] == pytest.approx(0.60)
+    assert geometry["height_m"] == pytest.approx(2.15)
+    assert geometry["corner_points"][0][2] == pytest.approx(0.80)
+    assert geometry["corner_points"][1][2] == pytest.approx(2.95)
+    assert geometry["maximum_allowed_height_m"] == pytest.approx(2.15)
+    assert geometry["head_clearance_m"] == pytest.approx(0.05)
+    assert geometry["sill_alignment_status"] == "average_observed_sill"
+    assert geometry["height_constraint_status"] == "ceiling_guard"
+    assert match["rounded_target_dimensions_m"] == pytest.approx([2.05, 2.15])
+    assert match["maximum_allowed_height_m"] == pytest.approx(2.15)
+    assert match["height_constraint_status"] == "ceiling_guard"
+
+
 def test_window_host_selection_prefers_parallel_wall_at_corner():
     def host(host_key, centerline):
         return {
@@ -858,6 +985,57 @@ def test_rounds_window_and_door_targets_without_changing_estimates():
     assert topology._round_to_step(1.699, 0.05) == pytest.approx(1.70)
     assert topology._round_to_step(0.794, 0.10) == pytest.approx(0.80)
     assert topology._round_to_step(2.141, 0.10) == pytest.approx(2.10)
+
+
+def test_aligned_window_sill_uses_average_observed_sill():
+    host_key = "wall:west"
+    hosts = {
+        host_key: {
+            "parameters": {
+                "geometry_for_revit": {"centerline": [[0, 0, 0.2], [0, 6, 0.2]]}
+            }
+        }
+    }
+    groups = [
+        [
+            {
+                "kind": "window",
+                "host_key": host_key,
+                "bounds": topology.Bounds(
+                    minimum=(-0.05, 0.5, 1.65),
+                    maximum=(0.05, 1.5, 2.8),
+                ),
+            }
+        ],
+        [
+            {
+                "kind": "window",
+                "host_key": host_key,
+                "bounds": topology.Bounds(
+                    minimum=(-0.05, 2.0, 1.70),
+                    maximum=(0.05, 3.0, 2.9),
+                ),
+            }
+        ],
+        [
+            {
+                "kind": "window",
+                "host_key": host_key,
+                "bounds": topology.Bounds(
+                    minimum=(-0.05, 3.5, 1.75),
+                    maximum=(0.05, 4.5, 3.0),
+                ),
+            }
+        ],
+    ]
+
+    assert topology._aligned_window_sill(
+        groups,
+        wall_hosts=hosts,
+        base=0.20,
+        top=3.20,
+        tolerances=topology.DEFAULT_TOLERANCES,
+    ) == pytest.approx(1.50)
 
 
 def test_open_door_uses_host_wall_span_not_leaf_swing_depth():

@@ -422,7 +422,9 @@ remain diagnostics rather than executable openings. Active defaults live under
 `0.12 m` wall-plane band, `0.60–1.40 m` width range, `1.80–2.40 m` height
 range, maximum interior occupancy ratio `0.20`, minimum jamb coverage `0.45`,
 minimum lintel coverage `0.50`, and directional score/margin thresholds of
-`0.55`/`0.08`.
+`0.55`/`0.08`. Door-to-beam coordination expands each detected beam footprint
+by `door_beam_plan_clearance_m: 0.10` and requires
+`door_beam_head_clearance_m: 0.015` below the lowest overlapping beam soffit.
 Related same-kind door/window fragments on the same completed host are grouped
 before sizing. Width is measured along the host direction; height and sill are
 measured vertically from the resolved floor. Door opening span prefers the host
@@ -431,7 +433,26 @@ draw, the leaf's major span is used as a fallback so detected doors still produc
 one hosted family on the host wall. Fragment bounds are evidence only, not final
 Revit dimensions. The grouped estimate remains immutable audit
 evidence while target window dimensions are rounded to `0.05 m` and target door
-opening dimensions are rounded to `0.10 m`. For doors, the hosted-family target
+opening dimensions are rounded to `0.10 m`. Windows then pass through an
+architectural normalization step before Revit actions are written: executable
+windows align to the average observed sill of the valid windows in the current
+normalized plan, rounded by `window_sill_rounding_m: 0.05`, with
+`window_preferred_sill_m` used only as fallback when no valid observed sill is
+available. The continuity queue applies the same idea again across all queued
+rooms, so windows such as `1.45 m`, `1.50 m`, and `1.55 m` resolve to a shared
+`1.50 m` sill in the final continuity-resolved draw plan. The upper head follows
+the observed point-cloud window head after that sill shift. This preserves
+tall/transom window evidence instead of collapsing it to a fixed low target. Only
+when the observed head would intersect the resolved ceiling does topology apply a
+minimal guard (`window_head_clearance_m: 0.02`, also bounded by
+`vertical_bound_m`) and round the resulting target downward. The normalized
+opening carries the original estimated sill/height for audit plus
+`maximum_allowed_height_m`, `head_clearance_m`, `sill_alignment_status`, and
+`height_constraint_status`; the hosted window `family_match` carries the same
+scan-preserved height ceiling so Revit cannot reuse an over-height type.
+Existing window types use a strict `0.05 m` dimension tolerance; if no loaded
+type matches, a writable source type is duplicated to the normalized target
+instead of accepting a window that touches or exceeds the ceiling. For doors, the hosted-family target
 width adds a configurable total frame allowance of `0.075 m` after opening
 rounding, so the family's clear opening aligns with the scan while its frame
 extends beyond that span. The measured opening geometry and raw fallback remain
@@ -439,6 +460,17 @@ unchanged. Revit family matching first reuses a
 matching `ScanToBIM_*` generated type, then accepts the nearest compatible
 loaded type, and otherwise duplicates the nearest resizable type, writes the
 rounded dimensions, regenerates, and verifies the result within `5 mm`.
+For a door below an overlapping structural beam, the normalized plan carries
+`maximum_allowed_height_m`, the controlling beam source IDs, and the required
+head clearance into `family_match`. Door target height is rounded downward and
+must not exceed that maximum. Existing door types use a strict `0.025 m`
+dimension tolerance and an over-height type is never accepted as a nearest
+match; a writable source type is duplicated to the safe target instead. Revit
+checks the realized type height again before placing the instance. If the
+measured opening itself intersects the beam clearance envelope, or if no target
+of at least `1.80 m` fits, both the hosted family and raw opening remain
+review-only with a `door-beam` diagnostic. The pipeline never moves the scanned
+door, cuts the structural beam, or silently reduces an existing project type.
 Existing project types are never resized in place. Approval of the physical
 door/window candidate authorizes this ordered family realization and one
 grouped-evidence raw opening fallback after family attempts fail; the candidate

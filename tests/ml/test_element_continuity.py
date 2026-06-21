@@ -686,6 +686,73 @@ def test_hosted_families_reference_remapped_opening_actions():
     assert canonical_family["parameters"]["host_key"] == canonical_opening["parameters"]["host_key"]
 
 
+def test_queue_windows_align_to_average_observed_sill():
+    def window_pair(room_suffix: str, sill: float, head: float) -> list[dict[str, object]]:
+        wall = fixtures.wall_action(
+            f"wall_{room_suffix}",
+            f"wall_segment_{room_suffix}",
+            (0.0, 0.0),
+            (3.0, 0.0),
+        )
+        opening = fixtures.opening_action(
+            f"window_{room_suffix}",
+            f"window_segment_{room_suffix}",
+            host_key=f"wall_{room_suffix}",
+        )
+        opening["parameters"]["opening"] = {
+            "kind": "window",
+            "width_m": 1.2,
+            "height_m": head - sill,
+            "base_or_sill_m": sill,
+            "estimated_sill_m": sill,
+            "corner_points": [[1.0, 0.0, sill], [2.2, 0.0, head]],
+        }
+        family = {
+            "action_id": f"window_family_{room_suffix}",
+            "action": "place_hosted_family",
+            "source_ids": [f"window_segment_{room_suffix}"],
+            "parameters": {
+                "category": "Window",
+                "host_key": f"wall_{room_suffix}",
+                "opening_action_id": f"window_{room_suffix}",
+                "family_match": {
+                    "rounded_target_dimensions_m": [1.2, head - sill],
+                    "generated_type_name": "ScanToBIM_Window_1200x1200mm",
+                },
+            },
+        }
+        return [wall, opening, family]
+
+    artifact = continuity.build_continuity_plan(
+        _plans(
+            window_pair("a", 1.45, 2.80),
+            window_pair("b", 1.50, 2.90),
+            window_pair("c", 1.55, 3.00),
+        )
+    )
+    openings = [
+        item
+        for item in artifact["canonical_actions"]
+        if item["action"] == "create_wall_opening"
+        and item["parameters"]["opening"]["kind"] == "window"
+    ]
+    families = [
+        item
+        for item in artifact["canonical_actions"]
+        if item["action"] == "place_hosted_family"
+        and item["parameters"]["category"] == "Window"
+    ]
+
+    assert {item["parameters"]["opening"]["base_or_sill_m"] for item in openings} == {1.5}
+    assert {
+        item["parameters"]["opening"]["sill_alignment_status"] for item in openings
+    } == {"queue_average_sill"}
+    assert sorted(
+        item["parameters"]["family_match"]["rounded_target_dimensions_m"][1]
+        for item in families
+    ) == pytest.approx([1.3, 1.4, 1.5])
+
+
 def test_wall_thickness_mismatch_does_not_merge():
     left = fixtures.wall_action(
         "wall_left",

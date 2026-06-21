@@ -131,6 +131,25 @@ namespace ScanToBIMStudio.Tests
         }
 
         [Fact]
+        public void Validate_RejectsDoorFamilyAboveStructuralHeightLimit()
+        {
+            AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();
+            AiRevitAction family = plan.Actions.Single(
+                item => item.Action == "place_hosted_family");
+            family.Parameters.FamilyMatch.RoundedTargetDimensionsM =
+                new List<double> { 0.8, 2.134 };
+            family.Parameters.FamilyMatch.MaximumAllowedHeightM = 2.105;
+            family.Parameters.FamilyMatch.HeadClearanceM = 0.015;
+
+            ActionPlanValidationResult result =
+                new RevitActionPlanValidator().Validate(plan);
+
+            Assert.Contains(
+                result.Errors,
+                item => item.Contains("exceeds maximum_allowed_height_m"));
+        }
+
+        [Fact]
         public void Validate_AcceptsStructuralActionsAndRejectsMalformedTransform()
         {
             AiRevitActionPlan plan = RoomShellPlanFixture.CreatePlan();

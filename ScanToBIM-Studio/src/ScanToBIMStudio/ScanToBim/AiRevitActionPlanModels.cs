@@ -444,6 +444,19 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("verification_tolerance_m")]
         public double? VerificationToleranceM { get; set; }
 
+        [JsonPropertyName("maximum_allowed_height_m")]
+        public double? MaximumAllowedHeightM { get; set; }
+
+        [JsonPropertyName("head_clearance_m")]
+        public double? HeadClearanceM { get; set; }
+
+        [JsonPropertyName("height_constraint_status")]
+        public string? HeightConstraintStatus { get; set; }
+
+        [JsonPropertyName("height_constraint_source_ids")]
+        public List<string> HeightConstraintSourceIds { get; set; } =
+            new List<string>();
+
         [JsonPropertyName("failure_code")]
         public string? FailureCode { get; set; }
 
@@ -498,11 +511,35 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("window_rounding_m")]
         public double WindowRoundingM { get; set; }
 
+        [JsonPropertyName("window_sill_rounding_m")]
+        public double WindowSillRoundingM { get; set; }
+
+        [JsonPropertyName("window_preferred_sill_m")]
+        public double WindowPreferredSillM { get; set; }
+
+        [JsonPropertyName("window_preferred_height_m")]
+        public double WindowPreferredHeightM { get; set; }
+
+        [JsonPropertyName("window_min_sill_m")]
+        public double WindowMinSillM { get; set; }
+
+        [JsonPropertyName("window_max_sill_m")]
+        public double WindowMaxSillM { get; set; }
+
+        [JsonPropertyName("window_head_clearance_m")]
+        public double WindowHeadClearanceM { get; set; }
+
         [JsonPropertyName("door_rounding_m")]
         public double DoorRoundingM { get; set; }
 
         [JsonPropertyName("door_frame_width_allowance_m")]
         public double DoorFrameWidthAllowanceM { get; set; }
+
+        [JsonPropertyName("door_beam_head_clearance_m")]
+        public double DoorBeamHeadClearanceM { get; set; }
+
+        [JsonPropertyName("door_beam_plan_clearance_m")]
+        public double DoorBeamPlanClearanceM { get; set; }
 
         [JsonPropertyName("structural_section_rounding_m")]
         public double StructuralSectionRoundingM { get; set; }

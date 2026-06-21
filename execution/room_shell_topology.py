@@ -25,8 +25,16 @@ DEFAULT_TOLERANCES = {
     "column_grouping_distance_m": 0.10,
     "column_vertical_overlap_ratio": 0.60,
     "window_rounding_m": 0.05,
+    "window_sill_rounding_m": 0.05,
+    "window_preferred_sill_m": 0.90,
+    "window_preferred_height_m": 1.60,
+    "window_min_sill_m": 0.60,
+    "window_max_sill_m": 1.80,
+    "window_head_clearance_m": 0.02,
     "door_rounding_m": 0.10,
     "door_frame_width_allowance_m": 0.075,
+    "door_beam_head_clearance_m": 0.015,
+    "door_beam_plan_clearance_m": 0.10,
     "structural_section_rounding_m": 0.05,
     "beam_unobserved_depth_m": 0.30,
     "type_dimension_verify_m": 0.005,
@@ -175,6 +183,11 @@ def build_normalized_plan(
         level=level,
         tolerances=tolerances,
     )
+    opening_actions, door_beam_review_items = _apply_door_beam_constraints(
+        opening_actions,
+        structural_actions,
+        tolerances,
+    )
     relationship_review_items = _apply_relationship_cleanup(
         wall_actions,
         structural_actions,
@@ -209,6 +222,7 @@ def build_normalized_plan(
     ]
     diagnostics = [
         *opening_review_items,
+        *door_beam_review_items,
         *structural_review_items,
         *relationship_review_items,
         *_partial_partition_review_items(candidates),
@@ -632,11 +646,20 @@ def _build_openings(
             }
         )
 
-    for group in _group_opening_observations(
+    opening_groups = _group_opening_observations(
         observations,
         wall_hosts,
         tolerances["opening_host_m"],
-    ):
+    )
+    aligned_window_sill = _aligned_window_sill(
+        opening_groups,
+        wall_hosts=wall_hosts,
+        base=base,
+        top=top,
+        tolerances=tolerances,
+    )
+
+    for group in opening_groups:
         candidate = max(
             (item["candidate"] for item in group),
             key=lambda item: float(item.get("confidence", 0.0)),
@@ -677,6 +700,7 @@ def _build_openings(
             _validate_opening_dimensions(opening, kind=opening_kind)
             estimated_width = opening["width_m"]
             estimated_height = opening["height_m"]
+            estimated_sill = opening["base_or_sill_m"]
             rounding = tolerances[
                 "door_rounding_m"
                 if opening_kind == "door"
@@ -684,6 +708,15 @@ def _build_openings(
             ]
             rounded_width = _round_to_step(estimated_width, rounding)
             rounded_height = _round_to_step(estimated_height, rounding)
+            if opening_kind == "window":
+                _normalize_window_opening(
+                    opening,
+                    base=base,
+                    top=top,
+                    tolerances=tolerances,
+                    aligned_sill_m=aligned_window_sill,
+                )
+                rounded_height = opening["rounded_height_m"]
             family_target_width = (
                 rounded_width + tolerances["door_frame_width_allowance_m"]
                 if opening_kind == "door"
@@ -693,11 +726,13 @@ def _build_openings(
                 {
                     "estimated_width_m": estimated_width,
                     "estimated_height_m": estimated_height,
-                    "estimated_sill_m": opening["base_or_sill_m"],
+                    "estimated_sill_m": estimated_sill,
                     "rounded_width_m": rounded_width,
                     "rounded_height_m": rounded_height,
                 }
             )
+            if opening_kind == "window":
+                opening["rounded_base_or_sill_m"] = opening["base_or_sill_m"]
         except TopologyValidationError as exc:
             review_item = _opening_review_item(candidate, opening_kind, str(exc))
             review_item["source_ids"] = sources
@@ -782,6 +817,22 @@ def _build_openings(
                         "selected_height_m": None,
                         "match_score": None,
                         "status": "pending_revit_catalog",
+                        **(
+                            {
+                                "maximum_allowed_height_m": opening[
+                                    "maximum_allowed_height_m"
+                                ],
+                                "head_clearance_m": opening["head_clearance_m"],
+                                "height_constraint_status": opening[
+                                    "height_constraint_status"
+                                ],
+                                "sill_alignment_status": opening[
+                                    "sill_alignment_status"
+                                ],
+                            }
+                            if opening_kind == "window"
+                            else {}
+                        ),
                     },
                     "revit": {"level": level},
                 },
@@ -1012,6 +1063,239 @@ def _build_structural_actions(
         beam_action["parameters"]["provenance"] = "ceiling_connected_depth"
         actions.append(beam_action)
     return actions, diagnostics
+
+
+def _apply_door_beam_constraints(
+    opening_actions: list[dict[str, Any]],
+    structural_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    beams = [
+        action
+        for action in structural_actions
+        if action.get("action") == "create_beam"
+    ]
+    if not beams:
+        return opening_actions, []
+
+    family_by_opening = {
+        action.get("parameters", {}).get("opening_action_id"): action
+        for action in opening_actions
+        if action.get("action") == "place_hosted_family"
+    }
+    remove_ids: set[str] = set()
+    diagnostics: list[dict[str, Any]] = []
+    for opening_action in opening_actions:
+        parameters = opening_action.get("parameters", {})
+        opening = parameters.get("opening", {})
+        if (
+            opening_action.get("action") != "create_wall_opening"
+            or str(opening.get("kind", "")).lower() != "door"
+        ):
+            continue
+
+        blocking_beams = [
+            beam
+            for beam in beams
+            if _door_beam_plan_overlap(
+                opening_action,
+                beam,
+                tolerances["door_beam_plan_clearance_m"],
+            )
+        ]
+        if not blocking_beams:
+            continue
+
+        soffits = [
+            (_beam_soffit_elevation(beam), beam)
+            for beam in blocking_beams
+        ]
+        soffits = [item for item in soffits if item[0] is not None]
+        if not soffits:
+            continue
+        soffit, controlling_beam = min(
+            soffits,
+            key=lambda item: (float(item[0]), item[1]["action_id"]),
+        )
+        soffit = float(soffit)
+        corners = opening.get("corner_points", [])
+        if len(corners) != 2 or any(len(point) != 3 for point in corners):
+            continue
+        bottom = min(float(corners[0][2]), float(corners[1][2]))
+        maximum_height = (
+            soffit
+            - tolerances["door_beam_head_clearance_m"]
+            - bottom
+        )
+        measured_height = float(opening.get("height_m", 0.0))
+        blocking_source_ids = list(
+            dict.fromkeys(
+                source
+                for beam in blocking_beams
+                for source in beam.get("source_ids", [])
+            )
+        )
+        family_action = family_by_opening.get(opening_action["action_id"])
+        minimum_door_height = 1.80
+        if (
+            maximum_height < minimum_door_height
+            or measured_height > maximum_height + tolerances["vertical_bound_m"]
+            or family_action is None
+        ):
+            remove_ids.add(opening_action["action_id"])
+            if family_action is not None:
+                remove_ids.add(family_action["action_id"])
+            diagnostics.append(
+                {
+                    "action_id": f"review_{opening_action['action_id']}_beam_clearance",
+                    "item_kind": "opening",
+                    "reason": (
+                        "Door is review-only because its measured head cannot "
+                        "fit below the controlling structural beam with the "
+                        "configured clearance."
+                    ),
+                    "source_ids": opening_action.get("source_ids", []),
+                    "blocking_source_ids": blocking_source_ids,
+                    "confidence": float(opening_action.get("confidence", 0.0)),
+                    "provenance": parameters.get("provenance"),
+                    "host_key": parameters.get("host_key"),
+                    "measured_height_m": measured_height,
+                    "maximum_allowed_height_m": maximum_height,
+                    "beam_soffit_elevation_m": soffit,
+                    "head_clearance_m": tolerances["door_beam_head_clearance_m"],
+                    "controlling_beam_action_id": controlling_beam["action_id"],
+                    "approval": {"required": False, "state": "review_only"},
+                }
+            )
+            continue
+
+        family_match = family_action["parameters"]["family_match"]
+        targets = family_match.get("rounded_target_dimensions_m", [])
+        if len(targets) != 2:
+            continue
+        safe_target_height = _floor_to_step(
+            maximum_height,
+            tolerances["door_rounding_m"],
+        )
+        if safe_target_height < minimum_door_height:
+            remove_ids.update(
+                {opening_action["action_id"], family_action["action_id"]}
+            )
+            diagnostics.append(
+                {
+                    "action_id": f"review_{opening_action['action_id']}_beam_clearance",
+                    "item_kind": "opening",
+                    "reason": (
+                        "Door is review-only because no standard rounded height "
+                        "fits below the structural beam."
+                    ),
+                    "source_ids": opening_action.get("source_ids", []),
+                    "blocking_source_ids": blocking_source_ids,
+                    "confidence": float(opening_action.get("confidence", 0.0)),
+                    "host_key": parameters.get("host_key"),
+                    "maximum_allowed_height_m": maximum_height,
+                    "approval": {"required": False, "state": "review_only"},
+                }
+            )
+            continue
+
+        constrained_target = min(float(targets[1]), safe_target_height)
+        family_match["rounded_target_dimensions_m"][1] = constrained_target
+        family_match["generated_type_name"] = _generated_type_name(
+            "door",
+            float(targets[0]),
+            constrained_target,
+        )
+        family_match["maximum_allowed_height_m"] = maximum_height
+        family_match["head_clearance_m"] = tolerances[
+            "door_beam_head_clearance_m"
+        ]
+        family_match["height_constraint_status"] = "beam_head_clearance"
+        family_match["height_constraint_source_ids"] = blocking_source_ids
+        parameters["head_constraint"] = {
+            "status": "beam_head_clearance",
+            "maximum_allowed_height_m": maximum_height,
+            "beam_soffit_elevation_m": soffit,
+            "head_clearance_m": tolerances["door_beam_head_clearance_m"],
+            "controlling_beam_action_id": controlling_beam["action_id"],
+            "blocking_source_ids": blocking_source_ids,
+        }
+
+    return (
+        [
+            action
+            for action in opening_actions
+            if action.get("action_id") not in remove_ids
+        ],
+        diagnostics,
+    )
+
+
+def _door_beam_plan_overlap(
+    opening_action: dict[str, Any],
+    beam_action: dict[str, Any],
+    clearance: float,
+) -> bool:
+    corners = opening_action.get("parameters", {}).get("opening", {}).get(
+        "corner_points", []
+    )
+    geometry = beam_action.get("parameters", {}).get("geometry_for_revit", {})
+    centerline = geometry.get("centerline", [])
+    section = geometry.get("rounded_section_m", [])
+    if (
+        len(corners) != 2
+        or any(len(point) != 3 for point in corners)
+        or len(centerline) != 2
+        or any(len(point) != 3 for point in centerline)
+        or len(section) != 2
+    ):
+        return False
+    beam_width = float(section[0])
+    if beam_width <= 0:
+        return False
+    p0, p1 = centerline
+    along_x = abs(float(p1[0]) - float(p0[0])) >= abs(
+        float(p1[1]) - float(p0[1])
+    )
+    half_width = beam_width / 2.0
+    if along_x:
+        beam_min_x = min(float(p0[0]), float(p1[0])) - clearance
+        beam_max_x = max(float(p0[0]), float(p1[0])) + clearance
+        beam_min_y = min(float(p0[1]), float(p1[1])) - half_width - clearance
+        beam_max_y = max(float(p0[1]), float(p1[1])) + half_width + clearance
+    else:
+        beam_min_x = min(float(p0[0]), float(p1[0])) - half_width - clearance
+        beam_max_x = max(float(p0[0]), float(p1[0])) + half_width + clearance
+        beam_min_y = min(float(p0[1]), float(p1[1])) - clearance
+        beam_max_y = max(float(p0[1]), float(p1[1])) + clearance
+    door_min_x = min(float(corners[0][0]), float(corners[1][0]))
+    door_max_x = max(float(corners[0][0]), float(corners[1][0]))
+    door_min_y = min(float(corners[0][1]), float(corners[1][1]))
+    door_max_y = max(float(corners[0][1]), float(corners[1][1]))
+    return (
+        door_max_x >= beam_min_x
+        and door_min_x <= beam_max_x
+        and door_max_y >= beam_min_y
+        and door_min_y <= beam_max_y
+    )
+
+
+def _beam_soffit_elevation(beam_action: dict[str, Any]) -> float | None:
+    geometry = beam_action.get("parameters", {}).get("geometry_for_revit", {})
+    observed = geometry.get("observed_soffit_elevation_m")
+    if isinstance(observed, (int, float)) and math.isfinite(float(observed)):
+        return float(observed)
+    centerline = geometry.get("centerline", [])
+    section = geometry.get("rounded_section_m", [])
+    if len(centerline) != 2 or len(section) != 2:
+        return None
+    return min(float(point[2]) for point in centerline) - float(section[1])
+
+
+def _floor_to_step(value: float, step: float) -> float:
+    if not math.isfinite(value) or not math.isfinite(step) or step <= 0:
+        raise TopologyValidationError("Rounding values must be finite and positive.")
+    return round(math.floor((value + 1e-9) / step) * step, 9)
 
 
 def _structural_action(
@@ -2623,6 +2907,113 @@ def _opening_observed_width(
     if kind == "door" and host_axis_width < 0.60:
         return max(bounds.width, bounds.depth)
     return host_axis_width
+
+
+def _aligned_window_sill(
+    opening_groups: list[list[dict[str, Any]]],
+    *,
+    wall_hosts: dict[str, dict[str, Any]],
+    base: float,
+    top: float,
+    tolerances: dict[str, float],
+) -> float:
+    observed_sills: list[float] = []
+    for group in opening_groups:
+        if not group or group[0]["kind"] != "window":
+            continue
+        host_key = group[0]["host_key"]
+        line = wall_hosts[host_key]["parameters"]["geometry_for_revit"]["centerline"]
+        grouped_bounds = _bounds_envelope(item["bounds"] for item in group)
+        try:
+            _validate_opening_observation(
+                grouped_bounds,
+                line=line,
+                kind="window",
+            )
+            opening = _opening_rectangle(
+                grouped_bounds,
+                line=line,
+                kind="window",
+                base=base,
+                top=top,
+                corner_clearance=tolerances["opening_corner_clearance_m"],
+            )
+            _validate_opening_dimensions(opening, kind="window")
+        except TopologyValidationError:
+            continue
+        observed_sills.append(float(opening["base_or_sill_m"]))
+
+    if observed_sills:
+        sill = sum(observed_sills) / len(observed_sills)
+    else:
+        sill = tolerances["window_preferred_sill_m"]
+    sill = min(
+        tolerances["window_max_sill_m"],
+        max(tolerances["window_min_sill_m"], sill),
+    )
+    return _round_to_step(sill, tolerances["window_sill_rounding_m"])
+
+
+def _normalize_window_opening(
+    opening: dict[str, Any],
+    *,
+    base: float,
+    top: float,
+    tolerances: dict[str, float],
+    aligned_sill_m: float | None = None,
+) -> None:
+    height_rounding = tolerances["window_rounding_m"]
+    normalized_sill = aligned_sill_m
+    if normalized_sill is None:
+        fallback_sill = min(
+            tolerances["window_max_sill_m"],
+            max(
+                tolerances["window_min_sill_m"],
+                tolerances["window_preferred_sill_m"],
+            ),
+        )
+        normalized_sill = _round_to_step(
+            fallback_sill,
+            tolerances["window_sill_rounding_m"],
+        )
+    corners = opening.get("corner_points")
+    if (
+        not isinstance(corners, list)
+        or len(corners) != 2
+        or not all(isinstance(point, list) and len(point) >= 3 for point in corners)
+    ):
+        raise TopologyValidationError("Window opening corners are invalid.")
+
+    lower_z = base + normalized_sill
+    observed_head_z = float(corners[1][2])
+    minimum_guard = tolerances["window_head_clearance_m"]
+    ceiling_guard = max(minimum_guard, tolerances["vertical_bound_m"])
+    guarded_head_z = top - ceiling_guard
+    target_head_z = min(observed_head_z, guarded_head_z)
+    candidate_height = target_head_z - lower_z
+    normalized_height = _floor_to_step(candidate_height, height_rounding)
+    if normalized_height < 0.35:
+        raise TopologyValidationError(
+            "Window becomes too short after sill alignment and scan-head preservation."
+        )
+
+    upper_z = lower_z + normalized_height
+    actual_head_clearance = max(0.0, top - upper_z)
+    corners[0][2] = lower_z
+    corners[1][2] = upper_z
+
+    opening["base_or_sill_m"] = normalized_sill
+    opening["height_m"] = normalized_height
+    opening["rounded_height_m"] = normalized_height
+    opening["rounded_base_or_sill_m"] = normalized_sill
+    opening["maximum_allowed_height_m"] = normalized_height
+    opening["head_clearance_m"] = actual_head_clearance
+    opening["sill_alignment_status"] = "average_observed_sill"
+    opening["height_constraint_status"] = (
+        "scan_head_preserved"
+        if observed_head_z <= guarded_head_z
+        else "ceiling_guard"
+    )
 
 
 def _validate_opening_dimensions(opening: dict[str, Any], *, kind: str) -> None:

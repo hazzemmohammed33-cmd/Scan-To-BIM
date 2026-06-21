@@ -520,6 +520,29 @@
                 result.Errors.Add(
                     $"{prefix}: hosted family requires opening_action_id, host_key, and family_category.");
             }
+            FamilyMatchDecision match = action.Parameters.FamilyMatch;
+            if (match.MaximumAllowedHeightM.HasValue)
+            {
+                double maximum = match.MaximumAllowedHeightM.Value;
+                if (!IsFinite(maximum) || maximum <= 0)
+                {
+                    result.Errors.Add(
+                        $"{prefix}: maximum_allowed_height_m must be finite and positive.");
+                }
+                else if (match.RoundedTargetDimensionsM.Count >= 2 &&
+                    match.RoundedTargetDimensionsM[1] > maximum + 1e-9)
+                {
+                    result.Errors.Add(
+                        $"{prefix}: hosted family target exceeds maximum_allowed_height_m.");
+                }
+            }
+            if (match.HeadClearanceM.HasValue &&
+                (!IsFinite(match.HeadClearanceM.Value) ||
+                 match.HeadClearanceM.Value <= 0))
+            {
+                result.Errors.Add(
+                    $"{prefix}: head_clearance_m must be finite and positive.");
+            }
         }
     }
 }
