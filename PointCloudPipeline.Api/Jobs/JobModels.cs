@@ -79,6 +79,8 @@ namespace PointCloudPipeline.Api.Jobs
         public string? ErrorMessage { get; set; }
         public string PlanningMode { get; set; } = string.Empty;
         public string PlanningDetail { get; set; } = string.Empty;
+        public string RandLaStatus { get; set; } = "pending";
+        public string RandLaDetail { get; set; } = string.Empty;
         public DateTimeOffset CreatedAtUtc { get; init; }
         public DateTimeOffset? StartedAtUtc { get; set; }
         public DateTimeOffset? CompletedAtUtc { get; set; }
@@ -125,6 +127,8 @@ namespace PointCloudPipeline.Api.Jobs
                 errorMessage = ErrorMessage,
                 planningMode = PlanningMode,
                 planningDetail = PlanningDetail,
+                randLaStatus = RandLaStatus,
+                randLaDetail = RandLaDetail,
                 artifactCount = Artifacts.Count
             };
         }

@@ -1,3 +1,5 @@
+import type { RandLaStatus } from '../state/randLaStatus.ts'
+
 export const processingStages = [
   {
     key: 'preprocessing',
@@ -49,14 +51,24 @@ export const processingStages = [
   },
 ] as const
 
-export type ProcessingStageStatus = 'done' | 'running' | 'pending'
+export type ProcessingStageStatus = 'done' | 'running' | 'pending' | 'failed'
 
 export function processingStageStatus(
   index: number,
   stage: string,
   progress: number,
+  randLaStatus?: RandLaStatus,
 ): ProcessingStageStatus {
   const normalizedStage = stage.toLowerCase().replace(/[\s_-]+/g, '')
+
+  if (processingStages[index].key === 'classification') {
+    if (randLaStatus === 'failed') return 'failed'
+    if (randLaStatus === 'running') return 'running'
+    if (randLaStatus === 'succeeded') return 'done'
+    if (randLaStatus === 'skipped') return 'pending'
+    return normalizedStage.includes('segmentclassification') ? 'running' : 'pending'
+  }
+
   const matchedStageIndex = processingStages.findIndex(({ key, label, aliases }) =>
     normalizedStage.includes(key) ||
     normalizedStage.includes(label.toLowerCase().replace(/[\s_-]+/g, '')) ||

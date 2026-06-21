@@ -61,9 +61,13 @@ namespace PointCloudEngine.Pipeline.Stages
                 context.Logger.Info($"  RandLA request metadata: point_count={bundle.PointCount:N0}, geometry_only={bundle.GeometryOnly}, label_space={context.Config.RandLa.LabelSpace}, max_points_per_pass={context.Config.RandLa.MaxPointsPerPass:N0}");
 
                 var sceneClassifier = new RandLaSceneClassifier(context.Config.RandLaEndpoint);
+                string requestedCheckpointArea = string.IsNullOrWhiteSpace(context.ActiveCheckpointArea)
+                    ? context.Config.Sidecar.CheckpointArea
+                    : context.ActiveCheckpointArea;
+                context.Logger.Info($"  RandLA request checkpoint: {requestedCheckpointArea}");
                 if (sceneClassifier.TryPredict(
                     bundle,
-                    context.Config.Sidecar.CheckpointArea,
+                    requestedCheckpointArea,
                     context.Config.RandLa.LabelSpace,
                     context.Config.RandLa.MaxPointsPerPass,
                     context.Config.RandLa.RequestTimeoutSeconds,

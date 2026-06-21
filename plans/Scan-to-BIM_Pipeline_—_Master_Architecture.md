@@ -59,6 +59,12 @@ already-running worker. This prevents a stale process that exposes `/health`
 but not the active RandLA prediction contract from being treated as usable
 learned inference.
 
+After a worker passes health validation, classification requests use the exact
+checkpoint-area identifier reported by that worker. This keeps equivalent local
+folder spellings such as `Area1` and `Area_1` compatible with workers that were
+started before checkpoint-area normalization was added, avoiding a request-time
+`409 Conflict` followed by silent geometry-only fallback.
+
 ### External RandLA Reference
 
 The upstream RandLA-Net implementation is tracked as a Git submodule at:
@@ -197,6 +203,17 @@ worker when present, probe the predict route, auto-launch the configured
 loopback worker when absent, and mark learned inference degraded only after that
 startup/polling flow fails. The runtime YAML loader accepts the checked-in
 `randla_*` key names for endpoint and learned acceptance gates.
+Job status exposes `randLaStatus` and `randLaDetail` independently of overall
+job success. The Studio processing panel uses that outcome for the RandLA
+milestone: successful inference shows a check, degraded geometry fallback shows
+a red X, and the failure detail is added as a persistent Activity / Issues error.
+At terminal success the Studio reconciles a missing or non-terminal RandLA job
+status against `quality_status.learned_inference_degraded` in the published
+`*_ai_revit_review.json`, so confirmed learned inference cannot remain visually
+pending because of a missed transient status update.
+The same reconciliation runs when a completed processing screen is reopened
+from persisted Studio state, repairing older gray RandLA milestones without
+requiring the point-cloud job to be rerun.
 Studio job polling uses a 1-second interval with a 15-minute elapsed-time
 deadline. The job status response owns `progressPercent` and `progressStage`;
 progress advances from completed pipeline stages, Revit artifact preparation,

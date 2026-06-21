@@ -100,10 +100,41 @@ namespace PointCloudPipeline.Api.Jobs
                 job.Stage = JobStage.Pipeline;
                 await _repository.UpdateAsync(job, cancellationToken);
                 var executor = new PipelineExecutor(stages);
+                job.RandLaStatus = job.PipelineConfig.ShouldAttemptRandLa ? "pending" : "skipped";
+                job.RandLaDetail = job.PipelineConfig.ShouldAttemptRandLa
+                    ? "Waiting for RandLA classification."
+                    : "RandLA was skipped by the selected classification mode.";
                 ApiRandLaSidecarManager.EnsureSidecarAvailable(context);
                 int totalWorkUnits = stages.Count + 2;
                 await executor.ExecuteAsync(context, async progress =>
                 {
+                    if (progress.StageName == "Segment classification" &&
+                        progress.CompletedStages < stages.Count)
+                    {
+                        job.RandLaStatus = job.PipelineConfig.ShouldAttemptRandLa ? "running" : "skipped";
+                    }
+
+                    if (progress.CompletedStages > 0 &&
+                        stages[progress.CompletedStages - 1].Name == "Segment classification")
+                    {
+                        if (!job.PipelineConfig.ShouldAttemptRandLa)
+                        {
+                            job.RandLaStatus = "skipped";
+                        }
+                        else if (context.LearnedInferenceDegraded || context.RandLaPrediction is null)
+                        {
+                            job.RandLaStatus = "failed";
+                            job.RandLaDetail = context.LearnedInferenceDegradedReason
+                                ?? "RandLA did not return a usable prediction; geometry fallback was used.";
+                        }
+                        else
+                        {
+                            job.RandLaStatus = "succeeded";
+                            job.RandLaDetail =
+                                $"RandLA completed with checkpoint {context.ActiveCheckpointArea}/{context.ActiveCheckpointSnapshot}.";
+                        }
+                    }
+
                     job.ProgressPercent = (int)Math.Round(
                         progress.CompletedStages * 100d / totalWorkUnits,
                         MidpointRounding.AwayFromZero);

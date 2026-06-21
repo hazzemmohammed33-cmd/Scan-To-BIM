@@ -1378,6 +1378,16 @@ input[type="range"] {
   background: var(--warning);
 }
 
+.activity-items .error {
+  color: var(--danger);
+  border-color: rgb(var(--danger-rgb) / 45%);
+  background: rgb(var(--danger-rgb) / 8%);
+}
+
+.activity-items .error span {
+  background: var(--danger);
+}
+
 .activity-popover {
    position: fixed;
    left: 16px;
@@ -1594,6 +1604,10 @@ input[type="range"] {
 
 .stage-list .running {
   color: var(--primary);
+}
+
+.stage-list .failed {
+  color: var(--danger);
 }
 
 .stage-indicator {

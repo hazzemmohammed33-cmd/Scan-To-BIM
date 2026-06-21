@@ -28,11 +28,12 @@ import {
   hasBackendJobPollingTimedOut,
   isTerminalBackendJobStatus,
 } from './backendJobPolling.ts'
+import { randLaOutcomeFromReviewArtifact } from './randLaStatus.ts'
 
 interface ActivityEntry {
   id: number
   message: string
-  level: 'info' | 'success' | 'warning'
+  level: 'info' | 'success' | 'warning' | 'error'
   createdAt: string
 }
 
@@ -75,7 +76,7 @@ interface StudioState {
         identity: string
       },
     ) => Promise<RevitReviewResponse>
-   addActivity: (message: string, level?: ActivityEntry['level']) => void
+   addActivity: (message: string, level?: ActivityEntry['level'], persistent?: boolean) => void
  }
 
 const StudioContext = createContext<StudioState | null>(null)
@@ -309,7 +310,11 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
     }
   }, [artifactsByRoom, backendJobIdsByRoom, folders, rooms, source])
 
-  const addActivity = useCallback((message: string, level: ActivityEntry['level'] = 'info') => {
+  const addActivity = useCallback((
+    message: string,
+    level: ActivityEntry['level'] = 'info',
+    persistent = false,
+  ) => {
     const activityId = nextActivityId.current++
     const entry = createActivityEntry(activityId, message, level)
 
@@ -327,6 +332,10 @@ export function StudioStateProvider({ children }: PropsWithChildren) {
 
       return trimmedEntries
     })
+
+    if (persistent) {
+      return
+    }
 
     const timeoutId = window.setTimeout(() => {
       activityTimeouts.current.delete(activityId)
@@ -672,6 +681,7 @@ void (async () => {
          let jobSubmitted = false
          let finalStatusFailureCode: string | undefined
          let pollingTimedOut = false
+         let randLaFailureReported = false
         try {
           const file = await source.createRawJobFile(roomId)
           const room = roomsRef.current.find((entry) => entry.id === roomId)
@@ -724,7 +734,18 @@ void (async () => {
              status: mapBackendStatus(finalStatus.status),
              stage: finalStatus.progressStage ?? finalStatus.stage ?? 'Pipeline execution',
              progress: finalStatus.progressPercent ?? 0,
+             randLaStatus: finalStatus.randLaStatus,
+             randLaDetail: finalStatus.randLaDetail,
            })
+
+           if (finalStatus.randLaStatus === 'failed' && !randLaFailureReported) {
+             randLaFailureReported = true
+             addActivity(
+               `RandLA classification failed for ${roomId}: ${finalStatus.randLaDetail || 'geometry fallback was used.'}`,
+               'error',
+               true,
+             )
+           }
 
            if (isTerminalBackendJobStatus(finalStatus.status)) {
              break
@@ -768,6 +789,29 @@ void (async () => {
         setArtifactsByRoom((entries) => ({ ...entries, [roomId]: artifacts }))
         setArtifactRevision((value) => value + 1)
 
+        let resolvedRandLaStatus = finalStatus.randLaStatus
+        let resolvedRandLaDetail = finalStatus.randLaDetail
+        if (
+          (!resolvedRandLaStatus || resolvedRandLaStatus === 'pending' || resolvedRandLaStatus === 'running') &&
+          artifacts.some((artifact) => artifact.kind === 'ai_revit_review.json')
+        ) {
+          const reviewArtifact = await pipelineApiClient.getArtifactText(created.id, 'ai_revit_review.json')
+          const artifactOutcome = randLaOutcomeFromReviewArtifact(reviewArtifact)
+          if (artifactOutcome) {
+            resolvedRandLaStatus = artifactOutcome.status
+            resolvedRandLaDetail = artifactOutcome.detail
+          }
+        }
+
+        if (resolvedRandLaStatus === 'failed' && !randLaFailureReported) {
+          randLaFailureReported = true
+          addActivity(
+            `RandLA classification failed for ${roomId}: ${resolvedRandLaDetail || 'geometry fallback was used.'}`,
+            'error',
+            true,
+          )
+        }
+
         if (artifacts.some((artifact) => artifact.kind === 'segmented_xyz')) {
           source.attachArtifactLoader(roomId, 'segmented', () =>
             pipelineApiClient.getArtifactText(created.id, 'segmented_xyz'),
@@ -791,6 +835,8 @@ void (async () => {
           status: 'complete',
           stage: 'Artifacts ready',
           progress: 100,
+          randLaStatus: resolvedRandLaStatus,
+          randLaDetail: resolvedRandLaDetail,
         })
         setRevision((value) => value + 1)
         addActivity(`Backend artifacts published for ${roomId}`, 'success')

@@ -15,6 +15,10 @@ import type {
 import { pipelineApiClient } from '../api/pipelineApi.ts'
 import { studioDataProvider } from '../services/studioServices.ts'
 import { useStudioState } from '../state/StudioState.tsx'
+import {
+  randLaOutcomeFromReviewArtifact,
+  type RandLaStatus,
+} from '../state/randLaStatus.ts'
 
 export function roomLabel(room: RoomScan | undefined) {
   return room?.name ?? 'No room loaded'
@@ -972,17 +976,71 @@ export function useImportViewModel() {
 export function useProcessingViewModel() {
   const { roomId = 'room-101' } = useParams()
   const navigate = useNavigate()
-  const { rooms, beginProcessing, completeProcessing, pipelineJobs } = useStudioState()
+  const {
+    rooms,
+    beginProcessing,
+    completeProcessing,
+    pipelineJobs,
+    backendJobIdsByRoom,
+    folders,
+  } = useStudioState()
   const room = rooms.find((entry) => entry.id === roomId)
+  const folder = folders.find((entry) => entry.id === room?.folderId)
   const pointCloud = usePointCloudViewModel(roomId, 'raw')
   const job = pipelineJobs[roomId]
   const [progress, setProgress] = useState(18)
+  const [artifactRandLaStatus, setArtifactRandLaStatus] = useState<RandLaStatus>()
+  const [artifactRandLaDetail, setArtifactRandLaDetail] = useState<string>()
 
   useEffect(() => {
-    beginProcessing(roomId)
+    if (job?.status !== 'complete') {
+      beginProcessing(roomId)
+    }
     const timer = window.setInterval(() => setProgress((value) => Math.min(value + 7, 86)), 950)
     return () => window.clearInterval(timer)
-  }, [beginProcessing, roomId])
+  }, [beginProcessing, job?.status, roomId])
+
+  useEffect(() => {
+    const backendJobId = backendJobIdsByRoom[roomId]
+    const shouldReconcile =
+      job?.status === 'complete' &&
+      (!job.randLaStatus || job.randLaStatus === 'pending' || job.randLaStatus === 'running')
+    if (!shouldReconcile) {
+      return
+    }
+
+    const areaName = folder?.name.trim() || room?.floor || 'Area'
+    const roomName = room?.name ?? roomId
+    let cancelled = false
+    void pipelineApiClient.getScanArtifactText(areaName, roomName, 'ai_revit_review.json')
+      .catch(() => {
+        if (!backendJobId) throw new Error('No backend job is available for artifact fallback.')
+        return pipelineApiClient.getArtifactText(backendJobId, 'ai_revit_review.json')
+      })
+      .then((artifactJson) => {
+        if (cancelled) return
+        const outcome = randLaOutcomeFromReviewArtifact(artifactJson)
+        if (outcome) {
+          setArtifactRandLaStatus(outcome.status)
+          setArtifactRandLaDetail(outcome.detail)
+        }
+      })
+      .catch(() => {
+        // Keep the milestone unknown when no authoritative review artifact exists.
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    backendJobIdsByRoom,
+    folder?.name,
+    job?.randLaStatus,
+    job?.status,
+    room?.floor,
+    room?.name,
+    roomId,
+  ])
 
   const complete = () => {
     if (job?.status !== 'complete') {
@@ -998,6 +1056,8 @@ export function useProcessingViewModel() {
     room,
     progress: job?.progress ?? progress,
     stage: job?.stage ?? 'Semantic candidate generation',
+    randLaStatus: artifactRandLaStatus ?? job?.randLaStatus,
+    randLaDetail: artifactRandLaDetail ?? job?.randLaDetail,
     complete,
     completeDisabled: job?.status !== 'complete',
     ...pointCloud,

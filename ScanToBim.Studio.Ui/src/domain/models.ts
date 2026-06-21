@@ -82,6 +82,8 @@ export interface PipelineJob {
   status: PipelineStatus
   stage: string
   progress: number
+  randLaStatus?: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
+  randLaDetail?: string
 }
 
 export interface ProcessingDirectives {

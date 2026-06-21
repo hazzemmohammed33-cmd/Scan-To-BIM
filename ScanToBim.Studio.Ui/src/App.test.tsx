@@ -265,6 +265,54 @@ function seedStoredPipelineJobs() {
   )
 }
 
+function seedCompletedPipelineJobWithoutRandLaStatus() {
+  seedStoredRoom()
+  window.localStorage.setItem(
+    'scan-to-bim.studio.pipelineJobs',
+    JSON.stringify({
+      'room-101': {
+        roomId: 'room-101',
+        status: 'complete',
+        stage: 'Artifacts ready',
+        progress: 100,
+      },
+    }),
+  )
+  window.localStorage.setItem(
+    'scan-to-bim.studio.backendJobIdsByRoom',
+    JSON.stringify({ 'room-101': 'expired-job-id' }),
+  )
+}
+
+function mockSuccessfulRandLaArtifactFetch() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith('/health/ready')) {
+      return Response.json({ status: 'ready' })
+    }
+    if (url.endsWith('/health/services')) {
+      return Response.json({
+        api: { status: 'ok', endpoint: 'http://localhost:5055' },
+        ollama: { status: 'ok', endpoint: 'http://127.0.0.1:11434' },
+        sidecar: { status: 'ok', endpoint: 'http://127.0.0.1:8765', model: 'qwen3:8b' },
+      })
+    }
+    if (url.includes('/v1/scan-storage/artifact') && url.includes('ai_revit_review.json')) {
+      return Response.json({
+        quality_status: {
+          learned_inference_degraded: false,
+          learned_inference_degraded_reason: null,
+        },
+      })
+    }
+    if (url.endsWith('/demo/conferenceRoom_2_preview.txt')) {
+      return new Response(demoScanText, { status: 200 })
+    }
+
+    throw new Error(`Unexpected backend call in this test: ${url}`)
+  })
+}
+
 beforeEach(() => {
   window.localStorage.clear()
 })
@@ -278,6 +326,19 @@ afterEach(() => {
 })
 
 describe('Studio navigation and mock actions', () => {
+  it('checks RandLA from the published artifact when reopening a completed job', async () => {
+    mockSuccessfulRandLaArtifactFetch()
+    seedCompletedPipelineJobWithoutRandLaStatus()
+    window.history.pushState({}, '', '/processing/room-101')
+
+    render(<App />)
+
+    const randLaStage = await screen.findByText('RandLA Classification')
+    await waitFor(() => {
+      expect(randLaStage.closest('li')).toHaveAttribute('data-stage-status', 'done')
+    })
+  })
+
   it('navigates between operational screens', async () => {
     mockHealthFetch()
     seedStoredRoom()

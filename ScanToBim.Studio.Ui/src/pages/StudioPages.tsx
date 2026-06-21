@@ -5,6 +5,7 @@ import {
   RotateCcw,
   TriangleAlert,
   Upload,
+  X,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -264,7 +265,7 @@ export function ImportPage() {
 }
 
 export function ProcessingPage() {
-  const { roomId, room, cloud, loading, progress, stage, complete, completeDisabled } =
+  const { roomId, room, cloud, loading, progress, stage, randLaStatus, complete, completeDisabled } =
     useProcessingViewModel()
 
   return (
@@ -295,11 +296,13 @@ export function ProcessingPage() {
           </div>
           <ul className="stage-list">
             {processingStages.map((processingStage, index) => {
-              const status = processingStageStatus(index, stage, progress)
+              const status = processingStageStatus(index, stage, progress, randLaStatus)
               return (
                 <li key={processingStage.key} className={status} data-stage-status={status}>
                   {status === 'done' ? (
                     <Check size={13} aria-hidden="true" />
+                  ) : status === 'failed' ? (
+                    <X size={13} aria-hidden="true" />
                   ) : status === 'running' ? (
                     <RotateCcw size={13} aria-hidden="true" />
                   ) : (

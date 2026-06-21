@@ -32,6 +32,8 @@ export interface PipelineApiJobStatusResponse {
    startedAtUtc: string | null
    completedAtUtc: string | null
    errorMessage: string | null
+   randLaStatus?: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
+   randLaDetail?: string
    artifactCount: number
  }
 

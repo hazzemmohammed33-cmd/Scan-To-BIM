@@ -47,11 +47,15 @@ public sealed class PipelineProgressTests
         job.Stage = JobStage.Pipeline;
         job.ProgressPercent = 64;
         job.ProgressStage = "Segment classification";
+        job.RandLaStatus = "failed";
+        job.RandLaDetail = "worker returned 409 Conflict";
 
         string json = JsonSerializer.Serialize(job.ToStatusResponse());
 
         Assert.Contains("\"progressPercent\":64", json);
         Assert.Contains("\"progressStage\":\"Segment classification\"", json);
+        Assert.Contains("\"randLaStatus\":\"failed\"", json);
+        Assert.Contains("\"randLaDetail\":\"worker returned 409 Conflict\"", json);
     }
 
     private static (int Completed, int Total, string Name) ToTuple(PipelineStageProgress progress)
