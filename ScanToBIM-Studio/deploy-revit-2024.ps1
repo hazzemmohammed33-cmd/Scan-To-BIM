@@ -27,6 +27,41 @@ $deployedAssembly = Join-Path $deployedAddinDirectory "ScanToBIMStudio.dll"
 $publishedApiExecutable = Join-Path $apiPublishDirectory "PointCloudPipeline.Api.exe"
 $deployedApiExecutable = Join-Path $deployedBackendDirectory "PointCloudPipeline.Api.exe"
 
+$managedApiExecutables = @(
+    [System.IO.Path]::GetFullPath($publishedApiExecutable),
+    [System.IO.Path]::GetFullPath($deployedApiExecutable)
+)
+$runningApiProcesses = Get-CimInstance Win32_Process `
+    -Filter "Name = 'PointCloudPipeline.Api.exe'" `
+    -ErrorAction SilentlyContinue
+foreach ($apiProcess in $runningApiProcesses)
+{
+    if ([string]::IsNullOrWhiteSpace($apiProcess.ExecutablePath))
+    {
+        continue
+    }
+
+    $runningExecutable = [System.IO.Path]::GetFullPath($apiProcess.ExecutablePath)
+    if ($managedApiExecutables -notcontains $runningExecutable)
+    {
+        continue
+    }
+
+    Write-Host "Stopping deployed Pipeline API process $($apiProcess.ProcessId): $runningExecutable"
+    Stop-Process -Id $apiProcess.ProcessId -Force -ErrorAction Stop
+
+    $stopDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ((Get-Process -Id $apiProcess.ProcessId -ErrorAction SilentlyContinue) -and
+           [DateTime]::UtcNow -lt $stopDeadline)
+    {
+        Start-Sleep -Milliseconds 200
+    }
+    if (Get-Process -Id $apiProcess.ProcessId -ErrorAction SilentlyContinue)
+    {
+        throw "Pipeline API process $($apiProcess.ProcessId) did not stop; deployment cannot replace its files."
+    }
+}
+
 dotnet clean $solution `
     -c Release `
     -p:RevitInstallPath="C:\Program Files\Autodesk\Revit 2024" `
@@ -127,4 +162,5 @@ Write-Host "Studio UI: $(Join-Path $deployedAddinDirectory 'StudioUi\index.html'
 Write-Host "Host settings: $(Join-Path $deployedAddinDirectory 'StudioHostSettings.json')"
 Write-Host "Pipeline API: $deployedApiExecutable"
 Write-Host "Pipeline API auto-start endpoint: http://127.0.0.1:5055"
+Write-Host "The Pipeline API will restart automatically when ScanToBIM Studio opens."
 Write-Host "Supported: schema 1.1 geolocated room shells, hosted openings, columns, and beams."

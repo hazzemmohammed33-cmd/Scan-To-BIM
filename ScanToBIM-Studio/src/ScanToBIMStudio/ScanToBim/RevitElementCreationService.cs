@@ -50,7 +50,8 @@ namespace ScanToBIMStudio.ScanToBim
                 WallType type = RevitTypeResolutionService.Resolve<WallType>(
                     document,
                     action.Parameters.Revit.TargetType,
-                    action.Action);
+                    action.Action,
+                    action.Parameters.Geometry.ThicknessM);
                 double height = action.Parameters.Geometry.HeightM
                     ?? throw new InvalidOperationException("Wall height is required.");
                 element = Wall.Create(
@@ -73,7 +74,8 @@ namespace ScanToBIMStudio.ScanToBim
                 FloorType type = RevitTypeResolutionService.Resolve<FloorType>(
                     document,
                     action.Parameters.Revit.TargetType,
-                    action.Action);
+                    action.Action,
+                    action.Parameters.Geometry.ThicknessM);
                 element = Floor.Create(
                     document,
                     new List<CurveLoop>
@@ -97,7 +99,8 @@ namespace ScanToBIMStudio.ScanToBim
                 CeilingType type = RevitTypeResolutionService.Resolve<CeilingType>(
                     document,
                     action.Parameters.Revit.TargetType,
-                    action.Action);
+                    action.Action,
+                    action.Parameters.Geometry.ThicknessM);
                 element = Ceiling.Create(
                     document,
                     new List<CurveLoop>

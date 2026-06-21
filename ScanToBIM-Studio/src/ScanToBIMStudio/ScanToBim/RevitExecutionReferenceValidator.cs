@@ -94,12 +94,18 @@ namespace ScanToBIMStudio.ScanToBim
             string? typeName = action.Parameters.Revit.TargetType;
             return action.Action switch
             {
-                "create_wall" => wallTypes.Contains(typeName ?? string.Empty),
-                "create_floor" => floorTypes.Contains(typeName ?? string.Empty),
-                "create_ceiling" => ceilingTypes.Contains(typeName ?? string.Empty),
+                "create_wall" => CanUseFallback(typeName, wallTypes),
+                "create_floor" => CanUseFallback(typeName, floorTypes),
+                "create_ceiling" => CanUseFallback(typeName, ceilingTypes),
                 _ => false
             };
         }
+
+        private static bool CanUseFallback(
+            string? requestedName,
+            HashSet<string> availableTypes) =>
+            !string.IsNullOrWhiteSpace(requestedName) &&
+            availableTypes.Count > 0;
 
         private static bool IsCreateAction(AiRevitAction action)
         {

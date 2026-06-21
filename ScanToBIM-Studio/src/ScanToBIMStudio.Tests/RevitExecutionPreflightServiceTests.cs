@@ -7,7 +7,7 @@ namespace ScanToBIMStudio.Tests
     public sealed class RevitExecutionPreflightServiceTests
     {
         [Fact]
-        public void ValidateAvailableReferences_AggregatesAllMissingLevelsAndTypes()
+        public void ValidateAvailableReferences_AllowsGenericTypeFallback()
         {
             var plan = new AiRevitActionPlan
             {
@@ -26,10 +26,31 @@ namespace ScanToBIMStudio.Tests
                     new[] { "Generic Floor" },
                     new[] { "Generic Ceiling" });
 
-            Assert.Equal(3, errors.Count);
+            Assert.Single(errors);
             Assert.Contains(errors, item => item.Contains("Missing Level"));
-            Assert.Contains(errors, item => item.Contains("Missing Wall"));
-            Assert.Contains(errors, item => item.Contains("Missing Floor"));
+        }
+
+        [Fact]
+        public void ValidateAvailableReferences_RejectsMissingTypeWhenCategoryHasNoTypes()
+        {
+            var plan = new AiRevitActionPlan
+            {
+                Actions = new List<AiRevitAction>
+                {
+                    CreateAction("floor_1", "create_floor", "Level 1", "Finish Floor 100mm")
+                }
+            };
+
+            IReadOnlyList<string> errors =
+                RevitExecutionReferenceValidator.Validate(
+                    plan,
+                    new[] { "Level 1" },
+                    new[] { "Basic Wall" },
+                    System.Array.Empty<string>(),
+                    new[] { "Generic Ceiling" });
+
+            Assert.Single(errors);
+            Assert.Contains("Finish Floor 100mm", errors[0]);
         }
 
         [Theory]

@@ -648,7 +648,12 @@ default Pipeline API endpoint remains `http://localhost:5055`. The Revit 2024
 deployment publishes `PointCloudPipeline.Api` beside the add-in under
 `ScanToBIMStudio/Backend`, rewrites the deployed endpoint to
 `http://127.0.0.1:5055`, and enables API auto-start with the repository root as
-the working/scripts directory. This keeps the packaged Studio processing path
+the working/scripts directory. Before publishing or replacing backend files,
+the deployment script stops only Pipeline API processes whose executable path
+matches either this repository's publish output or the installed Revit backend;
+the Studio starts the refreshed backend again when it opens. This prevents a
+previous local API instance from locking the publish/deployment DLLs while
+leaving unrelated Pipeline API installations untouched. This keeps the packaged Studio processing path
 available without requiring an operator to run a separate backend command,
 while preserving access to the checked-in configuration, Python execution
 tools, and disposable `.tmp` jobs root. For source-tree operation,
@@ -1093,6 +1098,13 @@ and return a bounded action plan (`create_wall`, `create_floor`,
 `create_ceiling`, `merge_wall_fragments`, `ignore`, or `review`) rather than
 attempting to create Revit elements directly. The deterministic Revit layer is
 the only owner of model creation after user confirmation.
+If an approved wall, floor, or ceiling type is not loaded, execution duplicates
+a compatible default/generic system type under the requested name and adjusts
+its compound-structure thickness from `geometry.thickness_m`, falling back to a
+metric thickness embedded in the type name. Doors, windows, columns, and beams
+follow the same intent through family-type realization: a compatible loaded
+generic symbol is duplicated and its writable dimensions are set to the
+approved target dimensions. Exact loaded type matches are reused unchanged.
 For local Ollama planning, run `ml.ollama_revit_sidecar` and post this compact
 artifact to `/ai/plan-from-compact`. The sidecar constrains Qwen/Ollama output
 with the action-plan schema and rejects unknown actions, unknown source IDs, or

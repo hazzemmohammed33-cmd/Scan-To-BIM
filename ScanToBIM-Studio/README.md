@@ -25,7 +25,10 @@ Close Revit, then run:
 The script refuses to deploy while Revit is running because Revit keeps the
 loaded assembly locked until the process exits. It also publishes the Pipeline
 API into the deployed add-in's `Backend` folder and configures the packaged
-Studio to start that API automatically on `http://127.0.0.1:5055`.
+Studio to start that API automatically on `http://127.0.0.1:5055`. If a prior
+Pipeline API instance is running from this repository's publish output or the
+installed `Backend` folder, the script stops it before replacing files; Studio
+starts the refreshed instance the next time it opens.
 
 After deployment, reopen Revit 2024. The installed manifest points directly to:
 

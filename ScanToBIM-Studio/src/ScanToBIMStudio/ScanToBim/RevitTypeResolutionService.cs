@@ -9,7 +9,8 @@ namespace ScanToBIMStudio.ScanToBim
         public static T Resolve<T>(
             Document document,
             string? requestedName,
-            string action)
+            string action,
+            double? requestedThicknessM = null)
             where T : ElementType
         {
             List<T> available = new FilteredElementCollector(document)
@@ -29,7 +30,8 @@ namespace ScanToBIMStudio.ScanToBim
                 document,
                 available,
                 requestedName,
-                action);
+                action,
+                requestedThicknessM);
             if (duplicated != null)
             {
                 return duplicated;
@@ -125,10 +127,8 @@ namespace ScanToBIMStudio.ScanToBim
             {
                 return true;
             }
-            if (TryFindDuplicateSourceFloorType(
-                available.OfType<FloorType>(),
-                requestedName,
-                action) != null)
+            if (!string.IsNullOrWhiteSpace(requestedName) &&
+                FindCompatibleSource(available, document, action) != null)
             {
                 return true;
             }
@@ -153,66 +153,126 @@ namespace ScanToBIMStudio.ScanToBim
             Document document,
             List<T> available,
             string? requestedName,
-            string action)
+            string action,
+            double? requestedThicknessM)
             where T : ElementType
         {
-            FloorType? source = TryFindDuplicateSourceFloorType(
-                available.OfType<FloorType>(),
-                requestedName,
-                action);
+            T? source = FindCompatibleSource(available, document, action);
             if (source == null || string.IsNullOrWhiteSpace(requestedName))
             {
                 return null;
             }
-            ElementType duplicate = (ElementType)source.Duplicate(requestedName);
-            return duplicate as T;
+            T? duplicate = source.Duplicate(requestedName!.Trim()) as T;
+            if (duplicate == null)
+            {
+                return null;
+            }
+
+            double? thicknessM = PositiveThickness(requestedThicknessM);
+            if (!thicknessM.HasValue)
+            {
+                double? thicknessMm = ExtractMetricThicknessMm(requestedName);
+                thicknessM = thicknessMm.HasValue
+                    ? thicknessMm.Value / 1000.0
+                    : null;
+            }
+            if (thicknessM.HasValue)
+            {
+                ResizeHostType(duplicate, thicknessM.Value);
+            }
+            return duplicate;
         }
 
-        private static FloorType? TryFindDuplicateSourceFloorType(
-            IEnumerable<FloorType> available,
-            string? requestedName,
+        private static T? FindCompatibleSource<T>(
+            IEnumerable<T> available,
+            Document document,
             string action)
+            where T : ElementType
         {
-            if (!string.Equals(
-                    action,
-                    "create_floor",
-                    StringComparison.OrdinalIgnoreCase) ||
-                string.IsNullOrWhiteSpace(requestedName))
+            List<T> candidates = available.ToList();
+            ElementId defaultId =
+                document.GetDefaultElementTypeId(GetElementTypeGroup(action));
+            T? defaultType = document.GetElement(defaultId) as T;
+            if (defaultType != null && IsCompatible(defaultType, action))
             {
-                return null;
+                return defaultType;
             }
 
-            double? requestedThicknessMm = ExtractMetricThicknessMm(requestedName);
-            if (requestedThicknessMm == null)
+            T? generic = candidates.FirstOrDefault(
+                item =>
+                    IsCompatible(item, action) &&
+                    item.Name.IndexOf(
+                        "generic",
+                        StringComparison.OrdinalIgnoreCase) >= 0);
+            if (generic != null)
             {
-                return null;
+                return generic;
+            }
+            return candidates.FirstOrDefault(item => IsCompatible(item, action));
+        }
+
+        private static bool IsCompatible(ElementType type, string action)
+        {
+            return action switch
+            {
+                "create_wall" => type is WallType wall &&
+                    wall.Kind == WallKind.Basic,
+                "create_floor" => type is FloorType,
+                "create_ceiling" => type is CeilingType,
+                _ => false
+            };
+        }
+
+        private static void ResizeHostType(
+            ElementType type,
+            double requestedThicknessM)
+        {
+            if (!(type is HostObjAttributes hostType))
+            {
+                return;
+            }
+            CompoundStructure? structure = hostType.GetCompoundStructure();
+            if (structure == null)
+            {
+                return;
             }
 
-            List<FloorType> matches = available
+            IList<CompoundStructureLayer> layers = structure.GetLayers();
+            int adjustableIndex = layers
+                .Select((layer, index) => new { layer, index })
                 .Where(item =>
-                {
-                    double? existingThicknessMm =
-                        ExtractMetricThicknessMm(item.Name);
-                    return existingThicknessMm != null &&
-                        Math.Abs(
-                            existingThicknessMm.Value -
-                            requestedThicknessMm.Value) <= 1e-6;
-                })
-                .ToList();
-            if (matches.Count == 0)
+                    item.layer.Function != MaterialFunctionAssignment.Membrane)
+                .OrderByDescending(item => item.layer.Width)
+                .Select(item => item.index)
+                .DefaultIfEmpty(-1)
+                .First();
+            if (adjustableIndex < 0)
             {
-                return null;
+                return;
             }
 
-            FloorType? concrete = matches.FirstOrDefault(
-                item => item.Name.IndexOf(
-                    "concrete",
-                    StringComparison.OrdinalIgnoreCase) >= 0);
-            if (concrete != null)
+            double targetFeet = RevitProjectionService.ToFeet(requestedThicknessM);
+            double fixedWidth = layers
+                .Where((_, index) => index != adjustableIndex)
+                .Sum(layer => layer.Width);
+            double adjustableWidth = targetFeet - fixedWidth;
+            if (adjustableWidth <= 1e-9)
             {
-                return concrete;
+                throw new InvalidOperationException(
+                    $"Requested thickness {requestedThicknessM:0.###} m is smaller than the fixed layers in generic type '{type.Name}'.");
             }
-            return matches.Count == 1 ? matches[0] : null;
+            structure.SetLayerWidth(adjustableIndex, adjustableWidth);
+            hostType.SetCompoundStructure(structure);
+        }
+
+        private static double? PositiveThickness(double? value)
+        {
+            return value.HasValue &&
+                   value.Value > 0 &&
+                   !double.IsNaN(value.Value) &&
+                   !double.IsInfinity(value.Value)
+                ? value
+                : null;
         }
 
         private static double? ExtractMetricThicknessMm(string? name)
