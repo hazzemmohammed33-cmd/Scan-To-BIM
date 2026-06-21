@@ -1,4 +1,4 @@
-﻿{
+{
   "project_name": "Conference Room 1",
   "units": "meters",
   "target_tool": "Revit",
@@ -40,6 +40,7 @@
     "Beam": {
       "create": true,
       "min_length_m": 0.5,
+      "max_depth_m": 0.9,
       "default_revit_type": "Rectangular Beam",
       "preferred_family_name_contains": "Concrete",
       "preferred_family_file_path": "Concrete-Rectangular Beam.rfa"
@@ -115,9 +116,10 @@
     "slab_boundary_gap_m": 0.1,
     "wall_axis_drift_m": 0.08,
     "wall_direction_delta_deg": 3.0,
-    "wall_span_gap_m": 0.15,
+    "wall_span_gap_m": 0.25,
     "wall_thickness_delta_m": 0.03,
     "evidence_strength_tie_delta": 0.05
   }
 }
+
 

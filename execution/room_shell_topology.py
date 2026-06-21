@@ -1,4 +1,4 @@
-﻿"""Build a deterministic, approval-gated room shell from Revit handoff artifacts."""
+"""Build a deterministic, approval-gated room shell from Revit handoff artifacts."""
 
 from __future__ import annotations
 
@@ -918,6 +918,12 @@ def _build_structural_actions(
         section_width = bounds.depth if horizontal_x else bounds.width
         soffit_elevation = bounds.minimum[2]
         section_depth = ceiling_elevation - soffit_elevation
+        max_beam_depth = _configured_structural_max_depth_m(
+            project_context,
+            "Beam",
+        )
+        if max_beam_depth is not None and max_beam_depth > 0:
+            section_depth = min(section_depth, max_beam_depth)
         if length <= 0 or section_width <= 0:
             diagnostics.append(
                 _structural_review_item(group, "beam", "invalid grouped envelope")
@@ -3079,6 +3085,27 @@ def _configured_structural_family_file_path(
     return None
 
 
+def _configured_structural_max_depth_m(
+    project_context: dict[str, Any] | None,
+    category_name: str,
+) -> float | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("max_depth_m", "max_section_depth_m"):
+        value = category.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            numeric = float(value)
+            if math.isfinite(numeric) and numeric > 0:
+                return numeric
+    return None
+
+
 def _configured_default_revit_type(
     project_context: dict[str, Any] | None,
     category_name: str,
@@ -3235,6 +3262,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
 
 
 

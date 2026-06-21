@@ -1,4 +1,4 @@
-﻿"""Resolve cross-room element continuity before native Revit creation."""
+"""Resolve cross-room element continuity before native Revit creation."""
 
 from __future__ import annotations
 
@@ -1114,6 +1114,11 @@ def _harmonize_datums(
         canonical_actions,
         tolerances,
     )
+    wall_beam_clash_warnings = _harmonize_wall_beam_clashes(
+        canonical_actions,
+        dependent_actions,
+        tolerances,
+    )
     wall_warnings = _harmonize_wall_planar_offsets(
         canonical_actions,
         dependent_actions,
@@ -1134,6 +1139,7 @@ def _harmonize_datums(
     warnings.extend(shell_warnings)
     warnings.extend(beam_vertical_warnings)
     warnings.extend(beam_planar_warnings)
+    warnings.extend(wall_beam_clash_warnings)
     warnings.extend(wall_warnings)
     warnings.extend(surface_footprint_warnings)
     warnings.extend(opening_warnings)
@@ -1776,14 +1782,17 @@ def _wall_base_elevation(geometry: dict[str, Any]) -> float | None:
 
 
 def _beam_soffit_elevation(geometry: dict[str, Any]) -> float | None:
+    top = _beam_top_elevation(geometry)
+    rounded = geometry.get("rounded_section_m")
+    modeled_soffit = None
+    if _finite(top) and isinstance(rounded, list) and len(rounded) >= 2 and _finite(rounded[1]):
+        modeled_soffit = float(top) - float(rounded[1])
+    if geometry.get("section_depth_inferred") is True and modeled_soffit is not None:
+        return modeled_soffit
     soffit = geometry.get("observed_soffit_elevation_m")
     if _finite(soffit):
         return float(soffit)
-    top = _beam_top_elevation(geometry)
-    rounded = geometry.get("rounded_section_m")
-    if _finite(top) and isinstance(rounded, list) and len(rounded) >= 2 and _finite(rounded[1]):
-        return float(top) - float(rounded[1])
-    return None
+    return modeled_soffit
 
 def _harmonize_window_sills(
     canonical_actions: list[dict[str, Any]],
