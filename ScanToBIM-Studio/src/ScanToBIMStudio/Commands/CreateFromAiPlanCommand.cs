@@ -1,4 +1,4 @@
-﻿using Autodesk.Revit.Attributes;
+using Autodesk.Revit.Attributes;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using ScanToBIMStudio.ScanToBim;
@@ -541,6 +541,7 @@ namespace ScanToBIMStudio.Commands
                 }
             }
 
+            NormalizeWallJoins(document, hosts.Values);
             var openingService = new RevitOpeningCreationService();
             var familyService = new RevitHostedFamilyService();
             foreach (AiRevitAction openingAction in snapshot.ExecutableActions
@@ -904,6 +905,208 @@ namespace ScanToBIMStudio.Commands
             };
         }
 
+        private static void NormalizeWallJoins(
+            Document document,
+            IEnumerable<Wall> walls)
+        {
+            const double snapToleranceM = 0.25;
+            double snapToleranceFt =
+                RevitProjectionService.ToFeet(snapToleranceM);
+            List<Wall> wallList = walls.ToList();
+            foreach (Wall wall in wallList)
+            {
+                try
+                {
+                    WallUtils.AllowWallJoinAtEnd(wall, 0);
+                    WallUtils.AllowWallJoinAtEnd(wall, 1);
+                }
+                catch
+                {
+                }
+            }
+
+            SnapWallEndpointPass(
+                CollectWallEndpoints(wallList),
+                snapToleranceFt);
+            document.Regenerate();
+            SnapWallEndpointPass(
+                CollectWallEndpoints(wallList),
+                snapToleranceFt);
+            document.Regenerate();
+        }
+
+        private static void SnapWallEndpointPass(
+            List<WallEndpoint> endpoints,
+            double snapToleranceFt)
+        {
+            for (int i = 0; i < endpoints.Count; i++)
+            {
+                WallEndpoint seed = endpoints[i];
+                if (seed.Processed)
+                {
+                    continue;
+                }
+
+                List<WallEndpoint> cluster = CollectEndpointCluster(
+                    endpoints,
+                    i,
+                    snapToleranceFt);
+                if (cluster.Count < 2)
+                {
+                    continue;
+                }
+
+                XYZ target = ResolveJoinTarget(cluster);
+                foreach (WallEndpoint endpoint in cluster)
+                {
+                    SnapWallEndpoint(endpoint, target, snapToleranceFt);
+                }
+            }
+        }
+
+        private static List<WallEndpoint> CollectEndpointCluster(
+            List<WallEndpoint> endpoints,
+            int seedIndex,
+            double snapToleranceFt)
+        {
+            var cluster = new List<WallEndpoint>();
+            var queue = new Queue<int>();
+            endpoints[seedIndex].Processed = true;
+            queue.Enqueue(seedIndex);
+            while (queue.Count > 0)
+            {
+                int currentIndex = queue.Dequeue();
+                WallEndpoint current = endpoints[currentIndex];
+                cluster.Add(current);
+                for (int i = 0; i < endpoints.Count; i++)
+                {
+                    WallEndpoint candidate = endpoints[i];
+                    if (candidate.Processed ||
+                        candidate.Point.DistanceTo(current.Point) > snapToleranceFt)
+                    {
+                        continue;
+                    }
+
+                    candidate.Processed = true;
+                    queue.Enqueue(i);
+                }
+            }
+
+            return cluster;
+        }
+
+        private static List<WallEndpoint> CollectWallEndpoints(
+            IEnumerable<Wall> walls)
+        {
+            var endpoints = new List<WallEndpoint>();
+            foreach (Wall wall in walls)
+            {
+                LocationCurve? location = wall.Location as LocationCurve;
+                if (location == null)
+                {
+                    continue;
+                }
+
+                Line? line = location.Curve as Line;
+                if (line == null)
+                {
+                    continue;
+                }
+
+                double dx = Math.Abs(
+                    line.GetEndPoint(1).X - line.GetEndPoint(0).X);
+                double dy = Math.Abs(
+                    line.GetEndPoint(1).Y - line.GetEndPoint(0).Y);
+                bool isHorizontal = dx >= dy;
+                endpoints.Add(
+                    new WallEndpoint(
+                        wall,
+                        0,
+                        line.GetEndPoint(0),
+                        isHorizontal));
+                endpoints.Add(
+                    new WallEndpoint(
+                        wall,
+                        1,
+                        line.GetEndPoint(1),
+                        isHorizontal));
+            }
+            return endpoints;
+        }
+
+        private static XYZ ResolveJoinTarget(
+            IReadOnlyCollection<WallEndpoint> cluster)
+        {
+            List<WallEndpoint> horizontal = cluster
+                .Where(item => item.IsHorizontal)
+                .ToList();
+            List<WallEndpoint> vertical = cluster
+                .Where(item => !item.IsHorizontal)
+                .ToList();
+            double x = vertical.Count > 0
+                ? vertical.Average(item => item.Point.X)
+                : cluster.Average(item => item.Point.X);
+            double y = horizontal.Count > 0
+                ? horizontal.Average(item => item.Point.Y)
+                : cluster.Average(item => item.Point.Y);
+            double z = cluster.Average(item => item.Point.Z);
+            return new XYZ(x, y, z);
+        }
+
+        private static void SnapWallEndpoint(
+            WallEndpoint endpoint,
+            XYZ target,
+            double snapToleranceFt)
+        {
+            LocationCurve? location = endpoint.Wall.Location as LocationCurve;
+            if (location == null)
+            {
+                return;
+            }
+
+            Line? line = location.Curve as Line;
+            if (line == null)
+            {
+                return;
+            }
+
+            XYZ other = line.GetEndPoint(endpoint.EndIndex == 0 ? 1 : 0);
+            XYZ snapped = endpoint.IsHorizontal
+                ? new XYZ(target.X, other.Y, other.Z)
+                : new XYZ(other.X, target.Y, other.Z);
+            if (other.DistanceTo(snapped) <= snapToleranceFt / 2.0 ||
+                endpoint.Point.DistanceTo(snapped) <= 1e-9)
+            {
+                return;
+            }
+
+            location.Curve = endpoint.EndIndex == 0
+                ? Line.CreateBound(snapped, other)
+                : Line.CreateBound(other, snapped);
+            endpoint.Point = snapped;
+        }
+
+        private sealed class WallEndpoint
+        {
+            public WallEndpoint(
+                Wall wall,
+                int endIndex,
+                XYZ point,
+                bool isHorizontal)
+            {
+                Wall = wall;
+                EndIndex = endIndex;
+                Point = point;
+                IsHorizontal = isHorizontal;
+            }
+
+            public Wall Wall { get; }
+            public int EndIndex { get; }
+            public XYZ Point { get; set; }
+            public bool IsHorizontal { get; }
+            public bool Processed { get; set; }
+        }
+
         private static RevitFamilySizingResult DescribeStructuralSizing(
             AiRevitAction action)
         {
@@ -952,5 +1155,6 @@ namespace ScanToBIMStudio.Commands
         public string Code { get; }
     }
 }
+
 
 

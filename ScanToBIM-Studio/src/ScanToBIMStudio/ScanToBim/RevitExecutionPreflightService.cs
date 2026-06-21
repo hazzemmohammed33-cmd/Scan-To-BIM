@@ -12,15 +12,10 @@ namespace ScanToBIMStudio.ScanToBim
                 .OfClass(typeof(Level))
                 .Cast<Level>()
                 .Select(item => item.Name);
-            var wallTypes = CollectNames<WallType>(document);
-            var floorTypes = CollectNames<FloorType>(document);
-            var ceilingTypes = CollectNames<CeilingType>(document);
             var errors = RevitExecutionReferenceValidator.Validate(
+                document,
                 plan,
-                levels,
-                wallTypes,
-                floorTypes,
-                ceilingTypes).ToList();
+                levels).ToList();
             errors = errors.Concat(
                 RevitTopologyReferenceValidator.Validate(plan)).ToList();
             if (plan.IsNormalizedRoomShell)
@@ -82,7 +77,13 @@ namespace ScanToBIMStudio.ScanToBim
                     action.Parameters.FamilyMatch,
                     realization);
                 action.Parameters.ExecutionState =
-                    realization.IsReady ? "ready" : "review_required";
+                    realization.IsReady ||
+                    string.Equals(
+                        realization.Mode,
+                        "library_load_required",
+                        StringComparison.Ordinal)
+                        ? "ready"
+                        : "review_required";
             }
         }
 
@@ -99,4 +100,5 @@ namespace ScanToBIMStudio.ScanToBim
         }
     }
 }
+
 

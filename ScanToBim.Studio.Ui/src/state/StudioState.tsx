@@ -708,6 +708,7 @@ void (async () => {
             segmentPlaneOffsetThreshold: 0.03,
             scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
             randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
+            randLaRequestTimeoutSeconds: 300,
             randLaMinCoverage: 0.5,
             randLaMinVote: 0.65,
             randLaMinConfidence: 0.6,

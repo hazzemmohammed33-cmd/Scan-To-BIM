@@ -71,6 +71,7 @@ describe('PipelineApiClient', () => {
       segmentPlaneOffsetThreshold: 0.03,
       scanQualityThresholdsPath: 'config/scan_quality_thresholds_evaluation.yaml',
       randLaEndpoint: 'http://127.0.0.1:8002/predict_randla',
+      randLaRequestTimeoutSeconds: 300,
       randLaMinCoverage: 0.5,
       randLaMinVote: 0.65,
       randLaMinConfidence: 0.6,
@@ -99,6 +100,7 @@ describe('PipelineApiClient', () => {
     expect(body.get('SegmentPlaneOffsetThreshold')).toBe('0.03')
     expect(body.get('ScanQualityThresholdsPath')).toBe('config/scan_quality_thresholds_evaluation.yaml')
     expect(body.get('RandLaEndpoint')).toBe('http://127.0.0.1:8002/predict_randla')
+    expect(body.get('RandLaRequestTimeoutSeconds')).toBe('300')
     expect(body.get('RandLaMinCoverage')).toBe('0.5')
     expect(body.get('RandLaMinVote')).toBe('0.65')
     expect(body.get('RandLaMinConfidence')).toBe('0.6')

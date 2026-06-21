@@ -1,7 +1,25 @@
-﻿namespace ScanToBIMStudio.ScanToBim
+using Autodesk.Revit.DB;
+
+namespace ScanToBIMStudio.ScanToBim
 {
     public static class RevitExecutionReferenceValidator
     {
+        public static IReadOnlyList<string> Validate(
+            Document document,
+            AiRevitActionPlan plan,
+            IEnumerable<string> levels)
+        {
+            HashSet<string> availableLevels = levels.ToHashSet(
+                StringComparer.OrdinalIgnoreCase);
+            return ValidateCore(
+                plan,
+                availableLevels,
+                action => RevitTypeResolutionService.CanResolveRequestedType(
+                    document,
+                    action.Parameters.Revit.TargetType,
+                    action.Action));
+        }
+
         public static IReadOnlyList<string> Validate(
             AiRevitActionPlan plan,
             IEnumerable<string> levels,
@@ -9,14 +27,30 @@
             IEnumerable<string> floorTypes,
             IEnumerable<string> ceilingTypes)
         {
+            HashSet<string> availableLevels = levels.ToHashSet(
+                StringComparer.OrdinalIgnoreCase);
+            HashSet<string> availableWallTypes = wallTypes.ToHashSet(
+                StringComparer.OrdinalIgnoreCase);
+            HashSet<string> availableFloorTypes = floorTypes.ToHashSet(
+                StringComparer.OrdinalIgnoreCase);
+            HashSet<string> availableCeilingTypes = ceilingTypes.ToHashSet(
+                StringComparer.OrdinalIgnoreCase);
+            return ValidateCore(
+                plan,
+                availableLevels,
+                action => IsAvailableByAction(
+                    action,
+                    availableWallTypes,
+                    availableFloorTypes,
+                    availableCeilingTypes));
+        }
+
+        private static IReadOnlyList<string> ValidateCore(
+            AiRevitActionPlan plan,
+            HashSet<string> availableLevels,
+            Func<AiRevitAction, bool> typeExists)
+        {
             var errors = new List<string>();
-            var availableLevels = levels.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var typesByAction = new Dictionary<string, HashSet<string>>
-            {
-                ["create_wall"] = wallTypes.ToHashSet(StringComparer.OrdinalIgnoreCase),
-                ["create_floor"] = floorTypes.ToHashSet(StringComparer.OrdinalIgnoreCase),
-                ["create_ceiling"] = ceilingTypes.ToHashSet(StringComparer.OrdinalIgnoreCase)
-            };
             foreach (AiRevitAction action in plan.Actions.Where(IsCreateAction))
             {
                 string prefix = string.IsNullOrWhiteSpace(action.ActionId)
@@ -30,9 +64,8 @@
                 }
 
                 string? typeName = action.Parameters.Revit.TargetType;
-                HashSet<string> availableTypes = typesByAction[action.Action];
                 if (string.IsNullOrWhiteSpace(typeName) ||
-                    !availableTypes.Contains(typeName!))
+                    !typeExists(action))
                 {
                     errors.Add($"{prefix}: {action.Action} type '{typeName}' was not found.");
                 }
@@ -52,6 +85,22 @@
             return errors;
         }
 
+        private static bool IsAvailableByAction(
+            AiRevitAction action,
+            HashSet<string> wallTypes,
+            HashSet<string> floorTypes,
+            HashSet<string> ceilingTypes)
+        {
+            string? typeName = action.Parameters.Revit.TargetType;
+            return action.Action switch
+            {
+                "create_wall" => wallTypes.Contains(typeName ?? string.Empty),
+                "create_floor" => floorTypes.Contains(typeName ?? string.Empty),
+                "create_ceiling" => ceilingTypes.Contains(typeName ?? string.Empty),
+                _ => false
+            };
+        }
+
         private static bool IsCreateAction(AiRevitAction action)
         {
             return action.Action == "create_wall" ||
@@ -66,4 +115,3 @@
         }
     }
 }
-

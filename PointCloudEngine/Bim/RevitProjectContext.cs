@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -192,6 +192,8 @@ namespace PointCloudEngine.Bim
         public float? MaxThicknessM { get; init; }
         public float? MinAreaM2 { get; init; }
         public string DefaultRevitType { get; init; } = "Generic Model";
+        public string? PreferredFamilyNameContains { get; init; }
+        public string? PreferredFamilyFilePath { get; init; }
         public float? DefaultThicknessM { get; init; }
     }
 
@@ -518,3 +520,5 @@ namespace PointCloudEngine.Bim
         }
     }
 }
+
+

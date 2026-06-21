@@ -40,7 +40,13 @@ DEFAULT_TOLERANCES = {
     "wall_span_gap_m": 0.15,
     "wall_elevation_delta_m": 0.10,
     "wall_thickness_delta_m": 0.03,
+    "wall_planar_offset_delta_m": 0.08,
     "evidence_strength_tie_delta": 0.05,
+    "level_base_anchor_m": 0.15,
+    "surface_datum_delta_m": 0.12,
+    "facade_offset_delta_m": 0.75,
+    "opening_sill_delta_m": 0.12,
+    "opening_sill_outlier_pull_m": 0.80,
 }
 
 
@@ -85,6 +91,12 @@ def build_continuity_plan(
     )
     remaps = _hosted_dependency_remaps(source_plans, canonical_actions)
     dependent_actions = _dependent_actions(source_plans, canonical_actions)
+    harmonization = _harmonize_datums(
+        canonical_actions,
+        dependent_actions,
+        project_context or {},
+        tolerances,
+    )
     executable_actions = canonical_actions + dependent_actions
     _align_queue_window_sills(executable_actions)
     source_set = {
@@ -141,6 +153,8 @@ def build_continuity_plan(
             "superseded_action_count": len(superseded_actions),
             "non_merge_reason_count": len(non_merge),
             "blocked_queue_entry_count": len(queue_diagnostics),
+            "datum_harmonization_group_count": harmonization["group_count"],
+            "datum_harmonized_action_count": harmonization["action_count"],
         },
         "review_items": [
             {
@@ -153,7 +167,7 @@ def build_continuity_plan(
             if group["merge_status"] == "review_required"
         ],
         "diagnostics": queue_diagnostics,
-        "warnings": [],
+        "warnings": harmonization["warnings"],
     }
 
 
@@ -1157,6 +1171,1744 @@ def _canonical_wall_hosts(
     return mapping
 
 
+def _harmonize_datums(
+    canonical_actions: list[dict[str, Any]],
+    dependent_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+    tolerances: dict[str, float],
+) -> dict[str, Any]:
+    warnings: list[dict[str, Any]] = []
+    changed_action_ids: set[str] = set()
+
+    target_type_warnings = _harmonize_surface_target_types(
+        canonical_actions,
+        project_context,
+    )
+    structural_family_warnings = _harmonize_structural_family_preferences(
+        canonical_actions,
+        project_context,
+    )
+    surface_warnings = _harmonize_surface_datums(
+        canonical_actions,
+        project_context,
+        tolerances,
+    )
+    shell_warnings = _harmonize_shell_vertical_datums(
+        canonical_actions,
+        dependent_actions,
+        project_context,
+    )
+    beam_vertical_warnings = _harmonize_beam_vertical_datums(
+        canonical_actions,
+        project_context,
+    )
+    beam_planar_warnings = _harmonize_beam_planar_offsets(
+        canonical_actions,
+        tolerances,
+    )
+    wall_beam_clash_warnings = _harmonize_wall_beam_clashes(
+        canonical_actions,
+        dependent_actions,
+        tolerances,
+    )
+    wall_warnings = _harmonize_wall_planar_offsets(
+        canonical_actions,
+        dependent_actions,
+        tolerances,
+    )
+    opening_warnings = _harmonize_window_sills(
+        canonical_actions,
+        dependent_actions,
+        tolerances,
+    )
+    surface_footprint_warnings = _harmonize_surface_footprints(
+        canonical_actions,
+        tolerances,
+    )
+    warnings.extend(target_type_warnings)
+    warnings.extend(structural_family_warnings)
+    warnings.extend(surface_warnings)
+    warnings.extend(shell_warnings)
+    warnings.extend(beam_vertical_warnings)
+    warnings.extend(beam_planar_warnings)
+    warnings.extend(wall_beam_clash_warnings)
+    warnings.extend(wall_warnings)
+    warnings.extend(surface_footprint_warnings)
+    warnings.extend(opening_warnings)
+    for item in warnings:
+        for action_id in item.get("action_ids", []):
+            if isinstance(action_id, str) and action_id:
+                changed_action_ids.add(action_id)
+    return {
+        "warnings": warnings,
+        "group_count": len(warnings),
+        "action_count": len(changed_action_ids),
+    }
+
+
+def _harmonize_surface_target_types(
+    canonical_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    for action in canonical_actions:
+        action_name = str(action.get("action") or "")
+        if action_name not in {"create_floor", "create_ceiling"}:
+            continue
+        configured_type = _configured_surface_target_type(project_context, action_name)
+        if not configured_type:
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        revit = parameters.get("revit", {})
+        if not isinstance(revit, dict):
+            continue
+        current_type = str(revit.get("target_type") or "").strip()
+        if not current_type or current_type == configured_type:
+            revit["target_type"] = configured_type
+            continue
+        revit["target_type"] = configured_type
+        warnings.append(
+            {
+                "code": "surface_target_type_overridden",
+                "action": action_name,
+                "level": str(revit.get("level") or ""),
+                "configured_target_type": configured_type,
+                "action_ids": [str(action.get("action_id") or "")],
+                "changes": [
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_target_type": current_type,
+                        "to_target_type": configured_type,
+                    }
+                ],
+            }
+        )
+    return warnings
+
+
+def _harmonize_structural_family_preferences(
+    canonical_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    category_by_action = {
+        "create_column": "Column",
+        "create_beam": "Beam",
+    }
+    for action in canonical_actions:
+        action_name = str(action.get("action") or "")
+        category_name = category_by_action.get(action_name)
+        if not category_name:
+            continue
+        preferred_family = _configured_structural_family_preference(
+            project_context,
+            category_name,
+        )
+        preferred_family_file_path = _configured_structural_family_file_path(
+            project_context,
+            category_name,
+        )
+        if not preferred_family and not preferred_family_file_path:
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        family_match = parameters.get("family_match", {})
+        if not isinstance(family_match, dict):
+            continue
+        current = str(family_match.get("preferred_family_name_contains") or "").strip()
+        current_file_path = str(family_match.get("preferred_family_file_path") or "").strip()
+        if current == preferred_family and current_file_path == (preferred_family_file_path or ""):
+            continue
+        if preferred_family:
+            family_match["preferred_family_name_contains"] = preferred_family
+        if preferred_family_file_path:
+            family_match["preferred_family_file_path"] = preferred_family_file_path
+        warnings.append(
+            {
+                "code": "structural_family_preference_applied",
+                "action": action_name,
+                "category": category_name,
+                "preferred_family_name_contains": preferred_family,
+                "preferred_family_file_path": preferred_family_file_path,
+                "action_ids": [str(action.get("action_id") or "")],
+                "changes": [
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_preferred_family_name_contains": current,
+                        "to_preferred_family_name_contains": preferred_family,
+                        "from_preferred_family_file_path": current_file_path,
+                        "to_preferred_family_file_path": preferred_family_file_path,
+                    }
+                ],
+            }
+        )
+    return warnings
+
+def _harmonize_surface_datums(
+    canonical_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        action_name = str(action.get("action") or "")
+        if action_name not in {"create_floor", "create_ceiling"}:
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        revit = parameters.get("revit", {})
+        if not isinstance(revit, dict) or not _finite(revit.get("base_offset_m")):
+            continue
+        key = (
+            action_name,
+            str(revit.get("level") or ""),
+            str(revit.get("target_type") or ""),
+        )
+        grouped.setdefault(key, []).append(action)
+
+    warnings: list[dict[str, Any]] = []
+    for (action_name, level, target_type), actions in grouped.items():
+        clusters = _cluster_by_band(
+            actions,
+            lambda item: float(item["parameters"]["revit"]["base_offset_m"]),
+            tolerances["surface_datum_delta_m"],
+        )
+        for cluster in clusters:
+            if len(cluster) < 2:
+                continue
+            target_offset = _representative_cluster_value(
+                cluster,
+                lambda item: float(item["parameters"]["revit"]["base_offset_m"]),
+            )
+            if (
+                action_name == "create_floor"
+                and abs(target_offset) <= tolerances["level_base_anchor_m"]
+            ):
+                target_offset = 0.0
+            changed: list[dict[str, Any]] = []
+            for action in cluster:
+                current_offset = float(action["parameters"]["revit"]["base_offset_m"])
+                if abs(current_offset - target_offset) <= 1e-9:
+                    continue
+                _apply_surface_offset(action, project_context, target_offset)
+                changed.append(
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_offset_m": current_offset,
+                        "to_offset_m": target_offset,
+                    }
+                )
+            if changed:
+                warnings.append(
+                    {
+                        "code": "surface_datum_harmonized",
+                        "action": action_name,
+                        "level": level,
+                        "target_type": target_type,
+                        "target_offset_m": target_offset,
+                        "action_ids": [
+                            item["action_id"]
+                            for item in changed
+                            if item["action_id"]
+                        ],
+                        "changes": changed,
+                    }
+                )
+    return warnings
+
+
+def _harmonize_shell_vertical_datums(
+    canonical_actions: list[dict[str, Any]],
+    dependent_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+) -> list[dict[str, Any]]:
+    targets = _shell_level_targets(canonical_actions)
+    warnings: list[dict[str, Any]] = []
+    for level_name, target in sorted(targets.items()):
+        base_offset = target.get("floor_offset_m")
+        top_offset = target.get("ceiling_offset_m")
+        if not _finite(base_offset) or not _finite(top_offset):
+            continue
+        base_offset = float(base_offset)
+        top_offset = float(top_offset)
+        if top_offset <= base_offset:
+            continue
+        changed_action_ids: list[str] = []
+        level_elevation = _resolve_level_elevation_from_context(
+            project_context,
+            level_name,
+        )
+        for action in canonical_actions:
+            if action.get("action") != "create_wall":
+                continue
+            parameters = action.get("parameters", {})
+            if not isinstance(parameters, dict):
+                continue
+            revit = parameters.get("revit", {})
+            geometry = parameters.get("geometry_for_revit", {})
+            if not isinstance(revit, dict) or not isinstance(geometry, dict):
+                continue
+            if str(revit.get("level") or "") != level_name:
+                continue
+            current_base = revit.get("base_offset_m")
+            current_height = geometry.get("height_m")
+            if not _finite(current_base) or not _finite(current_height):
+                continue
+            current_base = float(current_base)
+            current_height = float(current_height)
+            new_height = top_offset - base_offset
+            changed = False
+            if abs(current_base - base_offset) > 1e-9:
+                revit["base_offset_m"] = base_offset
+                changed = True
+            if abs(current_height - new_height) > 1e-9:
+                geometry["height_m"] = new_height
+                changed = True
+            centerline = geometry.get("centerline")
+            if (
+                isinstance(centerline, list)
+                and len(centerline) == 2
+                and _valid_point(centerline[0])
+                and _valid_point(centerline[1])
+            ):
+                target_z = level_elevation + base_offset
+                if (
+                    abs(float(centerline[0][2]) - target_z) > 1e-9
+                    or abs(float(centerline[1][2]) - target_z) > 1e-9
+                ):
+                    centerline[0][2] = target_z
+                    centerline[1][2] = target_z
+                    changed = True
+            if changed:
+                action_id = str(action.get("action_id") or "")
+                if action_id:
+                    changed_action_ids.append(action_id)
+
+        for action in dependent_actions:
+            if action.get("action") != "create_wall_opening":
+                continue
+            parameters = action.get("parameters", {})
+            if not isinstance(parameters, dict):
+                continue
+            revit = parameters.get("revit", {})
+            opening = parameters.get("opening", {})
+            if not isinstance(revit, dict) or not isinstance(opening, dict):
+                continue
+            if str(revit.get("level") or "") != level_name:
+                continue
+            if not _realign_opening_to_base(opening, base_offset):
+                continue
+            action_id = str(action.get("action_id") or "")
+            if action_id:
+                changed_action_ids.append(action_id)
+
+        if changed_action_ids:
+            warnings.append(
+                {
+                    "code": "shell_vertical_datums_harmonized",
+                    "level": level_name,
+                    "target_floor_offset_m": base_offset,
+                    "target_ceiling_offset_m": top_offset,
+                    "action_ids": sorted(set(changed_action_ids)),
+                }
+            )
+    return warnings
+
+
+def _shell_level_targets(
+    canonical_actions: list[dict[str, Any]],
+) -> dict[str, dict[str, float]]:
+    grouped: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for action in canonical_actions:
+        action_name = str(action.get("action") or "")
+        if action_name not in {"create_floor", "create_ceiling"}:
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        revit = parameters.get("revit", {})
+        if not isinstance(revit, dict) or not _finite(revit.get("base_offset_m")):
+            continue
+        level_name = str(revit.get("level") or "")
+        entry = grouped.setdefault(level_name, {"create_floor": [], "create_ceiling": []})
+        entry[action_name].append(action)
+
+    targets: dict[str, dict[str, float]] = {}
+    for level_name, actions_by_type in grouped.items():
+        floors = actions_by_type.get("create_floor", [])
+        ceilings = actions_by_type.get("create_ceiling", [])
+        if not floors or not ceilings:
+            continue
+        targets[level_name] = {
+            "floor_offset_m": _representative_cluster_value(
+                floors,
+                lambda item: float(item["parameters"]["revit"]["base_offset_m"]),
+            ),
+            "ceiling_offset_m": _representative_cluster_value(
+                ceilings,
+                lambda item: float(item["parameters"]["revit"]["base_offset_m"]),
+            ),
+        }
+    return targets
+
+
+def _harmonize_beam_vertical_datums(
+    canonical_actions: list[dict[str, Any]],
+    project_context: dict[str, Any],
+) -> list[dict[str, Any]]:
+    targets = _shell_level_targets(canonical_actions)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        if not _beam_eligible_for_harmonization(action):
+            continue
+        level_name = str(
+            action.get("parameters", {}).get("revit", {}).get("level") or ""
+        )
+        if level_name:
+            grouped.setdefault(level_name, []).append(action)
+
+    warnings: list[dict[str, Any]] = []
+    for level_name, actions in grouped.items():
+        target = targets.get(level_name, {})
+        top_offset = target.get("ceiling_offset_m")
+        if not _finite(top_offset):
+            continue
+        top_elevation = (
+            _resolve_level_elevation_from_context(project_context, level_name)
+            + float(top_offset)
+        )
+        changed: list[dict[str, Any]] = []
+        for action in actions:
+            geometry = action.setdefault("parameters", {}).setdefault(
+                "geometry_for_revit", {}
+            )
+            current_top = _beam_top_elevation(geometry)
+            if not _finite(current_top) or abs(float(current_top) - top_elevation) <= 1e-9:
+                continue
+            _apply_beam_top_elevation(action, top_elevation)
+            changed.append(
+                {
+                    "action_id": str(action.get("action_id") or ""),
+                    "from_top_elevation_m": float(current_top),
+                    "to_top_elevation_m": top_elevation,
+                }
+            )
+        if changed:
+            warnings.append(
+                {
+                    "code": "beam_top_datum_harmonized",
+                    "level": level_name,
+                    "target_top_elevation_m": top_elevation,
+                    "action_ids": [
+                        item["action_id"] for item in changed if item["action_id"]
+                    ],
+                    "changes": changed,
+                }
+            )
+    return warnings
+
+
+def _harmonize_beam_planar_offsets(
+    canonical_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, tuple[float, float]], list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        if not _beam_eligible_for_harmonization(action):
+            continue
+        geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+        if not isinstance(geometry, dict):
+            continue
+        try:
+            line = _line_data(geometry)
+        except ContinuityError:
+            continue
+        level_name = str(
+            action.get("parameters", {}).get("revit", {}).get("level") or ""
+        )
+        direction_key = (
+            round(float(line["dir"][0]), 3),
+            round(float(line["dir"][1]), 3),
+        )
+        grouped.setdefault((level_name, direction_key), []).append(
+            {
+                "action": action,
+                "offset": _dot2(line["mid"], line["normal"]),
+                "normal": [float(line["normal"][0]), float(line["normal"][1])],
+            }
+        )
+
+    warnings: list[dict[str, Any]] = []
+    for (level_name, direction_key), actions in grouped.items():
+        clusters = _cluster_by_band(
+            actions,
+            lambda item: float(item["offset"]),
+            tolerances["beam_axis_drift_m"],
+        )
+        for cluster in clusters:
+            if len(cluster) < 2:
+                continue
+            target_offset = _representative_cluster_value(
+                cluster,
+                lambda item: float(item["offset"]),
+                item_selector=lambda item: item["action"],
+            )
+            changed: list[dict[str, Any]] = []
+            for item in cluster:
+                current_offset = float(item["offset"])
+                delta = target_offset - current_offset
+                if abs(delta) <= 1e-9:
+                    continue
+                normal = item["normal"]
+                action = item["action"]
+                if not _shift_beam_centerline(
+                    action,
+                    float(normal[0]) * delta,
+                    float(normal[1]) * delta,
+                ):
+                    continue
+                changed.append(
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_axis_offset_m": current_offset,
+                        "to_axis_offset_m": target_offset,
+                        "delta_m": delta,
+                    }
+                )
+            if changed:
+                warnings.append(
+                    {
+                        "code": "beam_axis_harmonized",
+                        "level": level_name,
+                        "direction": list(direction_key),
+                        "target_axis_offset_m": target_offset,
+                        "action_ids": [
+                            item["action_id"] for item in changed if item["action_id"]
+                        ],
+                        "changes": changed,
+                    }
+                )
+    return warnings
+
+
+def _harmonize_wall_beam_clashes(
+    canonical_actions: list[dict[str, Any]],
+    dependent_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    beams_by_level: dict[str, list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        if action.get("action") != "create_beam":
+            continue
+        geometry = action.get("parameters", {}).get("geometry_for_revit", {})
+        if not isinstance(geometry, dict):
+            continue
+        soffit = _beam_soffit_elevation(geometry)
+        if not _finite(soffit):
+            continue
+        level_name = str(action.get("parameters", {}).get("revit", {}).get("level") or "")
+        beams_by_level.setdefault(level_name, []).append(action)
+
+    max_opening_top_by_host: dict[str, float] = {}
+    for action in dependent_actions:
+        if action.get("action") != "create_wall_opening":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        opening = parameters.get("opening", {})
+        if not isinstance(opening, dict):
+            continue
+        host_key = str(parameters.get("host_key") or "")
+        sill = opening.get("base_or_sill_m")
+        height = opening.get("height_m")
+        if not host_key or not _finite(sill) or not _finite(height):
+            continue
+        max_opening_top_by_host[host_key] = max(
+            max_opening_top_by_host.get(host_key, float("-inf")),
+            float(sill) + float(height),
+        )
+
+    warnings: list[dict[str, Any]] = []
+    for action in canonical_actions:
+        if action.get("action") != "create_wall":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        revit = parameters.get("revit", {})
+        geometry = parameters.get("geometry_for_revit", {})
+        if not isinstance(revit, dict) or not isinstance(geometry, dict):
+            continue
+        level_name = str(revit.get("level") or "")
+        beams = beams_by_level.get(level_name, [])
+        if not beams:
+            continue
+        wall_base = _wall_base_elevation(geometry)
+        current_height = geometry.get("height_m")
+        if not _finite(wall_base) or not _finite(current_height):
+            continue
+        wall_base = float(wall_base)
+        current_top = wall_base + float(current_height)
+        host_key = str(parameters.get("host_key") or action.get("action_id") or "")
+        required_top = wall_base + 0.5
+        opening_top = max_opening_top_by_host.get(host_key)
+        if _finite(opening_top):
+            required_top = max(required_top, wall_base + float(opening_top) + 0.05)
+
+        best_soffit = None
+        best_beam_id = ""
+        for beam in beams:
+            beam_geometry = beam.get("parameters", {}).get("geometry_for_revit", {})
+            if not isinstance(beam_geometry, dict):
+                continue
+            if not _wall_overlaps_beam_in_plan(geometry, beam_geometry, tolerances):
+                continue
+            soffit = _beam_soffit_elevation(beam_geometry)
+            if not _finite(soffit):
+                continue
+            soffit = float(soffit)
+            if soffit >= current_top - 1e-9:
+                continue
+            if best_soffit is None or soffit < best_soffit:
+                best_soffit = soffit
+                best_beam_id = str(beam.get("action_id") or "")
+
+        if best_soffit is None:
+            continue
+        target_top = max(best_soffit, required_top)
+        if target_top >= current_top - 1e-9:
+            continue
+        new_height = target_top - wall_base
+        if new_height <= 0.5:
+            continue
+        geometry["height_m"] = new_height
+        geometry["top_elevation_m"] = target_top
+        warnings.append(
+            {
+                "code": "wall_top_trimmed_to_beam_soffit",
+                "level": level_name,
+                "action_ids": [str(action.get("action_id") or "")],
+                "beam_action_id": best_beam_id,
+                "changes": [
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_top_elevation_m": current_top,
+                        "to_top_elevation_m": target_top,
+                        "beam_soffit_elevation_m": best_soffit,
+                    }
+                ],
+            }
+        )
+    return warnings
+
+
+def _wall_overlaps_beam_in_plan(
+    wall_geometry: dict[str, Any],
+    beam_geometry: dict[str, Any],
+    tolerances: dict[str, float],
+) -> bool:
+    wall_line = _line_data(_wall_executable_geometry(wall_geometry))
+    beam_centerline = beam_geometry.get("centerline")
+    if not (
+        isinstance(beam_centerline, list)
+        and len(beam_centerline) == 2
+        and _valid_point(beam_centerline[0])
+        and _valid_point(beam_centerline[1])
+    ):
+        return False
+    beam_line = _line_data({"centerline": beam_centerline})
+    alignment = abs(_dot2(wall_line["dir"], beam_line["dir"]))
+    if alignment < math.cos(math.radians(5.0)):
+        return False
+
+    wall_mid = wall_line["mid"]
+    beam_mid = beam_line["mid"]
+    perpendicular_gap = abs(_dot2(_sub2(beam_mid, wall_mid), wall_line["normal"]))
+    wall_thickness = float(wall_geometry.get("thickness_m") or 0.2)
+    rounded = beam_geometry.get("rounded_section_m")
+    beam_width = (
+        float(rounded[0])
+        if isinstance(rounded, list) and len(rounded) >= 1 and _finite(rounded[0])
+        else 0.2
+    )
+    max_gap = max(0.10, wall_thickness / 2.0 + beam_width / 2.0 + 0.05)
+    if perpendicular_gap > max_gap:
+        return False
+
+    wall_values = sorted(
+        _dot2(_sub2(point, wall_line["origin"]), wall_line["dir"])
+        for point in (wall_line["p0"], wall_line["p1"])
+    )
+    beam_values = sorted(
+        _dot2(_sub2(point, wall_line["origin"]), wall_line["dir"])
+        for point in (beam_line["p0"], beam_line["p1"])
+    )
+    overlap = _interval_overlap(
+        wall_values[0],
+        wall_values[1],
+        beam_values[0],
+        beam_values[1],
+    )
+    return overlap >= max(0.20, float(tolerances.get("relationship_min_overlap_m", 0.05)))
+
+
+def _wall_base_elevation(geometry: dict[str, Any]) -> float | None:
+    centerline = geometry.get("centerline")
+    if (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return (float(centerline[0][2]) + float(centerline[1][2])) / 2.0
+    top = geometry.get("top_elevation_m")
+    height = geometry.get("height_m")
+    if _finite(top) and _finite(height):
+        return float(top) - float(height)
+    return None
+
+
+def _beam_soffit_elevation(geometry: dict[str, Any]) -> float | None:
+    top = _beam_top_elevation(geometry)
+    rounded = geometry.get("rounded_section_m")
+    modeled_soffit = None
+    if _finite(top) and isinstance(rounded, list) and len(rounded) >= 2 and _finite(rounded[1]):
+        modeled_soffit = float(top) - float(rounded[1])
+    if geometry.get("section_depth_inferred") is True and modeled_soffit is not None:
+        return modeled_soffit
+    soffit = geometry.get("observed_soffit_elevation_m")
+    if _finite(soffit):
+        return float(soffit)
+    return modeled_soffit
+
+def _harmonize_window_sills(
+    canonical_actions: list[dict[str, Any]],
+    dependent_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    wall_by_host: dict[str, dict[str, Any]] = {}
+    for action in canonical_actions:
+        if action.get("action") != "create_wall":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        host_key = str(parameters.get("host_key") or action.get("action_id") or "")
+        geometry = parameters.get("geometry_for_revit", {})
+        if host_key and isinstance(geometry, dict):
+            wall_by_host[host_key] = geometry
+
+    families_by_opening: dict[str, list[dict[str, Any]]] = {}
+    for action in dependent_actions:
+        if action.get("action") != "place_hosted_family":
+            continue
+        opening_action_id = str(
+            action.get("parameters", {}).get("opening_action_id") or ""
+        )
+        if opening_action_id:
+            families_by_opening.setdefault(opening_action_id, []).append(action)
+
+    grouped: dict[tuple[str, tuple[float, float], tuple[float, float]], list[dict[str, Any]]] = {}
+    for action in dependent_actions:
+        if action.get("action") != "create_wall_opening":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        opening = parameters.get("opening", {})
+        if not isinstance(opening, dict):
+            continue
+        if str(opening.get("kind") or "").lower() != "window":
+            continue
+        sill = opening.get("base_or_sill_m")
+        if not _finite(sill):
+            continue
+        host_key = str(parameters.get("host_key") or "")
+        wall_geometry = wall_by_host.get(host_key)
+        if wall_geometry is None:
+            continue
+        line = _line_data(_wall_executable_geometry(wall_geometry))
+        direction_key = (
+            round(float(line["dir"][0]), 3),
+            round(float(line["dir"][1]), 3),
+        )
+        key = (
+            str(parameters.get("revit", {}).get("level") or ""),
+            direction_key,
+        )
+        grouped.setdefault(key, []).append(
+            {
+                "action": action,
+                "offset": _dot2(line["mid"], line["normal"]),
+                "sill": float(sill),
+            }
+        )
+
+    warnings: list[dict[str, Any]] = []
+    for (level, direction_key), actions in grouped.items():
+        facade_clusters = _cluster_by_band(
+            actions,
+            lambda item: float(item["offset"]),
+            tolerances["facade_offset_delta_m"],
+        )
+        for facade_cluster in facade_clusters:
+            sill_clusters = _cluster_by_band(
+                facade_cluster,
+                lambda item: float(item["sill"]),
+                tolerances["opening_sill_delta_m"],
+            )
+            dominant_cluster = _dominant_cluster(sill_clusters)
+            if dominant_cluster is None or len(dominant_cluster) < 2:
+                continue
+            target_sill = _representative_cluster_value(
+                dominant_cluster,
+                lambda item: float(item["sill"]),
+                item_selector=lambda item: item["action"],
+            )
+            dominant_ratio = len(dominant_cluster) / len(facade_cluster)
+            changed: list[dict[str, Any]] = []
+            for item in facade_cluster:
+                action = item["action"]
+                current_sill = float(item["sill"])
+                should_align = (
+                    item in dominant_cluster
+                    or (
+                        dominant_ratio >= 0.5
+                        and abs(current_sill - target_sill)
+                        <= tolerances["opening_sill_outlier_pull_m"]
+                    )
+                )
+                if not should_align or abs(current_sill - target_sill) <= 1e-9:
+                    continue
+                _apply_opening_sill(action, target_sill)
+                for family_action in families_by_opening.get(
+                    str(action.get("action_id") or ""),
+                    [],
+                ):
+                    _apply_family_sill_estimate(family_action, target_sill)
+                changed.append(
+                    {
+                        "action_id": str(action.get("action_id") or ""),
+                        "from_sill_m": current_sill,
+                        "to_sill_m": target_sill,
+                    }
+                )
+            if changed:
+                action_ids = [
+                    item["action_id"]
+                    for item in changed
+                    if item["action_id"]
+                ]
+                for action_id in list(action_ids):
+                    for family_action in families_by_opening.get(action_id, []):
+                        family_action_id = str(
+                            family_action.get("action_id") or ""
+                        )
+                        if family_action_id:
+                            action_ids.append(family_action_id)
+                warnings.append(
+                    {
+                        "code": "window_sill_harmonized",
+                        "level": level,
+                        "direction": list(direction_key),
+                        "target_sill_m": target_sill,
+                        "dominant_cluster_size": len(dominant_cluster),
+                        "facade_cluster_size": len(facade_cluster),
+                        "action_ids": sorted(set(action_ids)),
+                        "changes": changed,
+                    }
+                )
+    return warnings
+
+
+def _harmonize_wall_planar_offsets(
+    canonical_actions: list[dict[str, Any]],
+    dependent_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    openings_by_host: dict[str, list[dict[str, Any]]] = {}
+    for action in dependent_actions:
+        if action.get("action") != "create_wall_opening":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        host_key = str(parameters.get("host_key") or "")
+        if host_key:
+            openings_by_host.setdefault(host_key, []).append(action)
+
+    grouped: dict[tuple[str, tuple[float, float]], list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        if action.get("action") != "create_wall":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        rule_status = str(parameters.get("rule_status") or "")
+        if "shell_wall" not in rule_status:
+            continue
+        geometry = parameters.get("geometry_for_revit", {})
+        if not isinstance(geometry, dict):
+            continue
+        alignment = _wall_alignment_data(geometry)
+        if alignment is None:
+            continue
+        level_name = str(parameters.get("revit", {}).get("level") or "")
+        direction_key = (
+            round(float(alignment["direction"][0]), 3),
+            round(float(alignment["direction"][1]), 3),
+        )
+        observed_geometry = parameters.get("observed_geometry")
+        has_observed_geometry = isinstance(observed_geometry, list) and any(
+            isinstance(item, dict) for item in observed_geometry
+        )
+        normal_key = (
+            round(float(alignment["normal"][0]), 3),
+            round(float(alignment["normal"][1]), 3),
+        )
+        grouped.setdefault((level_name, direction_key, normal_key), []).append(
+            {
+                "action": action,
+                "host_key": str(parameters.get("host_key") or action.get("action_id") or ""),
+                "outer_face_offset": float(alignment["outer_face_offset"]),
+                "normal": list(alignment["normal"]),
+                "rule_status": rule_status,
+                "has_observed_geometry": has_observed_geometry,
+            }
+        )
+
+    warnings: list[dict[str, Any]] = []
+    for (level_name, direction_key, normal_key), actions in grouped.items():
+        clusters = _cluster_by_band(
+            actions,
+            lambda item: float(item["outer_face_offset"]),
+            tolerances["wall_planar_offset_delta_m"],
+        )
+        for cluster in clusters:
+            if len(cluster) < 2:
+                continue
+            target_offset = _representative_cluster_value(
+                cluster,
+                lambda item: float(item["outer_face_offset"]),
+                item_selector=lambda item: item["action"],
+            )
+            changed: list[dict[str, Any]] = []
+            changed_action_ids: set[str] = set()
+            for item in cluster:
+                current_offset = float(item["outer_face_offset"])
+                delta = target_offset - current_offset
+                if abs(delta) <= 1e-9:
+                    continue
+                normal = item["normal"]
+                dx = float(normal[0]) * delta
+                dy = float(normal[1]) * delta
+                action = item["action"]
+                if not _shift_wall_centerline(action, dx, dy):
+                    continue
+                wall_action_id = str(action.get("action_id") or "")
+                if wall_action_id:
+                    changed_action_ids.add(wall_action_id)
+                opening_action_ids: list[str] = []
+                for opening in openings_by_host.get(item["host_key"], []):
+                    if _shift_opening_planar_position(opening, dx, dy):
+                        opening_action_id = str(opening.get("action_id") or "")
+                        if opening_action_id:
+                            changed_action_ids.add(opening_action_id)
+                            opening_action_ids.append(opening_action_id)
+                changed.append(
+                    {
+                        "action_id": wall_action_id,
+                        "from_outer_face_offset_m": current_offset,
+                        "to_outer_face_offset_m": target_offset,
+                        "delta_m": delta,
+                        "opening_action_ids": opening_action_ids,
+                    }
+                )
+                item["outer_face_offset"] = target_offset
+            if changed:
+                warnings.append(
+                    {
+                        "code": "wall_planar_offset_harmonized",
+                        "level": level_name,
+                        "direction": list(direction_key),
+                        "normal": list(normal_key),
+                        "target_outer_face_offset_m": target_offset,
+                        "action_ids": sorted(changed_action_ids),
+                        "changes": changed,
+                    }
+                )
+
+        observed_actions = [
+            item
+            for item in actions
+            if item["has_observed_geometry"]
+        ]
+        inferred_actions = [
+            item
+            for item in actions
+            if not item["has_observed_geometry"]
+            and item["rule_status"] == "inferred_shell_wall"
+        ]
+        if len(observed_actions) < 2 or not inferred_actions:
+            continue
+        observed_clusters = _cluster_by_band(
+            observed_actions,
+            lambda item: float(item["outer_face_offset"]),
+            tolerances["wall_planar_offset_delta_m"],
+        )
+        ranked_observed_clusters = sorted(
+            (cluster for cluster in observed_clusters if cluster),
+            key=lambda cluster: (
+                -len(cluster),
+                -sum(_action_weight(item["action"]) for item in cluster),
+                min(float(item["outer_face_offset"]) for item in cluster),
+            ),
+        )
+        if not ranked_observed_clusters or len(ranked_observed_clusters[0]) < 2:
+            continue
+        if (
+            len(ranked_observed_clusters) > 1
+            and len(ranked_observed_clusters[0]) == len(ranked_observed_clusters[1])
+        ):
+            continue
+        dominant_observed_cluster = ranked_observed_clusters[0]
+        dominant_target = _representative_cluster_value(
+            dominant_observed_cluster,
+            lambda item: float(item["outer_face_offset"]),
+            item_selector=lambda item: item["action"],
+        )
+
+        changed: list[dict[str, Any]] = []
+        changed_action_ids: set[str] = set()
+        for item in inferred_actions:
+            current_offset = float(item["outer_face_offset"])
+            delta = dominant_target - current_offset
+            if abs(delta) <= 1e-9 or abs(delta) > tolerances["facade_offset_delta_m"]:
+                continue
+            normal = item["normal"]
+            dx = float(normal[0]) * delta
+            dy = float(normal[1]) * delta
+            action = item["action"]
+            if not _shift_wall_centerline(action, dx, dy):
+                continue
+            wall_action_id = str(action.get("action_id") or "")
+            if wall_action_id:
+                changed_action_ids.add(wall_action_id)
+            opening_action_ids: list[str] = []
+            for opening in openings_by_host.get(item["host_key"], []):
+                if _shift_opening_planar_position(opening, dx, dy):
+                    opening_action_id = str(opening.get("action_id") or "")
+                    if opening_action_id:
+                        changed_action_ids.add(opening_action_id)
+                        opening_action_ids.append(opening_action_id)
+            changed.append(
+                {
+                    "action_id": wall_action_id,
+                    "from_outer_face_offset_m": current_offset,
+                    "to_outer_face_offset_m": dominant_target,
+                    "delta_m": delta,
+                    "opening_action_ids": opening_action_ids,
+                }
+            )
+        if changed:
+            warnings.append(
+                {
+                    "code": "inferred_wall_facade_aligned",
+                    "level": level_name,
+                    "direction": list(direction_key),
+                    "normal": list(normal_key),
+                    "target_outer_face_offset_m": dominant_target,
+                    "action_ids": sorted(changed_action_ids),
+                    "changes": changed,
+                }
+            )
+    return warnings
+
+
+def _harmonize_surface_footprints(
+    canonical_actions: list[dict[str, Any]],
+    tolerances: dict[str, float],
+) -> list[dict[str, Any]]:
+    walls_by_level: dict[str, list[dict[str, Any]]] = {}
+    for action in canonical_actions:
+        if action.get("action") != "create_wall":
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        geometry = parameters.get("geometry_for_revit", {})
+        if not isinstance(geometry, dict):
+            continue
+        descriptor = _surface_wall_descriptor(geometry)
+        if descriptor is None:
+            continue
+        descriptor["action_id"] = str(action.get("action_id") or "")
+        level_name = str(parameters.get("revit", {}).get("level") or "")
+        walls_by_level.setdefault(level_name, []).append(descriptor)
+
+    warnings: list[dict[str, Any]] = []
+    max_gap = max(
+        float(tolerances.get("facade_offset_delta_m", 0.75)),
+        float(tolerances.get("wall_planar_offset_delta_m", 0.08)),
+    )
+    for action in canonical_actions:
+        action_name = str(action.get("action") or "")
+        if action_name not in {"create_floor", "create_ceiling"}:
+            continue
+        parameters = action.get("parameters", {})
+        if not isinstance(parameters, dict):
+            continue
+        geometry = parameters.get("geometry_for_revit", {})
+        if not isinstance(geometry, dict):
+            continue
+        bounds = geometry.get("profile_bounds")
+        if not (
+            isinstance(bounds, dict)
+            and _valid_point(bounds.get("min"))
+            and _valid_point(bounds.get("max"))
+        ):
+            continue
+        level_name = str(parameters.get("revit", {}).get("level") or "")
+        wall_descriptors = walls_by_level.get(level_name, [])
+        if not wall_descriptors:
+            continue
+
+        min_x = float(bounds["min"][0])
+        min_y = float(bounds["min"][1])
+        max_x = float(bounds["max"][0])
+        max_y = float(bounds["max"][1])
+        mid_x = (min_x + max_x) / 2.0
+        mid_y = (min_y + max_y) / 2.0
+
+        left = _select_surface_boundary(
+            wall_descriptors,
+            axis="x",
+            side="min",
+            target=min_x,
+            midpoint=mid_x,
+            range_min=min_y,
+            range_max=max_y,
+            max_gap=max_gap,
+        )
+        right = _select_surface_boundary(
+            wall_descriptors,
+            axis="x",
+            side="max",
+            target=max_x,
+            midpoint=mid_x,
+            range_min=min_y,
+            range_max=max_y,
+            max_gap=max_gap,
+        )
+        bottom = _select_surface_boundary(
+            wall_descriptors,
+            axis="y",
+            side="min",
+            target=min_y,
+            midpoint=mid_y,
+            range_min=min_x,
+            range_max=max_x,
+            max_gap=max_gap,
+        )
+        top = _select_surface_boundary(
+            wall_descriptors,
+            axis="y",
+            side="max",
+            target=max_y,
+            midpoint=mid_y,
+            range_min=min_x,
+            range_max=max_x,
+            max_gap=max_gap,
+        )
+
+        changes: list[dict[str, Any]] = []
+        if left is not None and abs(left["room_face"] - min_x) > 1e-9:
+            changes.append({
+                "side": "min_x",
+                "from": min_x,
+                "to": float(left["room_face"]),
+                "wall_action_id": left["action_id"],
+            })
+            bounds["min"][0] = float(left["room_face"])
+        if right is not None and abs(right["room_face"] - max_x) > 1e-9:
+            changes.append({
+                "side": "max_x",
+                "from": max_x,
+                "to": float(right["room_face"]),
+                "wall_action_id": right["action_id"],
+            })
+            bounds["max"][0] = float(right["room_face"])
+        if bottom is not None and abs(bottom["room_face"] - min_y) > 1e-9:
+            changes.append({
+                "side": "min_y",
+                "from": min_y,
+                "to": float(bottom["room_face"]),
+                "wall_action_id": bottom["action_id"],
+            })
+            bounds["min"][1] = float(bottom["room_face"])
+        if top is not None and abs(top["room_face"] - max_y) > 1e-9:
+            changes.append({
+                "side": "max_y",
+                "from": max_y,
+                "to": float(top["room_face"]),
+                "wall_action_id": top["action_id"],
+            })
+            bounds["max"][1] = float(top["room_face"])
+
+        if changes:
+            warnings.append(
+                {
+                    "code": "surface_footprint_aligned",
+                    "action": action_name,
+                    "level": level_name,
+                    "action_ids": [str(action.get("action_id") or "")],
+                    "changes": changes,
+                }
+            )
+    return warnings
+
+
+def _surface_wall_descriptor(geometry: dict[str, Any]) -> dict[str, Any] | None:
+    centerline = geometry.get("centerline")
+    if not (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return None
+    normal = _normalized_interior_face_normal(geometry)
+    if normal is None:
+        return None
+    thickness = geometry.get("thickness_m")
+    if not _finite(thickness) or float(thickness) <= 0:
+        return None
+    p0 = [float(value) for value in centerline[0]]
+    p1 = [float(value) for value in centerline[1]]
+    dx = abs(p1[0] - p0[0])
+    dy = abs(p1[1] - p0[1])
+    if dx <= 1e-9 and dy <= 1e-9:
+        return None
+    orientation = "vertical" if dy > dx else "horizontal"
+    location_line = str(geometry.get("location_line") or "").lower()
+    if orientation == "vertical":
+        center_coord = (p0[0] + p1[0]) / 2.0
+        normal_sign = float(normal[0])
+        span_min = min(p0[1], p1[1])
+        span_max = max(p0[1], p1[1])
+    else:
+        center_coord = (p0[1] + p1[1]) / 2.0
+        normal_sign = float(normal[1])
+        span_min = min(p0[0], p1[0])
+        span_max = max(p0[0], p1[0])
+    if location_line == "finish_face_interior":
+        room_face = center_coord
+    else:
+        room_face = center_coord + normal_sign * float(thickness) / 2.0
+    return {
+        "orientation": orientation,
+        "room_face": room_face,
+        "span_min": span_min,
+        "span_max": span_max,
+    }
+
+
+def _select_surface_boundary(
+    walls: list[dict[str, Any]],
+    *,
+    axis: str,
+    side: str,
+    target: float,
+    midpoint: float,
+    range_min: float,
+    range_max: float,
+    max_gap: float,
+) -> dict[str, Any] | None:
+    orientation = "vertical" if axis == "x" else "horizontal"
+    candidates: list[tuple[float, float, dict[str, Any]]] = []
+    for wall in walls:
+        if wall.get("orientation") != orientation:
+            continue
+        room_face = float(wall["room_face"])
+        if side == "min" and room_face > midpoint + 1e-9:
+            continue
+        if side == "max" and room_face < midpoint - 1e-9:
+            continue
+        overlap = _interval_overlap(
+            range_min,
+            range_max,
+            float(wall["span_min"]),
+            float(wall["span_max"]),
+        )
+        if overlap <= 1e-9:
+            continue
+        gap = abs(room_face - target)
+        if gap > max_gap:
+            continue
+        candidates.append((gap, -overlap, wall))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1], item[2].get("action_id") or ""))
+    return candidates[0][2]
+
+
+def _interval_overlap(
+    a_min: float,
+    a_max: float,
+    b_min: float,
+    b_max: float,
+) -> float:
+    return max(0.0, min(a_max, b_max) - max(a_min, b_min))
+
+
+def _cluster_by_band(
+    items: list[Any],
+    value_selector,
+    maximum_span: float,
+) -> list[list[Any]]:
+    if not items:
+        return []
+    ordered = sorted(items, key=value_selector)
+    clusters: list[list[Any]] = [[ordered[0]]]
+    cluster_start = float(value_selector(ordered[0]))
+    for item in ordered[1:]:
+        value = float(value_selector(item))
+        if value - cluster_start <= maximum_span:
+            clusters[-1].append(item)
+            continue
+        clusters.append([item])
+        cluster_start = value
+    return clusters
+
+
+def _dominant_cluster(clusters: list[list[Any]]) -> list[Any] | None:
+    ranked = [
+        cluster
+        for cluster in clusters
+        if cluster
+    ]
+    if not ranked:
+        return None
+    return sorted(
+        ranked,
+        key=lambda cluster: (
+            -len(cluster),
+            -sum(_action_weight(item.get("action")) for item in cluster),
+            min(float(item["sill"]) for item in cluster),
+        ),
+    )[0]
+
+
+def _representative_cluster_value(
+    items: list[Any],
+    value_selector,
+    *,
+    item_selector=lambda item: item,
+) -> float:
+    weighted_total = 0.0
+    total_weight = 0.0
+    values: list[tuple[float, float]] = []
+    for item in items:
+        selected = item_selector(item)
+        value = float(value_selector(item))
+        weight = _action_weight(selected)
+        values.append((value, weight))
+        weighted_total += value * weight
+        total_weight += weight
+    if not values:
+        raise ContinuityError("datum_harmonization_requires_values")
+    target = weighted_total / total_weight if total_weight > 0 else sum(
+        value for value, _ in values
+    ) / len(values)
+    return min(
+        values,
+        key=lambda pair: (abs(pair[0] - target), -pair[1], pair[0]),
+    )[0]
+
+
+def _action_weight(action: Any) -> float:
+    if not isinstance(action, dict):
+        return 1.0
+    confidence = action.get("confidence")
+    confidence_weight = float(confidence) if _finite(confidence) else 0.0
+    source_ids = action.get("source_ids")
+    source_weight = (
+        len(source_ids)
+        if isinstance(source_ids, list)
+        and all(isinstance(item, str) for item in source_ids)
+        else 0
+    )
+    return max(1.0, confidence_weight * max(1, source_weight))
+
+
+def _dimension_key(primary: Any, fallback: Any) -> float:
+    value = primary if _finite(primary) else fallback
+    return round(float(value), 3) if _finite(value) else -1.0
+
+
+def _apply_surface_offset(
+    action: dict[str, Any],
+    project_context: dict[str, Any],
+    target_offset_m: float,
+) -> None:
+    parameters = action.setdefault("parameters", {})
+    revit = parameters.setdefault("revit", {})
+    geometry = parameters.setdefault("geometry_for_revit", {})
+    level_name = str(revit.get("level") or "")
+    level_elevation = _resolve_continuity_level_elevation(
+        project_context,
+        level_name,
+        action,
+    )
+    revit["base_offset_m"] = target_offset_m
+    elevation_m = level_elevation + target_offset_m
+    geometry["elevation_m"] = elevation_m
+    bounds = geometry.get("profile_bounds")
+    if (
+        isinstance(bounds, dict)
+        and _valid_point(bounds.get("min"))
+        and _valid_point(bounds.get("max"))
+    ):
+        bounds["min"][2] = elevation_m
+        bounds["max"][2] = elevation_m
+
+
+def _configured_structural_family_preference(
+    project_context: dict[str, Any],
+    category_name: str,
+) -> str | None:
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("preferred_family_name_contains", "preferred_revit_family_contains"):
+        value = category.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _configured_structural_family_file_path(
+    project_context: dict[str, Any],
+    category_name: str,
+) -> str | None:
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("preferred_family_file_path", "preferred_revit_family_file_path"):
+        value = category.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+def _configured_surface_target_type(
+    project_context: dict[str, Any],
+    action_name: str,
+) -> str | None:
+    category_name = "Floor" if action_name == "create_floor" else "Ceiling"
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    value = category.get("default_revit_type")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _resolve_level_elevation_from_context(
+    project_context: dict[str, Any],
+    level_name: str,
+) -> float:
+    levels = project_context.get("levels", [])
+    if not isinstance(levels, list):
+        return 0.0
+    for level in levels:
+        if (
+            isinstance(level, dict)
+            and str(level.get("name") or "").lower() == level_name.lower()
+            and _finite(level.get("elevation_m"))
+        ):
+            return float(level["elevation_m"])
+    return 0.0
+
+
+def _resolve_continuity_level_elevation(
+    project_context: dict[str, Any],
+    level_name: str,
+    action: dict[str, Any],
+) -> float:
+    level_elevation = _resolve_level_elevation_from_context(
+        project_context,
+        level_name,
+    )
+    if _finite(level_elevation):
+        return float(level_elevation)
+    parameters = action.get("parameters", {})
+    if not isinstance(parameters, dict):
+        return 0.0
+    revit = parameters.get("revit", {})
+    geometry = parameters.get("geometry_for_revit", {})
+    if not isinstance(revit, dict) or not isinstance(geometry, dict):
+        return 0.0
+    base_offset = revit.get("base_offset_m")
+    elevation_m = geometry.get("elevation_m")
+    if _finite(base_offset) and _finite(elevation_m):
+        return float(elevation_m) - float(base_offset)
+    try:
+        box = _profile_box(geometry)
+    except ContinuityError:
+        return 0.0
+    if _finite(base_offset):
+        return float(box[2]) - float(base_offset)
+    return 0.0
+
+
+def _beam_eligible_for_harmonization(action: dict[str, Any]) -> bool:
+    if action.get("action") != "create_beam":
+        return False
+    parameters = action.get("parameters", {})
+    if not isinstance(parameters, dict):
+        return False
+    geometry = parameters.get("geometry_for_revit", {})
+    if not isinstance(geometry, dict):
+        return False
+    if geometry.get("section_depth_inferred") is True:
+        return True
+    return str(parameters.get("provenance") or "") == "ceiling_connected_depth"
+
+
+def _beam_top_elevation(geometry: dict[str, Any]) -> float | None:
+    centerline = geometry.get("centerline")
+    if (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return (float(centerline[0][2]) + float(centerline[1][2])) / 2.0
+    elevation = geometry.get("elevation_m")
+    if _finite(elevation):
+        return float(elevation)
+    return None
+
+
+def _apply_beam_top_elevation(
+    action: dict[str, Any],
+    target_top_elevation_m: float,
+) -> bool:
+    geometry = action.setdefault("parameters", {}).setdefault("geometry_for_revit", {})
+    centerline = geometry.get("centerline")
+    changed = False
+    if (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        for point in centerline:
+            if abs(float(point[2]) - target_top_elevation_m) > 1e-9:
+                point[2] = target_top_elevation_m
+                changed = True
+    current_elevation = geometry.get("elevation_m")
+    if not _finite(current_elevation) or abs(float(current_elevation) - target_top_elevation_m) > 1e-9:
+        geometry["elevation_m"] = target_top_elevation_m
+        changed = True
+    rounded = geometry.get("rounded_section_m")
+    if isinstance(rounded, list) and len(rounded) >= 2 and _finite(rounded[1]):
+        target_soffit = target_top_elevation_m - float(rounded[1])
+        current_soffit = geometry.get("observed_soffit_elevation_m")
+        if not _finite(current_soffit) or abs(float(current_soffit) - target_soffit) > 1e-9:
+            geometry["observed_soffit_elevation_m"] = target_soffit
+            changed = True
+    return changed
+
+
+def _shift_beam_centerline(
+    action: dict[str, Any],
+    delta_x: float,
+    delta_y: float,
+) -> bool:
+    geometry = action.setdefault("parameters", {}).setdefault("geometry_for_revit", {})
+    centerline = geometry.get("centerline")
+    if not (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return False
+    if abs(delta_x) <= 1e-9 and abs(delta_y) <= 1e-9:
+        return False
+    for point in centerline:
+        point[0] = float(point[0]) + delta_x
+        point[1] = float(point[1]) + delta_y
+    return True
+
+
+def _apply_opening_sill(action: dict[str, Any], target_sill_m: float) -> None:
+    opening = action.setdefault("parameters", {}).setdefault("opening", {})
+    current = opening.get("base_or_sill_m")
+    delta = (
+        target_sill_m - float(current)
+        if _finite(current)
+        else 0.0
+    )
+    opening["base_or_sill_m"] = target_sill_m
+    opening["estimated_sill_m"] = target_sill_m
+    corners = opening.get("corner_points")
+    if (
+        isinstance(corners, list)
+        and len(corners) == 2
+        and _valid_point(corners[0])
+        and _valid_point(corners[1])
+    ):
+        corners[0][2] = float(corners[0][2]) + delta
+        corners[1][2] = float(corners[1][2]) + delta
+
+
+def _apply_family_sill_estimate(action: dict[str, Any], sill_m: float) -> None:
+    family_match = action.setdefault("parameters", {}).setdefault("family_match", {})
+    family_match["estimated_sill_m"] = sill_m
+
+
+def _realign_opening_to_base(opening: dict[str, Any], base_offset_m: float) -> bool:
+    height = opening.get("height_m")
+    if not _finite(height):
+        return False
+    sill = opening.get("base_or_sill_m")
+    sill_m = float(sill) if _finite(sill) else 0.0
+    kind = str(opening.get("kind") or "").lower()
+    lower_z = base_offset_m if kind == "door" else base_offset_m + sill_m
+    upper_z = lower_z + float(height)
+    corners = opening.get("corner_points")
+    if (
+        not isinstance(corners, list)
+        or len(corners) != 2
+        or not _valid_point(corners[0])
+        or not _valid_point(corners[1])
+    ):
+        return False
+    changed = (
+        abs(float(corners[0][2]) - lower_z) > 1e-9
+        or abs(float(corners[1][2]) - upper_z) > 1e-9
+    )
+    corners[0][2] = lower_z
+    corners[1][2] = upper_z
+    if kind == "door":
+        opening["estimated_sill_m"] = 0.0
+    return changed
+
+
+def _wall_alignment_data(geometry: dict[str, Any]) -> dict[str, Any] | None:
+    centerline = geometry.get("centerline")
+    if not (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return None
+    normal = _normalized_interior_face_normal(geometry)
+    if normal is None:
+        return None
+    thickness = geometry.get("thickness_m")
+    if not _finite(thickness) or float(thickness) <= 0:
+        return None
+    line = _line_data({"centerline": centerline})
+    midpoint = [
+        (float(centerline[0][0]) + float(centerline[1][0])) / 2.0,
+        (float(centerline[0][1]) + float(centerline[1][1])) / 2.0,
+    ]
+    location_line = str(geometry.get("location_line") or "").lower()
+    offset_to_outer_face = (
+        float(thickness)
+        if location_line == "finish_face_interior"
+        else float(thickness) / 2.0
+    )
+    outer_face_offset = _dot2(midpoint, normal) - offset_to_outer_face
+    return {
+        "direction": list(line["dir"]),
+        "normal": list(normal),
+        "outer_face_offset": outer_face_offset,
+    }
+
+
+def _normalized_interior_face_normal(
+    geometry: dict[str, Any],
+) -> list[float] | None:
+    interior_face_normal = geometry.get("interior_face_normal")
+    if not (
+        isinstance(interior_face_normal, list)
+        and len(interior_face_normal) >= 2
+        and _finite(interior_face_normal[0])
+        and _finite(interior_face_normal[1])
+    ):
+        return None
+    nx = float(interior_face_normal[0])
+    ny = float(interior_face_normal[1])
+    length = math.hypot(nx, ny)
+    if length <= 1e-9:
+        return None
+    return [nx / length, ny / length]
+
+
+def _shift_wall_centerline(
+    action: dict[str, Any],
+    delta_x: float,
+    delta_y: float,
+) -> bool:
+    geometry = action.setdefault("parameters", {}).setdefault("geometry_for_revit", {})
+    centerline = geometry.get("centerline")
+    if not (
+        isinstance(centerline, list)
+        and len(centerline) == 2
+        and _valid_point(centerline[0])
+        and _valid_point(centerline[1])
+    ):
+        return False
+    if abs(delta_x) <= 1e-9 and abs(delta_y) <= 1e-9:
+        return False
+    for point in centerline:
+        point[0] = float(point[0]) + delta_x
+        point[1] = float(point[1]) + delta_y
+    return True
+
+
+def _shift_opening_planar_position(
+    action: dict[str, Any],
+    delta_x: float,
+    delta_y: float,
+) -> bool:
+    opening = action.setdefault("parameters", {}).setdefault("opening", {})
+    corners = opening.get("corner_points")
+    if (
+        not isinstance(corners, list)
+        or len(corners) != 2
+        or not _valid_point(corners[0])
+        or not _valid_point(corners[1])
+    ):
+        return False
+    if abs(delta_x) <= 1e-9 and abs(delta_y) <= 1e-9:
+        return False
+    for point in corners:
+        point[0] = float(point[0]) + delta_x
+        point[1] = float(point[1]) + delta_y
+    return True
+
+
 def _components(edges: dict[str, set[str]]) -> list[set[str]]:
     seen: set[str] = set()
     components: list[set[str]] = []
@@ -1684,3 +3436,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+

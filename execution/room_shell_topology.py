@@ -159,6 +159,7 @@ def build_normalized_plan(
             level,
             level_elevation,
             footprint,
+            project_context,
         ),
         _surface_action(
             ceiling,
@@ -167,6 +168,7 @@ def build_normalized_plan(
             level,
             level_elevation,
             footprint,
+            project_context,
         ),
     ]
     opening_actions, opening_review_items = _build_openings(
@@ -182,6 +184,7 @@ def build_normalized_plan(
         ceiling_elevation=top,
         level=level,
         tolerances=tolerances,
+        project_context=project_context,
     )
     opening_actions, door_beam_review_items = _apply_door_beam_constraints(
         opening_actions,
@@ -899,7 +902,7 @@ def _generated_type_name(
         "door": "Door",
         "window": "Window",
         "column": "Column",
-        "beam": "Beam",
+        "beam": "ConcreteRectBeam",
     }.get(category.lower(), category.title())
     return (
         f"ScanToBIM_{label}_"
@@ -914,6 +917,7 @@ def _build_structural_actions(
     ceiling_elevation: float,
     level: str,
     tolerances: dict[str, float],
+    project_context: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     actions: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
@@ -970,6 +974,7 @@ def _build_structural_actions(
                 },
                 rounded=rounded,
                 tolerances=tolerances,
+                project_context=project_context,
             )
         )
     for index, group in enumerate(
@@ -985,6 +990,12 @@ def _build_structural_actions(
         section_width = bounds.depth if horizontal_x else bounds.width
         soffit_elevation = bounds.minimum[2]
         section_depth = ceiling_elevation - soffit_elevation
+        max_beam_depth = _configured_structural_max_depth_m(
+            project_context,
+            "Beam",
+        )
+        if max_beam_depth is not None and max_beam_depth > 0:
+            section_depth = min(section_depth, max_beam_depth)
         if length <= 0 or section_width <= 0:
             diagnostics.append(
                 _structural_review_item(group, "beam", "invalid grouped envelope")
@@ -1054,6 +1065,7 @@ def _build_structural_actions(
             },
             rounded=rounded,
             tolerances=tolerances,
+            project_context=project_context,
         )
         beam_action["reason"] = (
             "Beam evidence supplies the soffit and width; the section extends "
@@ -1308,6 +1320,7 @@ def _structural_action(
     geometry: dict[str, Any],
     rounded: list[float],
     tolerances: dict[str, float],
+    project_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     source_ids = list(
         dict.fromkeys(
@@ -1317,6 +1330,15 @@ def _structural_action(
         )
     )
     kind = "column" if action == "create_column" else "beam"
+    category_name = "Column" if action == "create_column" else "Beam"
+    preferred_family = _configured_structural_family_preference(
+        project_context,
+        category_name,
+    )
+    preferred_family_file_path = _configured_structural_family_file_path(
+        project_context,
+        category_name,
+    )
     return {
         "action_id": action_id,
         "action": action,
@@ -1357,10 +1379,13 @@ def _structural_action(
                     rounded[1],
                 ),
                 "preferred_family_name_contains": (
-                    "M_Rectangular Column"
+                    preferred_family
+                    if preferred_family
+                    else "M_Rectangular Column"
                     if action == "create_column"
                     else None
                 ),
+                "preferred_family_file_path": preferred_family_file_path,
                 "verification_tolerance_m": tolerances[
                     "type_dimension_verify_m"
                 ],
@@ -2292,10 +2317,19 @@ def _surface_action(
     level: str,
     level_elevation: float,
     footprint: dict[str, float],
+    project_context: dict[str, Any] | None,
 ) -> dict[str, Any]:
     action_id = f"shell_{action_name.removeprefix('create_')}"
     default_type = "Generic Floor" if action_name == "create_floor" else "Generic Ceiling"
     observed_face = "top" if action_name == "create_floor" else "lower"
+    category_name = "Floor" if action_name == "create_floor" else "Ceiling"
+    configured_type = _configured_default_revit_type(project_context, category_name)
+    candidate_type = _candidate_revit(candidate).get("target_type")
+    target_type = (
+        configured_type
+        or candidate_type
+        or default_type
+    )
     return {
         "action_id": action_id,
         "action": action_name,
@@ -2304,13 +2338,13 @@ def _surface_action(
         "reason": "Dominant horizontal surface selected for room shell.",
         "parameters": {
             "candidate_id": _safe_id(candidate),
-            "category": "Floor" if action_name == "create_floor" else "Ceiling",
+            "category": category_name,
             "rule_status": "normalized_shell_surface",
             "provenance": "observed",
             "approval": {"required": False, "state": "approved"},
             "revit": {
                 "target_category": "Floors" if action_name == "create_floor" else "Ceilings",
-                "target_type": _candidate_revit(candidate).get("target_type") or default_type,
+                "target_type": target_type,
                 "level": level,
                 "base_offset_m": elevation - level_elevation,
             },
@@ -3431,6 +3465,83 @@ def _candidate_revit(candidate: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _configured_structural_family_preference(
+    project_context: dict[str, Any] | None,
+    category_name: str,
+) -> str | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("preferred_family_name_contains", "preferred_revit_family_contains"):
+        value = category.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _configured_structural_family_file_path(
+    project_context: dict[str, Any] | None,
+    category_name: str,
+) -> str | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("preferred_family_file_path", "preferred_revit_family_file_path"):
+        value = category.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _configured_structural_max_depth_m(
+    project_context: dict[str, Any] | None,
+    category_name: str,
+) -> float | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("max_depth_m", "max_section_depth_m"):
+        value = category.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            numeric = float(value)
+            if math.isfinite(numeric) and numeric > 0:
+                return numeric
+    return None
+
+
+def _configured_default_revit_type(
+    project_context: dict[str, Any] | None,
+    category_name: str,
+) -> str | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get(category_name, {})
+    if not isinstance(category, dict):
+        return None
+    value = category.get("default_revit_type")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
 def _resolve_level_elevation(
     review_handoff: dict[str, Any],
     project_context: dict[str, Any] | None,
@@ -3569,3 +3680,11 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+
+
+
+
+
+

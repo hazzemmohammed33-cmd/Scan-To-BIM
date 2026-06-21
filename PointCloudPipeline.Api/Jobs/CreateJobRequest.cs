@@ -37,6 +37,7 @@ namespace PointCloudPipeline.Api.Jobs
         public string ClassificationMode { get; init; } = "integration";
         public string ScanQualityThresholdsPath { get; init; } = string.Empty;
         public string RandLaEndpoint { get; init; } = string.Empty;
+        public int? RandLaRequestTimeoutSeconds { get; init; }
         public float? RandLaMinCoverage { get; init; }
         public float? RandLaMinVote { get; init; } = 0.65f;
         public float? RandLaMinConfidence { get; init; }
@@ -126,6 +127,9 @@ namespace PointCloudPipeline.Api.Jobs
                 ClassificationMode = string.IsNullOrWhiteSpace(Read(nameof(ClassificationMode))) ? "integration" : Read(nameof(ClassificationMode)),
                 ScanQualityThresholdsPath = Read(nameof(ScanQualityThresholdsPath)),
                 RandLaEndpoint = Read(nameof(RandLaEndpoint)),
+                RandLaRequestTimeoutSeconds = string.IsNullOrWhiteSpace(Read(nameof(RandLaRequestTimeoutSeconds)))
+                    ? null
+                    : ReadInt(nameof(RandLaRequestTimeoutSeconds), 0),
                 RandLaMinCoverage = ReadOptionalFloat(nameof(RandLaMinCoverage)),
                 RandLaMinVote = ReadOptionalFloat(nameof(RandLaMinVote)) ?? 0.65f,
                 RandLaMinConfidence = ReadOptionalFloat(nameof(RandLaMinConfidence)),
@@ -276,6 +280,12 @@ namespace PointCloudPipeline.Api.Jobs
             {
                 args.Add("--randla-endpoint");
                 args.Add(RandLaEndpoint);
+            }
+
+            if (RandLaRequestTimeoutSeconds.HasValue)
+            {
+                args.Add("--randla-request-timeout");
+                args.Add(RandLaRequestTimeoutSeconds.Value.ToString(CultureInfo.InvariantCulture));
             }
 
             if (RandLaMinCoverage.HasValue)

@@ -63,6 +63,7 @@ export interface PipelineJobUploadOptions {
   segmentPlaneOffsetThreshold?: number
   scanQualityThresholdsPath?: string
   randLaEndpoint?: string
+  randLaRequestTimeoutSeconds?: number
   randLaMinCoverage?: number
   randLaMinVote?: number
   randLaMinConfidence?: number
@@ -183,6 +184,9 @@ export class PipelineApiClient {
     }
     if (options.randLaEndpoint) {
       form.append('RandLaEndpoint', options.randLaEndpoint)
+    }
+    if (options.randLaRequestTimeoutSeconds !== undefined) {
+      form.append('RandLaRequestTimeoutSeconds', String(options.randLaRequestTimeoutSeconds))
     }
     if (options.randLaMinCoverage !== undefined) {
       form.append('RandLaMinCoverage', String(options.randLaMinCoverage))
