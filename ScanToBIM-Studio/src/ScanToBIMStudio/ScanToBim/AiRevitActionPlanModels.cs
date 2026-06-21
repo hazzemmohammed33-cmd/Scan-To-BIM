@@ -435,9 +435,11 @@ namespace ScanToBIMStudio.ScanToBim
         [JsonPropertyName("generated_type_name")]
         public string? GeneratedTypeName { get; set; }
 
-        [JsonPropertyName("preferred_family_name_contains")]
+                [JsonPropertyName("preferred_family_name_contains")]
         public string? PreferredFamilyNameContains { get; set; }
 
+        [JsonPropertyName("preferred_family_file_path")]
+        public string? PreferredFamilyFilePath { get; set; }
         [JsonPropertyName("realization")]
         public string? Realization { get; set; }
 
@@ -674,4 +676,5 @@ namespace ScanToBIMStudio.ScanToBim
         public string Reason { get; set; } = string.Empty;
     }
 }
+
 

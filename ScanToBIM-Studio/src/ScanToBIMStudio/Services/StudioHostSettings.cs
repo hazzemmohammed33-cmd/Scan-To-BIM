@@ -1,5 +1,7 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace ScanToBIMStudio.Services
@@ -9,6 +11,7 @@ namespace ScanToBIMStudio.Services
         public StudioUiSettings StudioUi { get; set; } = new StudioUiSettings();
         public StudioServiceSettings Services { get; set; } = new StudioServiceSettings();
         public StudioJobsSettings Jobs { get; set; } = new StudioJobsSettings();
+        public StudioRevitContentSettings RevitContent { get; set; } = new StudioRevitContentSettings();
 
         public static StudioHostSettings Load(string? settingsPath = null)
         {
@@ -54,6 +57,15 @@ namespace ScanToBIMStudio.Services
             {
                 Jobs.RootDirectory = jobsRoot;
             }
+
+            string? familyRoots = Environment.GetEnvironmentVariable("SCAN_TO_BIM_REVIT_FAMILY_ROOTS");
+            if (!string.IsNullOrWhiteSpace(familyRoots))
+            {
+                RevitContent.FamilySearchRoots = SplitPathList(familyRoots)
+                    .Concat(RevitContent.FamilySearchRoots)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
         }
 
         private void Normalize()
@@ -80,6 +92,15 @@ namespace ScanToBIMStudio.Services
                 "http://127.0.0.1:8765",
                 "/health",
                 30);
+            RevitContent.Normalize();
+        }
+
+        private static IEnumerable<string> SplitPathList(string value)
+        {
+            return value
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(item => item.Trim())
+                .Where(item => !string.IsNullOrWhiteSpace(item));
         }
     }
 
@@ -140,5 +161,31 @@ namespace ScanToBIMStudio.Services
     public sealed class StudioJobsSettings
     {
         public string RootDirectory { get; set; } = string.Empty;
+    }
+
+    public sealed class StudioRevitContentSettings
+    {
+        public List<string> FamilySearchRoots { get; set; } = new List<string>();
+
+        public void Normalize()
+        {
+            FamilySearchRoots = FamilySearchRoots
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path =>
+                {
+                    try
+                    {
+                        return Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim()));
+                    }
+                    catch
+                    {
+                        return null;
+                    }
+                })
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Cast<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
     }
 }

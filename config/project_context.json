@@ -1,4 +1,4 @@
-{
+﻿{
   "project_name": "Conference Room 1",
   "units": "meters",
   "target_tool": "Revit",
@@ -25,7 +25,7 @@
     "Floor": {
       "create": true,
       "min_area_m2": 2.0,
-      "default_revit_type": "Generic Floor"
+      "default_revit_type": "Finish Floor 100mm"
     },
     "Ceiling": {
       "create": true,
@@ -40,7 +40,9 @@
     "Beam": {
       "create": true,
       "min_length_m": 0.5,
-      "default_revit_type": "Rectangular Beam"
+      "default_revit_type": "Rectangular Beam",
+      "preferred_family_name_contains": "Concrete",
+      "preferred_family_file_path": "Concrete-Rectangular Beam.rfa"
     }
   },
   "ai_policy": {
@@ -51,7 +53,32 @@
   },
   "coordinates": {
     "coordinate_system": "local_survey_origin",
-    "local_to_project": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+    "local_to_project": [
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ]
+    ],
     "source": "configured",
     "allow_local_placement_for_demo": true
   },
@@ -64,28 +91,28 @@
     "opening_host_m": 0.35,
     "opening_corner_clearance_m": 0.15,
     "opening_overlap_m": 0.05,
-    "column_grouping_distance_m": 0.10,
-    "column_vertical_overlap_ratio": 0.60,
+    "column_grouping_distance_m": 0.1,
+    "column_vertical_overlap_ratio": 0.6,
     "window_rounding_m": 0.05,
-    "door_rounding_m": 0.10,
+    "door_rounding_m": 0.1,
     "structural_section_rounding_m": 0.05,
-    "beam_unobserved_depth_m": 0.30,
+    "beam_unobserved_depth_m": 0.3,
     "type_dimension_verify_m": 0.005,
     "element_consolidation_overlap_m": 0.02,
     "relationship_face_snap_m": 0.75,
     "relationship_min_overlap_m": 0.05
   },
   "continuity_tolerances": {
-    "column_footprint_gap_m": 0.10,
-    "column_vertical_overlap_ratio": 0.60,
+    "column_footprint_gap_m": 0.1,
+    "column_vertical_overlap_ratio": 0.6,
     "column_section_delta_m": 0.05,
-    "beam_axis_drift_m": 0.10,
+    "beam_axis_drift_m": 0.1,
     "beam_direction_delta_deg": 5.0,
     "beam_elevation_delta_m": 0.05,
     "beam_section_delta_m": 0.05,
     "beam_interval_gap_m": 0.15,
     "slab_elevation_delta_m": 0.03,
-    "slab_boundary_gap_m": 0.10,
+    "slab_boundary_gap_m": 0.1,
     "wall_axis_drift_m": 0.08,
     "wall_direction_delta_deg": 3.0,
     "wall_span_gap_m": 0.15,
@@ -93,3 +120,4 @@
     "evidence_strength_tie_delta": 0.05
   }
 }
+
