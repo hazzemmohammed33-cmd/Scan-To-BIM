@@ -25,7 +25,8 @@
     "Floor": {
       "create": true,
       "min_area_m2": 2.0,
-      "default_revit_type": "Finish Floor 100mm"
+      "default_revit_type": "Finish Floor 100mm",
+      "default_thickness_m": 0.1
     },
     "Ceiling": {
       "create": true,
@@ -146,5 +147,4 @@
     "evidence_strength_tie_delta": 0.05
   }
 }
-
 
