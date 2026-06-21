@@ -1350,6 +1350,118 @@ def test_relationship_cleanup_fixes_office_1_column_and_beam_shape():
     )
 
 
+def test_beam_supported_facade_keeps_beam_position_and_moves_wall_outward():
+    footprint = {
+        "min_x": -20.877,
+        "min_y": 33.751,
+        "max_x": -15.827,
+        "max_y": 36.6452,
+    }
+    walls, _ = topology._build_walls(
+        [
+            fixtures._candidate(
+                "wall_s",
+                "Wall",
+                [-20.877, 33.651, 0.10175],
+                [-15.827, 33.851, 3.1519165],
+            ),
+            fixtures._candidate(
+                "wall_e",
+                "Wall",
+                [-15.927, 33.751, 0.10175],
+                [-15.727, 36.6452, 3.1519165],
+            ),
+            fixtures._candidate(
+                "wall_n",
+                "Wall",
+                [-20.877, 36.5452, 0.10175],
+                [-15.827, 36.7452, 3.1519165],
+            ),
+            fixtures._candidate(
+                "wall_w",
+                "Wall",
+                [-20.977, 33.751, 0.10175],
+                [-20.777, 36.6452, 3.1519165],
+            ),
+            fixtures._candidate(
+                "beam_real",
+                "Beam",
+                [-15.825, 34.223667, 2.271],
+                [-15.391, 36.633667, 2.286],
+            ),
+        ],
+        footprint=footprint,
+        base=0.10175,
+        top=3.1519165,
+        level="Level 1",
+        level_elevation=0.0,
+        tolerances=topology.DEFAULT_TOLERANCES,
+    )
+    structural, diagnostics = topology._build_structural_actions(
+        [
+            fixtures._candidate(
+                "beam_real",
+                "Beam",
+                [-15.825, 34.223667, 2.271],
+                [-15.391, 36.633667, 2.286],
+            ),
+        ],
+        ceiling_elevation=3.1519165,
+        level="Level 1",
+        tolerances=topology.DEFAULT_TOLERANCES,
+    )
+
+    relationship_diagnostics = topology._apply_relationship_cleanup(
+        walls,
+        structural,
+        topology.DEFAULT_TOLERANCES,
+    )
+
+    east_wall = next(item for item in walls if item["parameters"]["host_key"] == "wall:east")
+    beam = next(item for item in structural if item["action"] == "create_beam")
+    east_line = east_wall["parameters"]["geometry_for_revit"]["centerline"]
+    beam_line = beam["parameters"]["geometry_for_revit"]["centerline"]
+
+    assert diagnostics == []
+    assert relationship_diagnostics == []
+    assert east_line[0][0] == pytest.approx(-15.591)
+    assert east_line[1][0] == pytest.approx(-15.591)
+    assert beam_line[0] == pytest.approx([-15.608, 33.551, 3.1519165])
+    assert beam_line[1] == pytest.approx([-15.608, 36.8452, 3.1519165])
+
+
+def test_structural_columns_start_at_slab_level_below_finish_floor():
+    structural, diagnostics = topology._build_structural_actions(
+        [
+            fixtures._candidate(
+                "column_real",
+                "Column",
+                [1.0, 1.0, 0.2],
+                [1.3, 1.3, 3.0],
+            ),
+        ],
+        base_elevation=0.2,
+        ceiling_elevation=3.0,
+        level="Level 1",
+        tolerances=topology.DEFAULT_TOLERANCES,
+        project_context={
+            "category_rules": {
+                "Floor": {"default_thickness_m": 0.1},
+            },
+        },
+    )
+
+    column = next(item for item in structural if item["action"] == "create_column")
+    geometry = column["parameters"]["geometry_for_revit"]
+
+    assert diagnostics == []
+    assert geometry["base_elevation_m"] == pytest.approx(0.1)
+    assert geometry["top_elevation_m"] == pytest.approx(3.0)
+    assert geometry["height_m"] == pytest.approx(2.9)
+    assert geometry["center"][2] == pytest.approx(1.55)
+    assert geometry["footprint_bounds"]["min"][2] == pytest.approx(0.1)
+
+
 def test_normalizes_metadata_matrix_and_rejects_non_invertible_transform():
     plan = create_action_plan()
     plan["coordinate_status"] = fixtures.create_schema_11_coordinate_status(
@@ -1715,3 +1827,4 @@ def test_overlap_consolidation_manifest_documents_expected_outcomes():
     assert cases["touching_beams_remain_separate"]["expected_canonical_count"] == 2
     assert cases["different_hosts_remain_separate"]["should_merge"] is False
     assert cases["different_hosts_remain_separate"]["expected_canonical_count"] == 2
+

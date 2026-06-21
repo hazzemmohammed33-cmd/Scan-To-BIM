@@ -173,6 +173,7 @@ def build_normalized_plan(
     )
     structural_actions, structural_review_items = _build_structural_actions(
         candidates,
+        base_elevation=base,
         ceiling_elevation=top,
         level=level,
         tolerances=tolerances,
@@ -426,9 +427,9 @@ def _build_walls(
         for side_name, supporting in assigned.items()
         if not supporting
     ]
-    beam_support = _beam_supported_missing_sides(
+    beam_support = _beam_supported_sides(
         beam_candidates,
-        missing_sides,
+        list(sides),
         sides,
         tolerances,
     )
@@ -441,8 +442,9 @@ def _build_walls(
             + ", ".join(unsupported_sides)
         )
     if beam_support:
-        footprint = _apply_beam_supported_footprint(
+        footprint = _apply_beam_aligned_footprint(
             footprint,
+            assigned,
             beam_support,
         )
         sides = _side_definitions(footprint, base)
@@ -842,6 +844,7 @@ def _generated_type_name(
 def _build_structural_actions(
     candidates: list[dict[str, Any]],
     *,
+    base_elevation: float | None = None,
     ceiling_elevation: float,
     level: str,
     tolerances: dict[str, float],
@@ -880,6 +883,17 @@ def _build_structural_actions(
                 )
             )
             continue
+        column_base_elevation = _column_base_elevation_m(
+            base_elevation,
+            project_context,
+        )
+        if column_base_elevation is None:
+            column_base_elevation = bounds.minimum[2]
+        column_center = [
+            bounds.center[0],
+            bounds.center[1],
+            (column_base_elevation + bounds.maximum[2]) / 2.0,
+        ]
         actions.append(
             _structural_action(
                 group,
@@ -889,12 +903,12 @@ def _build_structural_actions(
                 level=level,
                 geometry={
                     "kind": "column",
-                    "center": list(bounds.center),
-                    "base_elevation_m": bounds.minimum[2],
+                    "center": column_center,
+                    "base_elevation_m": column_base_elevation,
                     "top_elevation_m": bounds.maximum[2],
-                    "height_m": bounds.height,
+                    "height_m": max(0.0, bounds.maximum[2] - column_base_elevation),
                     "footprint_bounds": {
-                        "min": list(bounds.minimum),
+                        "min": [bounds.minimum[0], bounds.minimum[1], column_base_elevation],
                         "max": list(bounds.maximum),
                     },
                     "estimated_section_m": [width, depth],
@@ -1372,17 +1386,16 @@ def _extend_beam_to_outer_faces(
     else:
         adjusted_line[0][axis] = upper_target
         adjusted_line[1][axis] = lower_target
+
     geometry["centerline"] = adjusted_line
     geometry["length_m"] = abs(upper_target - lower_target)
+    target_faces = [f"wall:{face['side']}:outer_face" for face in targets]
     action["parameters"]["relationship_adjustment"] = {
         "rule": "beam_centerline_to_two_outer_faces",
-        "target_faces": [
-            f"wall:{face['side']}:outer_face" for face in targets
-        ],
+        "target_faces": target_faces,
         "original_geometry": original,
     }
     return None
-
 
 def _bounds_near_face(
     bounds: Bounds,
@@ -1772,10 +1785,26 @@ def _merge_action_geometry(
             "min": list(bounds.minimum),
             "max": list(bounds.maximum),
         }
-        geometry["center"] = list(bounds.center)
-        geometry["base_elevation_m"] = bounds.minimum[2]
-        geometry["top_elevation_m"] = bounds.maximum[2]
-        geometry["height_m"] = bounds.height
+        existing_base = geometry.get("base_elevation_m")
+        existing_top = geometry.get("top_elevation_m")
+        base_elevation = (
+            float(existing_base)
+            if isinstance(existing_base, (int, float)) and math.isfinite(float(existing_base))
+            else bounds.minimum[2]
+        )
+        top_elevation = (
+            float(existing_top)
+            if isinstance(existing_top, (int, float)) and math.isfinite(float(existing_top))
+            else bounds.maximum[2]
+        )
+        geometry["center"] = [
+            bounds.center[0],
+            bounds.center[1],
+            (base_elevation + top_elevation) / 2.0,
+        ]
+        geometry["base_elevation_m"] = base_elevation
+        geometry["top_elevation_m"] = top_elevation
+        geometry["height_m"] = max(0.0, top_elevation - base_elevation)
 
 
 def _geometry_bounds(geometry: dict[str, Any]) -> Bounds:
@@ -2085,16 +2114,16 @@ def _side_definitions(
     }
 
 
-def _beam_supported_missing_sides(
+def _beam_supported_sides(
     beam_candidates: list[dict[str, Any]],
-    missing_sides: list[str],
+    side_names: list[str],
     sides: dict[str, list[list[float]]],
     tolerances: dict[str, float],
 ) -> dict[str, list[dict[str, Any]]]:
-    if not missing_sides:
+    if not side_names:
         return {}
     candidates_by_side: dict[str, list[tuple[dict[str, Any], float]]] = {
-        side: [] for side in missing_sides
+        side: [] for side in side_names
     }
     proximity_tolerance = max(
         tolerances["side_assignment_m"],
@@ -2129,27 +2158,34 @@ def _beam_supported_missing_sides(
     return result
 
 
-def _apply_beam_supported_footprint(
+def _apply_beam_aligned_footprint(
     footprint: dict[str, float],
+    assigned_walls: dict[str, list[dict[str, Any]]],
     beam_support: dict[str, list[dict[str, Any]]],
 ) -> dict[str, float]:
     result = dict(footprint)
     for side, candidates in beam_support.items():
-        coordinates = [
-            _beam_room_face_coordinate(_candidate_bounds(candidate), side)
+        outer_faces = [
+            _beam_outer_face_coordinate(_candidate_bounds(candidate), side)
             for candidate in candidates
         ]
-        if not coordinates:
+        if not outer_faces:
             continue
-        coordinate = sum(coordinates) / len(coordinates)
-        if side == "south":
-            result["min_y"] = coordinate
-        elif side == "north":
-            result["max_y"] = coordinate
-        elif side == "west":
-            result["min_x"] = coordinate
-        elif side == "east":
-            result["max_x"] = coordinate
+        beam_outer_face = sum(outer_faces) / len(outer_faces)
+        wall_thickness = _wall_thickness(assigned_walls.get(side, []))
+        desired_room_face = _wall_room_face_from_outer_face(
+            side,
+            beam_outer_face,
+            wall_thickness,
+        )
+        if side == "south" and desired_room_face < result["min_y"]:
+            result["min_y"] = desired_room_face
+        elif side == "north" and desired_room_face > result["max_y"]:
+            result["max_y"] = desired_room_face
+        elif side == "west" and desired_room_face < result["min_x"]:
+            result["min_x"] = desired_room_face
+        elif side == "east" and desired_room_face > result["max_x"]:
+            result["max_x"] = desired_room_face
     if result["max_x"] <= result["min_x"] or result["max_y"] <= result["min_y"]:
         raise TopologyValidationError(
             "Beam-supported room shell footprint is invalid."
@@ -2178,6 +2214,30 @@ def _beam_room_face_coordinate(bounds: Bounds, side: str) -> float:
         return bounds.maximum[0]
     if side == "east":
         return bounds.minimum[0]
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
+def _beam_outer_face_coordinate(bounds: Bounds, side: str) -> float:
+    if side == "south":
+        return bounds.minimum[1]
+    if side == "north":
+        return bounds.maximum[1]
+    if side == "west":
+        return bounds.minimum[0]
+    if side == "east":
+        return bounds.maximum[0]
+    raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
+
+
+def _wall_room_face_from_outer_face(
+    side: str,
+    outer_face: float,
+    thickness: float,
+) -> float:
+    if side in {"south", "west"}:
+        return outer_face + thickness
+    if side in {"north", "east"}:
+        return outer_face - thickness
     raise TopologyValidationError(f"Unknown shell wall side '{side}'.")
 
 
@@ -3124,6 +3184,38 @@ def _configured_default_revit_type(
     return None
 
 
+def _configured_finish_floor_thickness_m(
+    project_context: dict[str, Any] | None,
+) -> float | None:
+    if not isinstance(project_context, dict):
+        return None
+    category_rules = project_context.get("category_rules", {})
+    if not isinstance(category_rules, dict):
+        return None
+    category = category_rules.get("Floor", {})
+    if not isinstance(category, dict):
+        return None
+    for key in ("default_thickness_m", "finish_floor_thickness_m", "thickness_m"):
+        value = category.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            numeric = float(value)
+            if math.isfinite(numeric) and numeric > 0:
+                return numeric
+    return None
+
+
+def _column_base_elevation_m(
+    base_elevation: float | None,
+    project_context: dict[str, Any] | None,
+) -> float | None:
+    if base_elevation is None:
+        return None
+    thickness = _configured_finish_floor_thickness_m(project_context)
+    if thickness is None:
+        return base_elevation
+    return base_elevation - thickness
+
+
 def _resolve_level_elevation(
     review_handoff: dict[str, Any],
     project_context: dict[str, Any] | None,
@@ -3262,11 +3354,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-
-
-
-
-
 
