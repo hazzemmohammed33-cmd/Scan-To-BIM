@@ -128,7 +128,7 @@ Before using the API beyond local development, configure `ApiSecurity:ApiKey` an
 
 ## Roadmap and proof still needed
 
-- Add a small, non-sensitive input with a documented reproducible configuration.
+- Document the tracked `room.xyz` sample's provenance, non-sensitive status, and reproducible configuration.
 - Publish before/after point-cloud visuals and an example BIM/IFC handoff bundle.
 - Add an authenticated API request/response walkthrough and durable job-storage design.
 - Record the runnable boundaries and current behavior of both studio projects.
