@@ -1,140 +1,141 @@
 # Scan-To-BIM / PointCloudPipeline
 
-Scan-To-BIM is a .NET 10 point-cloud processing codebase that turns scan inputs into progressively enriched geometry, analysis data, and downstream BIM-review artifacts. The active solution includes a command-line pipeline, a web API, reusable processing modules, two studio projects, and a test-data generator.
-
-> The implemented boundary is **BIM/IFC/Revit-review handoff**. Revit authoring is identified by the runner as a later phase; this repository does not establish fully automatic Revit model authoring or a verified production deployment.
+Scan-To-BIM is an end-to-end point-cloud processing and Revit reconstruction system. It turns `.xyz`, `.txt`, and `.e57` scan inputs into filtered geometry, segmented and classified BIM candidates, IFC output, reviewed action plans, and approved native Revit elements. The active solution includes a .NET 10 pipeline, ASP.NET Core API, React/Three.js studio, Python ML sidecars, and a Revit 2024 add-in.
 
 ## The problem
 
-Raw point clouds are too dense and unstructured for direct BIM review. A useful workflow must reduce density, assess scan quality, recover geometric context, form coherent regions, extract features, and package evidence for downstream decisions. This repository composes those operations as explicit pipeline stages and exposes job-based access through an ASP.NET Core API.
+Raw point clouds are too dense and unstructured for direct BIM reconstruction. A practical workflow must reduce density, assess scan quality, recover geometric context, form coherent regions, classify BIM candidates, preserve review evidence, and create only approved elements in the authoring model.
 
-## Verified pipeline capabilities
-
-The command-line runner composes the following stages, with optional stages controlled by configuration:
+## End-to-end workflow
 
 ```text
 .xyz / .txt / .e57 input
         |
         v
-density reduction
-        |
-        +-> optional scan-quality preflight
-        v
-normal estimation
-        |
-        +-> optional DBSCAN noise removal
-        v
-region-growing segmentation
+density reduction and scan-quality preflight
         |
         v
-PCA feature preparation
+normal estimation and optional DBSCAN filtering
         |
-        +-> optional semantic classification
         v
-BIM / IFC / Revit-review handoff artifacts
+region-growing segmentation and PCA features
+        |
+        v
+geometric / RandLA semantic classification
+        |
+        v
+BIM handoff + IFC + Revit review artifacts
+        |
+        v
+review -> preview -> confirm -> native Revit creation
 ```
 
-The core library contains modules for point-cloud I/O, density and spatial filters, normal estimation, segmentation, feature extraction, classification, BIM export, and pipeline orchestration. Runner configuration also covers registration, partitioning, layout rules, output selection, classifier endpoints, and export thresholds.
+The same ordered pipeline can run through the CLI or the authenticated job API. Configuration covers registration, partitioning, layout rules, project coordinates, classification mode, output selection, Revit type aliases, and export thresholds.
 
-## API boundary
+## Pipeline and API capabilities
 
-`PointCloudPipeline.Api` is an ASP.NET Core minimal API with:
+- Reads `.xyz`, `.txt`, and `.e57` point clouds.
+- Applies voxel/density reduction, normal estimation, DBSCAN filtering, region growing, and PCA feature extraction.
+- Supports deterministic geometric classification, RandLA inference, and fused classification workflows.
+- Exposes authenticated upload, job, health, artifact, review-queue, and confirmation endpoints through ASP.NET Core.
+- Produces filtered and segmented clouds, feature/classification CSV files, scan-quality JSON, BIM handoff JSON, `building.ifc`, AI review/action plans, previews, and execution results.
+- Preserves source IDs, coordinate status, action identity, warnings, review decisions, and execution metadata across the handoff.
 
-- liveness, readiness, and local-service health endpoints;
-- API-key authentication and authorization for job endpoints;
-- local-origin CORS handling and fixed-window rate limiting;
-- uploads for `.xyz`, `.txt`, and `.e57` files up to 512 MiB;
-- an in-memory job queue and repository with a hosted processor;
-- job status, artifact, scan-storage, review-queue, and review-confirmation endpoints;
-- queued E57 preview conversion rather than raw E57 text responses.
+## Native Revit creation
 
-Job state is in memory and artifacts are stored under a configured local jobs root. The service-health response probes optional local services at `127.0.0.1:8765` and `127.0.0.1:11434`; their presence in the code does not mean those services or their models are bundled or operational.
+The `ScanToBIM-Studio` add-in provides a guarded Revit authoring workflow:
 
-## Supported artifact families
+```text
+load action plan
+      |
+      v
+validate identity, coordinates, levels, types, and executable actions
+      |
+      v
+show read-only preview and request user confirmation
+      |
+      v
+create approved native elements in Revit transactions
+      |
+      v
+write audit metadata, execution ledger, and result JSON
+```
 
-The current API and pipeline code recognize artifacts including:
+The implementation creates approved native walls, floors, ceilings, hosted openings/families, columns, and beams. Review, ignore, rejected, or ambiguous actions remain non-executable.
 
-- filtered, normal-enriched, and segmented point clouds;
-- segment features and classifications in CSV form;
-- scan-quality preflight JSON;
-- BIM handoff output and `building.ifc`;
-- AI-assisted Revit-review and action-plan documents;
-- execution-preview and execution-result documents.
+Repository evidence:
 
-These are handoff and review outputs. They should not be read as evidence of automatic native-Revit element creation.
+- [`RevitElementCreationService.cs`](ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitElementCreationService.cs) calls the Autodesk Revit API to create native walls, floors, and ceilings.
+- [`RevitActionPlanExecutionService.cs`](ScanToBIM-Studio/src/ScanToBIMStudio/ScanToBim/RevitActionPlanExecutionService.cs) coordinates approved shell actions, hosted openings/families, columns, beams, metadata, and deferred-action handling.
+- [`CreateFromAiPlanCommand.cs`](ScanToBIM-Studio/src/ScanToBIMStudio/Commands/CreateFromAiPlanCommand.cs) enforces plan identity, preview, confirmation, duplicate protection, preflight checks, and transaction-safe execution.
+- [`specs/013-ai-revit-reconstruction/quickstart.md`](specs/013-ai-revit-reconstruction/quickstart.md) records automated action-plan, preview, BIM-export, and Revit add-in test evidence.
+
+The author has also exercised the add-in workflow inside Autodesk Revit. Native creation remains approval-based and fails before model mutation when plan, coordinate, level, type, or identity checks do not pass.
 
 ## Technology
 
 - C# and .NET 10 (`net10.0`)
 - ASP.NET Core minimal API
-- MathNet.Numerics 5.0.0
-- Uncodium.E57 2.5.0
-- YamlDotNet 16.3.0
-- Optional Python/Conda sidecar integration for learned classification paths
+- Autodesk Revit 2024 API, .NET Framework 4.8, WPF, and WebView2
+- React, TypeScript, Vite, and Three.js
+- MathNet.Numerics, Uncodium.E57, and YamlDotNet
+- Python/Conda sidecars for geometric review, RandLA classification, continuity resolution, and action-plan preparation
+- xUnit, pytest, and Vitest
 
 ## Solution structure
 
 | Path | Responsibility |
 | --- | --- |
-| [`PointCloudPipeline.slnx`](PointCloudPipeline.slnx) | Active solution composition. |
+| [`PointCloudPipeline.slnx`](PointCloudPipeline.slnx) | Active .NET pipeline and API solution. |
 | [`PipelineRunner`](PipelineRunner) | CLI entry point and ordered pipeline execution. |
-| [`PointCloudEngine`](PointCloudEngine) | Reusable I/O, filtering, normals, segmentation, features, classification, BIM export, and pipeline modules. |
-| [`PointCloudPipeline.Api`](PointCloudPipeline.Api) | Authenticated job API, local job processing, artifacts, and Revit-review handoff. |
-| [`ScanToBIM-Studio`](ScanToBIM-Studio) | Studio project included in the active solution. |
-| [`ScanToBim.Studio.Desktop`](ScanToBim.Studio.Desktop) | Desktop studio project included in the active solution. |
-| [`TestDataGenerator`](TestDataGenerator) | Test-data generator included in the active solution. |
-| [`config`](config) | Runtime thresholds, layout, BIM export, and project-context configuration. |
+| [`PointCloudEngine`](PointCloudEngine) | Point-cloud I/O, filtering, normals, segmentation, features, classification, BIM export, and orchestration. |
+| [`PointCloudPipeline.Api`](PointCloudPipeline.Api) | Authenticated jobs, local processing, artifacts, review, and confirmation APIs. |
+| [`ScanToBIM-Studio`](ScanToBIM-Studio) | Revit 2024 add-in with review, preview, confirmed native creation, audit metadata, and result reporting. |
+| [`ScanToBim.Studio.Ui`](ScanToBim.Studio.Ui) | React/Three.js review interface shared by studio hosts. |
+| [`ScanToBim.Studio.Desktop`](ScanToBim.Studio.Desktop) | Standalone WPF/WebView2 host for pipeline review. |
+| [`ml`](ml) | RandLA and local-model sidecars, training, inference, and evaluation helpers. |
+| [`execution`](execution) | Deterministic review, preview, continuity, and artifact-processing scripts. |
+| [`tests`](tests) | .NET, Python, integration, pipeline, and evaluation tests. |
+| [`config`](config) | Runtime thresholds, project context, layout, classification, and BIM export configuration. |
 
-The solution proves these project boundaries and build composition. It does not, by itself, establish runtime completeness for either studio application.
+## Build and run
 
-## Build and run starting points
-
-Install the .NET 10 SDK, then build the active solution from the repository root:
+Install the .NET 10 SDK, then build the active pipeline solution:
 
 ```powershell
 dotnet build .\PointCloudPipeline.slnx
 ```
 
-The runner resolves the tracked root `room.xyz` as its default input, so the baseline pipeline can be started with:
-
-```powershell
-dotnet run --project .\PipelineRunner
-```
-
-An explicit input path may be supplied as the first positional argument. For example, this runs the tracked sample and writes outputs to a local folder:
+Run the tracked sample through the CLI:
 
 ```powershell
 dotnet run --project .\PipelineRunner -- .\room.xyz --output-dir .\artifacts\local-run
 ```
 
-Learned classification is optional and disabled by default. Enabling it requires the corresponding local Python/Conda environment, model checkpoints, endpoints, and runtime configuration; those dependencies were not validated as part of this README audit.
-
-To start the API locally:
+Start the API:
 
 ```powershell
 dotnet run --project .\PointCloudPipeline.Api
 ```
 
-Before using the API beyond local development, configure `ApiSecurity:ApiKey` and the `ApiJobs` paths/options through standard ASP.NET Core configuration. The repository default contains a development key and an empty jobs-root setting; it is not an operational deployment configuration.
+Build the Revit add-in and run its tests:
 
-## Current status and limitations
+```powershell
+dotnet build .\ScanToBIM-Studio\ScanToBIM-Studio.sln -c Release
+dotnet test .\ScanToBIM-Studio\src\ScanToBIMStudio.Tests\ScanToBIMStudio.Tests.csproj
+```
 
-- The audit supporting this README did not execute the pipeline, API, studio applications, model sidecars, or generated IFC output.
-- Revit authoring remains a later phase; the current contract ends at BIM/IFC/Revit-review handoff.
-- The API uses local filesystem paths and in-memory job state, so process restarts do not provide durable job persistence.
-- The current tree includes large point-cloud and ML-related material, but the audit did not establish a complete large-file inventory.
-- The existing `.gitignore` protects IDE state, build output, generated pipeline artifacts, local configuration, virtual environments, frontend output, and most model weights.
-- No GitHub release asset or verified deployment is documented.
+Before running the Revit command, copy the add-in manifest to `%APPDATA%\Autodesk\Revit\Addins\2024\`, open a Revit project, load a reviewed action plan, inspect the preview, and confirm the approved native creation run.
 
-## Roadmap and proof still needed
+## Execution guarantees and scope
 
-- Document the tracked `room.xyz` sample's provenance, non-sensitive status, and reproducible configuration.
-- Publish before/after point-cloud visuals and an example BIM/IFC handoff bundle.
-- Add an authenticated API request/response walkthrough and durable job-storage design.
-- Record the runnable boundaries and current behavior of both studio projects.
-- Measure runtime and memory use against disclosed hardware and input sizes.
-- Document model/checkpoint acquisition, operational secrets, local service dependencies, and deployment hardening.
-- Re-run an authenticated full-tree size inventory before considering any additional cleanup.
+- Native model changes require a validated action plan and explicit user confirmation.
+- Creation runs inside guarded Revit transactions with preflight checks and structured failure reporting.
+- Exact plan identity and an execution ledger prevent stale or unintended duplicate runs.
+- Created elements carry source/action audit metadata and execution identity.
+- Review, ignore, rejected, or ambiguous actions never create elements.
+- Learned classification is optional; deterministic geometry and review artifacts remain available without it.
+- API jobs use local filesystem artifacts and in-memory queue state for the workstation workflow.
 
 ## Author
 
